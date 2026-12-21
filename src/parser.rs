@@ -52,7 +52,7 @@ impl<'s> SourceTokens<'s> {
     let mut has_reexports = false;
     for pair in tokens.windows(2) {
       match pair[0].value.text() {
-        "type" | "enum" | "struct" => {
+        "type" | "enum" | "struct" | "interface" => {
           types.insert(pair[1].value.text().to_owned());
         }
         "pub" if pair[1].value.text() == "use" => has_reexports = true,
@@ -621,6 +621,47 @@ impl<'s> Parser<'s> {
     Ok(options)
   }
 
+  fn interface(&mut self) -> Result<(Ident, ItemKind)> {
+    let name = self.ident()?;
+    let generics = self.type_parameters()?;
+    self.expect("{")?;
+    let mut methods = Vec::new();
+    while !self.eat("}") {
+      self.expect("fn")?;
+      let method = self.ident()?;
+      self.expect("(")?;
+      if !self.eat("self") || !matches!(self.text(), "," | ")") {
+        return Err(
+          self
+            .span()
+            .error("an interface method must begin with `self`"),
+        );
+      }
+      let params = if self.eat(")") {
+        Vec::new()
+      } else {
+        self.expect(",")?;
+        self.comma_list(")", |p| {
+          let param = p.param()?;
+          p.reject_default()?;
+          Ok(param)
+        })?
+      };
+      let result = if self.eat("->") {
+        self.ty()?
+      } else {
+        method.span.at(TypeKind::Tuple(vec![]))
+      };
+      self.expect(";")?;
+      methods.push(InterfaceMethod {
+        name: method,
+        params,
+        result,
+      });
+    }
+    Ok((name, ItemKind::Interface(generics, methods)))
+  }
+
   fn item(&mut self) -> Result<Item> {
     let attributes::Attributes {
       test,
@@ -875,6 +916,8 @@ impl<'s> Parser<'s> {
       let ty = self.ty()?;
       self.expect(";")?;
       (name, ItemKind::Alias(generics, ty))
+    } else if self.eat("interface") {
+      self.interface()?
     } else if self.eat("struct") {
       let name = self.ident()?;
       let generics = self.type_parameters()?;
@@ -907,7 +950,7 @@ impl<'s> Parser<'s> {
       (name, ItemKind::Const(ty, expr))
     } else {
       return Err(self.span().error("expected a package declaration").help(
-        "Use `fn`, `macro`, `const`, `type`, `struct`, `enum`, `impl` or `use`. Put executable statements in a function.",
+        "Use `fn`, `macro`, `const`, `type`, `struct`, `enum`, `interface`, `impl` or `use`. Put executable statements in a function.",
       ));
     };
     Ok(Item {

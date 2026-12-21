@@ -159,7 +159,7 @@ impl Preview<'_, '_, '_> {
       };
       if self.tracking_owners() && targets.choices.len() > 1 {
         match target.result.as_ref() {
-          Ty::Param(_) => unbounded = true,
+          Ty::Param(_) | Ty::Interface(..) => unbounded = true,
           Ty::Struct(key, _) | Ty::Enum(key, _) => owners.push(key.clone()),
           _ => {}
         }
@@ -348,7 +348,22 @@ impl Preview<'_, '_, '_> {
       _ => known.or_else(|| self.expr(arg, Some(locals)))?,
     };
     let mut evidence = Substitution::new();
-    if infer(formal, &actual, &mut evidence) {
+    let mut matched = infer(formal, &actual, &mut evidence);
+    if !matched
+      && let Ty::Interface(key, _) = formal
+      && !incomplete(&actual)
+    {
+      self.remaining = self
+        .remaining
+        .checked_sub(self.builder.env.interfaces[key.as_str()].len())?;
+      evidence.clear();
+      self
+        .builder
+        .infer_interface(formal, &actual, &mut evidence, arg.span)
+        .ok()?;
+      matched = !evidence.is_empty();
+    }
+    if matched {
       for (slot, ty) in evidence {
         if incomplete(&ty) {
           if let Some(sketch) = &mut partial {

@@ -1,5 +1,7 @@
 //! Python calls, class references and checks at the host boundary.
 
+mod interfaces;
+
 use super::*;
 use crate::ir::{PythonArg, callables};
 use crate::resolve::pyi::{

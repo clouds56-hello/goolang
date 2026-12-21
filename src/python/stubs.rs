@@ -141,6 +141,7 @@ impl Names {
       Ty::PyObject
       | Ty::PythonDynamic
       | Ty::Struct(..)
+      | Ty::Interface(..)
       | Ty::Enum(..)
       | Ty::Function(..)
       | Ty::Param(_) => return Ok(self.any()),

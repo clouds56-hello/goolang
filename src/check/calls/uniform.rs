@@ -134,6 +134,9 @@ impl<'p> Builder<'p, '_> {
     if python && ty.is_python() {
       return Ok(Member::Check);
     }
+    if self.required_method(&ty, name)?.is_some() {
+      return Ok(Member::Check);
+    }
     if let Ty::Struct(key, _) | Ty::Enum(key, _) = &ty {
       // With an empty field or payload the known owner still selects
       // its methods. Let the signature check the receiver together
@@ -194,6 +197,9 @@ impl<'p> Builder<'p, '_> {
       let value = self.expr(first, None)?;
       if prefix.is_some() && value.ty.is_python() {
         return self.python_method(&value, call);
+      }
+      if let Some(result) = self.interface_call(&value, call)? {
+        return Ok(result);
       }
       if let Some(targets) = self.method_targets(&value.ty, name, types)? {
         let inputs = Arguments::new(Some(first), rest, labels, Some(value));
@@ -430,6 +436,9 @@ impl<'p> Builder<'p, '_> {
     }
     if call.prefix.is_some() && base.ty.is_python() {
       return self.python_method(base, call).map(Some);
+    }
+    if let Some(result) = self.interface_call(base, call)? {
+      return Ok(Some(result));
     }
     let Call {
       prefix,

@@ -2,6 +2,7 @@
 //! A sorted index also makes function IDs independent of source order.
 
 mod constants;
+mod interfaces;
 mod order;
 mod parameters;
 mod protocols;
@@ -130,6 +131,7 @@ pub struct Environment<'a> {
   pub type_arity: BTreeMap<String, usize>,
   type_defaults: BTreeMap<String, templates::Defaults>,
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
+  pub(crate) interfaces: BTreeMap<String, Vec<interfaces::Requirement<'a>>>,
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
   pub constants: BTreeMap<String, Constant>,
   pub public_constants: BTreeSet<&'a str>,
@@ -373,6 +375,16 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           ),
         );
       }
+      ItemKind::Interface(params, _) => {
+        type_arity.insert(name.clone(), params.names.len());
+        types.insert(
+          name.clone(),
+          Ty::Interface(
+            module.scopes.type_name(&item.name),
+            (0..params.names.len()).map(Ty::Param).collect(),
+          ),
+        );
+      }
       ItemKind::Struct(params, _) => {
         type_arity.insert(name.clone(), params.names.len());
         types.insert(
@@ -392,6 +404,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     type_arity,
     type_defaults: BTreeMap::new(),
     structs: BTreeMap::new(),
+    interfaces: BTreeMap::new(),
     enums: BTreeMap::from([
       (
         "Option".into(),
@@ -469,6 +482,9 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         );
       }
       match &item.kind {
+        ItemKind::Interface(params, methods) => {
+          env.define_interface(&item.name, &params.names, methods)?;
+        }
         ItemKind::Struct(params, fields) => {
           unique(fields.iter().map(|(n, _)| n), "field")?;
           let mut resolved = Vec::with_capacity(fields.len());
@@ -697,6 +713,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
+  env.check_interface_exports()?;
   pyi::Interfaces::resolve(&mut env, module)?;
   env.collect_protocols()?;
   env.constants = constants::evaluate(constants, &env)?;

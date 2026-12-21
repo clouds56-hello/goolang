@@ -504,6 +504,7 @@ impl Scopes {
             origin: file.unit,
             kind: match &item.kind {
               ItemKind::Struct(..)
+              | ItemKind::Interface(..)
               | ItemKind::Enum(..)
               | ItemKind::Alias(..)
               | ItemKind::PythonView(_) => DefinitionKind::Type,

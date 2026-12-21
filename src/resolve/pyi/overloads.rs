@@ -16,6 +16,34 @@ impl Callable {
     !self.alternatives.is_empty()
   }
 
+  // A regular dynamic call can defer an unknown overload to Python.
+  // For an interface, also rule out a known set with no possible match.
+  pub fn requirement(
+    &self,
+    params: &[Ty],
+    span: Span,
+    accepts: impl Fn(&str, &str) -> bool,
+  ) -> Result<Selection<'_>> {
+    if self.overloaded()
+      && !self.alternatives.iter().any(|case| {
+        self
+          .arguments(case.params.as_deref(), params.len(), &[], span)
+          .is_ok_and(|inputs| {
+            inputs
+              .iter()
+              .zip(params)
+              .all(|(input, actual)| match input {
+                Input::Python(expected) => compatible(actual, expected, &accepts) != Fit::No,
+                _ => true,
+              })
+          })
+      })
+    {
+      return Err(span.error(format!("no compatible Python overload of `{}`", self.name)));
+    }
+    let evidence = params.iter().cloned().map(Some).collect::<Vec<_>>();
+    self.select(params.len(), &[], span, &evidence, accepts)
+  }
   fn fallback(&self) -> Selection<'_> {
     Selection {
       name: &self.name,

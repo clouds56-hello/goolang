@@ -59,6 +59,7 @@ impl Preview<'_, '_, '_> {
           .ok()?
         {
           Selection::PythonAttribute(ty)
+          | Selection::Interface(_, ty)
           | Selection::Field(_, ty)
           | Selection::Sequence(_, ty)
           | Selection::Numeric(_, ty) => Some(ty),

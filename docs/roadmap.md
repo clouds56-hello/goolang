@@ -22,10 +22,10 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Design structural interfaces that Goo and Python objects can satisfy
-without a new collection type for every contract. Start with method
-signatures, generic bounds and checks at dynamic calls. Keep concrete
-types distinct and preserve the identity of Python objects.
+Use structural interfaces as bounds on a generic parameter. A helper
+that calls a model and returns it should preserve the concrete type
+for its caller. Then apply the same design to length and indexing on
+Goo lists and Python objects.
 
 Inference for Python's built-in `len`, the new trainer checkpoint and
 the file-split experiment remain on hold.
@@ -1137,6 +1137,15 @@ with seed 42, both hosts matched every saved field after 92 updates.
 That included all 85 tensors. A native restart from the previous
 bytecode loader's first epoch produced the same state. Mean validation
 loss was 2.795025 with 1,246 correct predictions out of 4,868.
+
+### 115. Share an algorithm through a structural interface
+
+A [Goo interface](language.md#structural-interfaces) can describe
+the operations a model provides. A Goo receiver supplies its own
+method. The checker uses known Python signatures and checks dynamic
+results when the method runs. The [PyTorch client](python.md#call-a-model-through-an-interface)
+keeps the original tensors and their gradients in both bytecode
+and a native extension.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -218,6 +218,59 @@ an instance back to `PyObject` keeps its identity. Overloads dispatch
 on the static type. Check an unknown object first to select a specific
 class overload. See [RFC 0256](../rfcs/0256-python-class-types.md).
 
+## Call a model through an interface
+
+Use a [structural interface](language.md#structural-interfaces) to
+describe the operation an algorithm uses. A Python class can supply
+that operation without importing Goo or inheriting from a shared base.
+Save this program as `client.goo`.
+
+```rust
+use python::torch::Tensor;
+
+interface Model {
+  fn forward(self, value: Tensor) -> Tensor;
+}
+
+fn predict(model: Model, value: Tensor) -> Tensor {
+  model.forward(value)
+}
+
+pub fn run(model, value: Tensor) -> Tensor {
+  predict(model, value)
+}
+```
+
+With PyTorch installed, run `goo build client.goo -t python --out-dir .`
+or `goo build client.goo -t extension --out-dir .`. In the same directory
+try the following client.
+
+```python
+import torch
+import client
+
+x = torch.tensor([[2., 3.]], requires_grad=True)
+assert client.run(torch.nn.Identity(), x) is x
+```
+
+`Model` describes an operation. `Tensor` is the imported Python class.
+The public wrapper accepts a dynamic model. The call checks each
+returned tensor, keeping the actual object and its gradient history.
+This example explicitly calls `forward`. Code relying on hooks around
+`model(x)` should keep calling the module itself.
+
+When a typed receiver has a known Python signature, Goo checks that
+signature before running. For a dynamic receiver each call looks up
+the method at that point, including changes made by earlier calls.
+Missing methods, binding errors and exceptions propagate normally.
+Use [`PyObject::attempt`](#recover-from-python-exceptions) to handle a
+failure locally.
+
+An imported [`Sequence<T>`](#read-a-live-python-sequence) still asks
+Python to check the `collections.abc.Sequence` class. A Goo interface
+checks only the declared operations. It can describe objects from
+different classes.
+
 ## Move one method from a Python class
 
 Keep the class, constructor and base classes in Python. Put the body

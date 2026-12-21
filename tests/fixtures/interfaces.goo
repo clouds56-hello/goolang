@@ -1,0 +1,75 @@
+// Interface order, method order and implementation order are independent.
+interface Transform<T = i32> {
+  fn apply(self, item: T) -> T;
+}
+
+type Update = Transform;
+interface Labeled {
+  fn label(self) -> str;
+  fn apply(self, x: i32) -> i32;
+}
+
+struct Choice {
+  update: Update,
+}
+
+fn project(value: Labeled) -> Update { value }
+fn apply(value: Update, x: i32) -> i32 { 99 }
+fn transform<T>(f: Transform<T>, x: T) -> T { f.apply(x) }
+fn send<S, T>(target: S, using apply: (S, i32) => T) -> T {
+  apply(target, 7)
+}
+
+fn make(by: i32) -> Labeled {
+  println("make", by);
+  Shift { by }
+}
+
+fn saved(shift: i32) -> (i32) => i32 {
+  let op = project(make(shift));
+  op.apply
+}
+
+fn choose(add: bool) -> Update {
+  if add { Shift { by: 4 } } else { Scale::Times(3) }
+}
+
+struct Shift { by: i32 }
+
+impl Shift {
+  fn apply(self, n: i32) -> i32 { n + self.by }
+  fn label(self) -> str { "shift" }
+  fn extra(self) -> bool { true }
+}
+
+enum Scale { Times(i32) }
+
+impl Scale {
+  fn apply(self, n: i32) -> i32 {
+    match self { Scale::Times(k) => k * n }
+  }
+}
+
+struct Fixed<T> { value: T }
+
+impl<T> Fixed<T> {
+  fn apply(self, _: T) -> T { self.value }
+}
+
+fn main() {
+  let op: Labeled = make(2);
+  let narrow: Update = op;
+  let callback = saved(5);
+  let mut next: Update = choose(false);
+  let original = next.apply;
+  next = choose(true);
+  println(op.label(), narrow.apply(1), apply(narrow, 1), callback(10));
+  println(original(3), next.apply(3));
+  let choice = Choice { update: Shift { by: 8 } };
+  let steps: [Update] = [choice.update, Scale::Times(2)];
+  for step in steps { println(step.apply(3)); }
+  let fixed: Transform<str> = Fixed { value: "ok" };
+  println(transform(fixed, "input"));
+  println(transform(Shift { by: 4 }, 10), transform(Fixed { value: true }, false));
+  println(send(narrow), send(next));
+}

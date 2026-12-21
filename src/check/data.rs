@@ -20,6 +20,7 @@ pub(super) enum ReadMode {
 
 pub(super) enum Selection<'p> {
   PythonAttribute(Ty),
+  Interface(usize, Ty),
   Field(u32, Ty),
   Method(calls::Targets<'p>),
   Sequence(Sequence, Ty),
@@ -465,6 +466,9 @@ impl<'p> Builder<'p, '_> {
         let field = self.env.python.attribute(self.env.scopes, ty, name);
         return Ok(Selection::PythonAttribute(field.unwrap_or(Ty::PyObject)));
       }
+      if let Some((slot, signature)) = self.required_method(ty, name)? {
+        return Ok(Selection::Interface(slot, signature));
+      }
       if let Some((i, field)) = self.lookup_field(ty, name)? {
         return Ok(Selection::Field(i as u32, field));
       }
@@ -526,6 +530,7 @@ impl<'p> Builder<'p, '_> {
   ) -> Result<Value> {
     let (op, ty) = match self.value_member(&value.ty, name, site)? {
       Selection::PythonAttribute(ty) => return Ok(self.python_attribute(&value, name, ty)),
+      Selection::Interface(slot, ty) => return self.bound_requirement(value, slot, ty, name.span),
       Selection::Field(i, ty) => (Op::Field(value.reg, i), ty),
       Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),
       Selection::Numeric(op, _) => return self.primitive(op, value, None, name.span),

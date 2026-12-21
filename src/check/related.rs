@@ -167,7 +167,13 @@ fn fill_with(
       merge(ak, *bk)?;
       return merge(av, *bv);
     }
-    (Ty::Enum(n, a), Ty::Enum(m, b)) | (Ty::Struct(n, a), Ty::Struct(m, b)) if *n == m => (a, b),
+    (Ty::Enum(n, a), Ty::Enum(m, b))
+    | (Ty::Struct(n, a), Ty::Struct(m, b))
+    | (Ty::Interface(n, a), Ty::Interface(m, b))
+      if *n == m =>
+    {
+      (a, b)
+    }
     (Ty::Function(a, output), Ty::Function(b, result)) => {
       merge(output, *result)?;
       (a, b)
@@ -1093,6 +1099,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       && let Some((base, rest)) = input
     {
       let (ty, dispatch_only) = self.member_input(base, locals, name, field)?;
+      if let Some((_, Ty::Function(params, result))) =
+        self.builder.required_method(&ty, name).ok()?
+      {
+        return (params.len() == rest.len() && named.is_empty() && types.is_empty())
+          .then_some(*result);
+      }
       if let Some(targets) = self.builder.method_targets(&ty, name, types).ok()? {
         let inputs = calls::Arguments::new(Some(base), rest, named, Some(ty));
         return self.target_result(name, targets, inputs, locals?);

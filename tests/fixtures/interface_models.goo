@@ -1,0 +1,46 @@
+use python::PyObject;
+use python::models::{Known, Inherited};
+
+interface Model<T> {
+  fn forward(self, x: T) -> T;
+}
+
+interface Trainer {
+  fn forward(self, x: int) -> int;
+  fn reset(self);
+}
+
+pub fn twice(model: Model<int>, x: int) -> int {
+  model.forward(model.forward(x))
+}
+
+pub fn run(model, x: int) -> int { twice(model, x) }
+pub fn declared(model: Known, x: int) -> int { twice(model, x) }
+pub fn inherited(model: Inherited, x: int) -> int { twice(model, x) }
+
+pub fn deferred(make, enabled: bool) -> int {
+  let model: Trainer = make();
+  if enabled { return twice(model, 5n); }
+  0n
+}
+
+pub fn update(model) {
+  let trainer: Trainer = model;
+  trainer.reset();
+}
+
+pub fn preserve(model, x: PyObject) -> PyObject {
+  let value: Model<PyObject> = model;
+  value.forward(x)
+}
+
+pub fn later(model) -> PyObject {
+  let value: Model<int> = model;
+  let apply = value.forward;
+  PyObject::callback((x: int) => apply(x))
+}
+
+pub fn caught(model) -> bool {
+  let value: Model<int> = model;
+  PyObject::attempt(() => value.forward(1n)).is_ok()
+}

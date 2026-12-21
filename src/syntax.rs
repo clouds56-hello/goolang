@@ -215,6 +215,14 @@ pub enum FunctionBinding {
 }
 
 #[derive(Clone, Debug)]
+pub struct InterfaceMethod {
+  pub name: Ident,
+  /// The receiver is implicit in the resolved signature.
+  pub params: Vec<(Ident, Type)>,
+  pub result: Type,
+}
+
+#[derive(Clone, Debug)]
 pub enum ItemKind {
   Function {
     implementation: Option<Implementation>,
@@ -234,6 +242,7 @@ pub enum ItemKind {
     body: Block,
   },
   Alias(TypeParameters, Type),
+  Interface(TypeParameters, Vec<InterfaceMethod>),
   PythonView(PythonView),
   Struct(TypeParameters, Vec<(Ident, Type)>),
   Enum(TypeParameters, Vec<(Ident, Vec<Type>)>),

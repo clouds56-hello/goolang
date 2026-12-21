@@ -137,6 +137,12 @@ impl Preview<'_, '_, '_> {
       }
     };
     let ty = if let Some(receiver) = inputs.first()
+      && let Some((_, Ty::Function(mut params, result))) =
+        self.builder.required_method(receiver, name).ok()?
+    {
+      params.insert(0, receiver.clone());
+      Ty::Function(params, result)
+    } else if let Some(receiver) = inputs.first()
       && let Some(methods) = self.builder.method_targets(receiver, name, &[]).ok()?
     {
       if !self.resolve_callback_overloads && methods.choices.len() > 1 {

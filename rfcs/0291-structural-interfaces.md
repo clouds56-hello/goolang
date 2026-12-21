@@ -1,6 +1,6 @@
 # RFC 0291 · Structural interfaces
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [File modules](0082-file-modules.md), [Uniform calls](0083-uniform-calls.md), [Contextual callbacks](0134-contextual-callbacks.md), [Protocol methods](0151-protocol-methods.md), [Unannotated parameters](0284-unannotated-python-functions.md), [Python sequences](0290-python-sequence-reads.md)
 
@@ -103,6 +103,11 @@ a model to an algorithm that takes an early exit performs no lookup.
   conversion site. Use an unambiguous signature with the same
   positional types and result. A matching generic receiver can supply
   its usual type arguments. Check unused requirements too.
+- For a single call signature, an unambiguous Goo method can supply
+  missing interface arguments. A declared Python result can also
+  supply a type. With no such evidence use another argument, a result
+  annotation or explicit type arguments. Dynamic Python values never
+  run code to inform inference.
 - An interface value can supply another interface whose methods it
   exposes with matching signatures. Never recover extra operations by
   inspecting the underlying value. Support both dot calls and ordinary
@@ -181,5 +186,17 @@ parameters directly in generated Python interfaces.
 ## Decision and evidence
 
 Local discussion favored keeping concrete identities, sharing
-operations structurally and validating dynamic results on use. The
-prototype will test those choices against Goo and Python callers.
+operations structurally and validating dynamic results on use.
+The implementation stores the receiver and one unbound callable per
+requirement. This leaves the receiver intact, allows a smaller
+interface to reuse the same calls and makes each method available
+to `using` with the usual precedence. Public APIs containing these
+records, even through recursive types, remain available to Goo alone.
+
+The [interface tests](../tests/cli/interfaces.rs) run this guide on
+Wasm, native Linux and CPython. They check declaration and import
+order, static signature errors, visibility and both Python hosts.
+The [Python client](../tests/fixtures/interface_models.py) observes
+descriptor lookup, method replacement and collection after a saved
+callback is dropped. The optional [PyTorch example](../docs/python.md#call-a-model-through-an-interface)
+preserves identity through `Identity` and gradients through `Linear`.

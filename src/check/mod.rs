@@ -302,6 +302,9 @@ impl<'p, 'a> Builder<'p, 'a> {
     if value.ty == *target || value.ty == Ty::Never {
       return Ok(value);
     }
+    if matches!(target, Ty::Interface(..)) {
+      return self.interface_value(value, target, span);
+    }
     if *target == Ty::PythonDynamic {
       return self.dynamic_python_value(value, span);
     }

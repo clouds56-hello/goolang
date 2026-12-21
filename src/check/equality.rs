@@ -142,7 +142,7 @@ impl Builder<'_, '_> {
   }
 
   fn equal_component(&mut self, a: Value, b: Value, span: Span) -> Result<Reg> {
-    if matches!(a.ty, Ty::Function(..) | Ty::Param(_)) {
+    if matches!(a.ty, Ty::Function(..) | Ty::Param(_) | Ty::Interface(..)) {
       return Err(
         span
           .error(format!("cannot compare a component of type {}", a.ty))

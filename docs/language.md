@@ -1623,6 +1623,63 @@ function with [`#[python(method)]`](python.md#move-one-method-from-a-python-clas
 There, bare `self` is a dynamic Python object. The class supplies that
 argument on instance calls. Goo callers use the usual function rules.
 
+### Structural interfaces
+
+Use a concrete type when its identity matters. Two structs with the
+same fields remain different types. Use an `interface` when a caller
+can supply any value with the required methods.
+
+```rust
+interface Source<T> {
+  fn read(self) -> T;
+}
+
+fn load<T>(source: Source<T>) -> T { source.read() }
+
+struct Reading { value: i32 }
+impl Reading {
+  fn read(self) -> i32 { self.value }
+}
+
+struct Title { text: str }
+impl Title {
+  fn read(self) -> str { self.text }
+}
+
+fn main() {
+  let sample = Reading { value: 17 };
+  let title: Source<str> = Title { text: "room" };
+  println(load(title), load(sample) + 1, sample.value);
+}
+```
+
+The checker infers `i32` from `Reading.read`. Inside `load`, only the
+operations promised by `Source<T>` are available on `source`. In
+`main`, `sample` still has its `value` field.
+
+- Each requirement names a method with `self` first, typed positional
+  inputs and a result. Omit `-> ()` for unit. Use a semicolon in place
+  of the body. Match every required signature, including unused ones.
+  No registration or inheritance declaration is needed.
+- At a typed argument, binding or return, the compiler checks visible
+  receiver methods. Parameter names may differ. A field containing a
+  function or a free function with the same name cannot supply a
+  method. Use [`using`](#contextual-callbacks) for a caller-selected
+  function.
+- Save `title.read` as a callback, keep different sources in a
+  `[Source<str>]`, or pass an interface to a smaller one. An
+  interface value retains the original receiver and its selected
+  operations. A pre-existing list of concrete values keeps its
+  element type. Give a new list literal an interface element type
+  to adapt each element.
+- Functions with interface signatures are available to Goo callers.
+  Expose a host wrapper for [Python objects](python.md#call-a-model-through-an-interface)
+  or a [concrete host type](targets.md). Use an annotated local to
+  select an interface before calling an overloaded function.
+
+See [RFC 0291](../rfcs/0291-structural-interfaces.md) for signature
+checks and the cost of an indirect call.
+
 ### Protocol methods
 
 The `#[protocol(str)]` attribute above makes `str(adjusted)` and

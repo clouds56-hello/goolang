@@ -264,6 +264,10 @@ impl Builder<'_, '_> {
       let mut bound = targets.initial.clone();
       if infer_args {
         for (param, a) in layout.formal.iter().zip(&actual) {
+          if unique_layout && matches!(param, Ty::Interface(..)) && a != &Ty::Never {
+            self.infer_interface(param, a, &mut bound, span)?;
+            continue;
+          }
           if a != &Ty::Never && !accepts(param, a, &mut bound) {
             continue 'candidate;
           }
@@ -338,6 +342,16 @@ impl Builder<'_, '_> {
       let mut params = vec![];
       for (p, a) in layout.formal.iter().zip(&actual) {
         let Some(ty) = substitute(p, &bound, span)? else {
+          if unique_layout && matches!(p, Ty::Interface(..)) {
+            return Err(
+              span
+                .error(format!(
+                  "cannot infer the interface arguments of `{}`",
+                  name.value
+                ))
+                .help("Annotate the interface value or specify type arguments with `::<...>`."),
+            );
+          }
           continue 'candidate;
         };
         // Explicit arguments may themselves refer to caller parameters.
@@ -517,7 +531,11 @@ impl Builder<'_, '_> {
       self.expr(arg, ty.as_ref())?
     };
     if infer_args && value.ty != Ty::Never {
-      infer(formal, &value.ty, bound);
+      if matches!(formal, Ty::Interface(..)) {
+        self.infer_interface(formal, &value.ty, bound, arg.span)?;
+      } else {
+        infer(formal, &value.ty, bound);
+      }
     }
     Ok(value)
   }

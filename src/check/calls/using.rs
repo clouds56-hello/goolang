@@ -34,6 +34,10 @@ impl Builder<'_, '_> {
     hint: Hint<'_>,
   ) -> Result<Value> {
     if let Some(receiver) = receiver
+      && let Some((slot, ty)) = self.required_method(receiver, name)?
+    {
+      Ok(self.unbound_requirement(receiver, slot, ty, name.span))
+    } else if let Some(receiver) = receiver
       && let Some(method) = self.method_targets(receiver, name, &[])?
     {
       // This is an unbound method. The generic body supplies its receiver.

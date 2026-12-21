@@ -60,6 +60,8 @@ pub enum Ty {
   PythonMapping(Box<Ty>, Box<Ty>),
   /// Keep the original Python sequence and check individual reads.
   PythonSequence(Box<Ty>),
+  /// A structural contract. Its arguments specialize the required methods.
+  Interface(TypeName, Vec<Ty>),
 }
 
 impl From<Kind> for Ty {
@@ -223,7 +225,11 @@ impl Ty {
 
   pub(crate) fn parts(&self) -> impl Iterator<Item = &Ty> {
     let (parts, last): (&[Ty], Option<&Ty>) = match self {
-      Self::Tuple(ts) | Self::Union(ts) | Self::Enum(_, ts) | Self::Struct(_, ts) => (ts, None),
+      Self::Tuple(ts)
+      | Self::Union(ts)
+      | Self::Enum(_, ts)
+      | Self::Struct(_, ts)
+      | Self::Interface(_, ts) => (ts, None),
       Self::Function(args, ret) => (args, Some(ret)),
       Self::List(t)
       | Self::Set(t, _)
@@ -334,7 +340,7 @@ impl Display for Ty {
         format_types(fields, ", "),
         if fields.len() == 1 { "," } else { "" }
       ),
-      Self::Struct(name, args) | Self::Enum(name, args) => {
+      Self::Struct(name, args) | Self::Enum(name, args) | Self::Interface(name, args) => {
         if args.is_empty() {
           f.write_str(name)
         } else {
@@ -438,6 +444,7 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
     Ty::Dict(k, v) => Ty::dict(replace_params(k, bindings)?, replace_params(v, bindings)?),
     Ty::Enum(name, args) => Ty::Enum(name.clone(), fields(args)?),
     Ty::Struct(name, args) => Ty::Struct(name.clone(), fields(args)?),
+    Ty::Interface(name, args) => Ty::Interface(name.clone(), fields(args)?),
     Ty::Tuple(ts) => Ty::tuple(fields(ts)?),
     Ty::Union(ts) if ty.has_param() => Ty::union(fields(ts)?),
     Ty::Function(args, ret) => Ty::function(fields(args)?, replace_params(ret, bindings)?),
@@ -522,7 +529,9 @@ pub(crate) fn match_parts(
         && args.iter().zip(values).all(|(f, a)| part(f, a))
         && part(output, result)
     }
-    (Ty::Enum(n, args), Ty::Enum(m, values)) | (Ty::Struct(n, args), Ty::Struct(m, values))
+    (Ty::Enum(n, args), Ty::Enum(m, values))
+    | (Ty::Struct(n, args), Ty::Struct(m, values))
+    | (Ty::Interface(n, args), Ty::Interface(m, values))
       if n == m =>
     {
       args.len() == values.len() && args.iter().zip(values).all(|(f, a)| part(f, a))

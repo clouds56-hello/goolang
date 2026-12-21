@@ -68,7 +68,9 @@ impl Environment<'_> {
           views.insert(name, self.scopes.type_name(&item.name));
           (&no_params, Some(&view.base))
         }
-        ItemKind::Struct(params, _) | ItemKind::Enum(params, _) => (params, None),
+        ItemKind::Struct(params, _)
+        | ItemKind::Enum(params, _)
+        | ItemKind::Interface(params, _) => (params, None),
         _ => continue,
       };
       self.check_generics(&params.names)?;
