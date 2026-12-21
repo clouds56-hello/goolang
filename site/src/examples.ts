@@ -31,4 +31,6 @@ export const examples: Definition[] = [
   ["records", "Binary records", "Collections", "Split UTF-8 labels from a binary payload and handle an absent separator.", "language/#ranges-slices-and-buffers"],
   ["context", "Context managers", "Python", "Write to a Python text stream and let with close it on return.", "python/#use-a-python-context-manager",
     'import context\nprint(context.greeting("Goo"))'],
+  ["badges", "Mutable byte arrays", "Collections", "Turn a byte literal into a bytearray and replace a slice with a formatted badge number.", "language/#ranges-slices-and-buffers"],
+  ["trace_training", "Tracing a training step", "Types", "Watch a batch enter and exit a with block, even when an empty batch skips the update.", "macros/"],
 ];

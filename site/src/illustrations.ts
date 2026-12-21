@@ -1,5 +1,18 @@
 // Small pixel motifs use the same hard edges as the landscape and Goo.
 const motifs = {
+  leaf: `<path fill="#11724c" d="M2 20h2v-3H3v-6h2V9h2V7h3V5h5V4h4V2h3v10h-2v4h-2v2h-3v2H7v2H2Z"/>
+    <path fill="#36bb70" d="M5 16v-5h2V9h3V7h5V6h4V4h2v7h-2v4h-2v2h-3v1H8v-2Z"/>
+    <path fill="#83e477" d="M5 16v-5h2V9h3V7h5V6h4V4h2v3h-3v2h-4v2h-3v2H8v3Z"/>
+    <path fill="#167955" d="M4 17h3v-2h3v-2h3v-2h2V9h2v3h-2v2h-2v1h-2v2H8v2H4Z"/>`,
+  match: `<path fill="#334b9c" d="M10 7h4v4h3v2h-4v5H5v-3h5Zm-3 9h11v2H7Z"/>
+    <path fill="#6350c9" d="M8 1h8v8H8Z"/><path fill="#a486ff" d="M9 2h6v5H9Z"/>
+    <path fill="#2878bf" d="M1 14h8v8H1Z"/><path fill="#6dc3f8" d="M2 15h6v5H2Z"/>
+    <path fill="#c85733" d="M15 14h8v8h-8Z"/><path fill="#ff956c" d="M16 15h6v5h-6Z"/>
+    <path fill="#fff" opacity=".7" d="M10 3h2v1h-2ZM3 16h2v1H3Zm14 0h2v1h-2Z"/>`,
+  wand: `<path fill="#5736a3" d="M2 18h2v-2h2v-2h2v-2h2v-2h2V8h3v2h2v3h-2v2h-2v2h-2v2H9v2H7v2H4v-2H2Z"/>
+    <path fill="#ab8afd" d="M3 18h2v-2h2v-2h2v-2h2v2h1v2h-2v2H8v2H6v2H5v-2H3Z"/>
+    <path fill="#f4c9ff" d="M11 11h2V9h2v2h1v2h-2v2h-1v-2h-2Z"/>
+    <path fill="#f8ad1d" d="M17 1h2v3h3v2h-3v3h-2V6h-3V4h3ZM5 3h2v2h2v2H7v2H5V7H3V5h2Zm13 12h2v2h2v2h-2v2h-2v-2h-2v-2h2Z"/>`,
   python: `<path fill="#215093" d="M9 1h6v1h2v2h1v6h-1v2h-2v1H8v1H7v5H4v-1H2v-2H1v-6h1V8h2V7h8V6H7V3h1V2h1Z"/>
     <path fill="#4b9cdc" d="M9 2h6v1h2v7h-1v1h-1v1H8v1H6v5H4v-1H3v-2H2v-5h1V9h1V8h9V5H8V3h1Z"/>
     <path fill="#e1a42d" d="M19 6h2v1h1v2h1v6h-1v2h-2v1h-8v1h6v2h-2v1h-1v1H9v-1H7v-2H6v-5h1v-2h2v-1h7v-1h2V6Z"/>

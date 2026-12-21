@@ -66,9 +66,12 @@ const features = [
   ["python", "Python interop", "Import Python libraries in Goo and call compiled Goo functions from your existing Python code.", "python/"],
   ["types", "Gradual typing", "Use Python’s dynamic behavior for untyped parameters. Add annotations to check inputs and results.", "python/#start-without-annotations"],
   ["layers", "Multiple targets", "Emit CPython bytecode, or compile portable code to WebAssembly and native machine code.", "targets/"],
-  ["chain", "Uniform calls", "Write x.f() for f(x) when f is in scope. A method on the receiver takes priority.", "language/#uniform-calls"],
+  ["chain", "Uniform calls", "Write <code>x.f()</code> for <code>f(x)</code> when <code>f</code> is in scope. A method on the receiver takes priority.", "language/#uniform-calls"],
   ["puzzle", "Structural interfaces", "Describe the operations a function needs. A Goo value or Python object can satisfy the same interface.", "language/#structural-interfaces"],
   ["package", "Package compilation", "Declare functions in any order across a package. Use explicit imports to bring names into each module.", "language/#packages-and-names"],
+  ["leaf", "Garbage collection", "Keep using a value after passing it to a function or capturing it in a closure. Goo reclaims unused values.", "language/#source-and-values"],
+  ["match", "Pattern matching", "Match enum variants, ranges and list contents. Bind just the pieces you need inside each branch.", "language/#named-data-and-matching"],
+  ["wand", "Macros and attributes", "Use <code>@debug</code> to inspect an expression or add <code>#[trace]</code> to a function to log each call.", "macros/"],
 ] as const;
 
 export function home(examples: Example[], version: string) {
