@@ -101,6 +101,44 @@ def reporter_lifetimes(api, valid):
   assert len(references) == 6 and all(ref() is None for ref in references)
 
 
+def optimizer_groups(api, valid):
+  model = Table()
+  weight = model.embedding.weight
+  original = weight.grad = torch.ones_like(weight)
+
+  def check(groups, kind, message):
+    # No zero_grad or step. A bad group must fail before either is needed.
+    optimizer = SimpleNamespace(param_groups=iter(groups))
+    rows = iter([valid])
+    error = reject(kind, lambda: api.train_epoch(model, optimizer, rows), message)
+    assert next(rows) is valid and weight.grad is original
+    return error
+
+  distinct = "expected distinct optimizer parameters from this model"
+  for foreign in (object(), None, [], weight.detach(), nn.Parameter(weight.detach())):
+    check([{"params": [foreign]}], ValueError, distinct)
+  check([{"params": [weight]}, {"params": [weight]}], ValueError, distinct)
+  check([{"params": []}], ValueError, "all trainable")
+  check([{}], KeyError, "params")
+  check([{"params": None}], TypeError, "iterable")
+  failure = LookupError("reading group")
+
+  class Broken:
+    def __getitem__(self, key):
+      assert key == "params"
+      raise failure
+
+  def broken_items():
+    yield weight
+    raise failure
+
+  for group in (Broken(), {"params": broken_items()}):
+    assert check([group], LookupError, "reading group") is failure
+    failure.__traceback__ = None
+  weight.requires_grad_(False)
+  check([{"params": [weight]}], ValueError, "all trainable")
+
+
 def check_inputs(api):
   model = Table()
   ids = torch.tensor([[2, 3, 4], [1, 4, 2]])
@@ -137,6 +175,7 @@ def check_inputs(api):
   model.output = lambda x: x
   detached_inputs(api, model, valid)
   reporter_lifetimes(api, valid)
+  optimizer_groups(api, valid)
   optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
   train = lambda rows, **options: api.train_epoch(model, optimizer, rows, **options)
   rows = iter([valid])

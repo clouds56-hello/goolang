@@ -90,12 +90,18 @@ enabled. Set any frozen submodules to evaluation mode yourself.
 The caller chooses devices, precision, data order and checkpoint
 format. For mixed precision, put autocast around each model forward
 so cached parameter casts expire before the next update.
-The loop uses the supplied optimizer and scheduler state.
-Use dense gradients and a standard optimizer that needs no closure.
-All trainable model parameters must belong to exactly one group.
-Frozen members of the model may also appear in the optimizer.
-Returning a non-tensor from `model.parameters()` raises `TypeError`
-during setup, before the first batch or optimizer reset.
+The loop uses the supplied optimizer and scheduler state. Use dense
+gradients and an optimizer that needs no closure. A [custom optimizer](../../rfcs/0283-optimizer-parameter-identity.md#guide)
+can supply `param_groups`, `zero_grad(set_to_none=True)` and `step()`
+without type annotations or a PyTorch base class.
+
+Each group supplies an iterable at `group["params"]`. Use the original
+model tensors. Two tensors can share storage and still be different
+objects. Include every trainable parameter exactly once. Frozen weights
+are optional. A duplicate, a foreign object or a missing trainable
+parameter raises `ValueError`. Returning a non-tensor from
+`model.parameters()` raises `TypeError`. These checks run before
+the first batch or optimizer reset.
 
 The [batch reader](src/batch.goo) takes a Python mapping on each
 iteration. It copies the mapping, removes `labels` and calls
@@ -301,9 +307,11 @@ retains the original device storage and autograd history.
   [completion scorer](src/scoring.goo) uses the same projected
   tensors. The [distributed reductions](src/collectives.goo)
   accept tensor arguments for counts, losses and worker signatures.
-- The [optimizer](src/optimizer.goo) keeps its Python list of weights
-  as `Iterable<ModelParameter>`. Each element is the original
-  `torch.Tensor` or subclass. The [parameter view](../../rfcs/0276-causal-epoch-parameters.md)
+- The [optimizer](src/optimizer.goo) indexes checked model tensors by
+  identity during setup. As it visits the groups, it removes each
+  selected tensor from this private dictionary and appends it to the
+  ordered `Iterable<ModelParameter>`. The caller's lists and mappings
+  stay intact. The [parameter view](../../rfcs/0276-causal-epoch-parameters.md)
   gives `p.grad` type `Tensor | None`. Read it again after a backward
   pass or reset. A globally unused weight keeps `None` so AdamW
   skips it even with weight decay.

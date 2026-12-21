@@ -23,28 +23,29 @@ struct Updates {
   limit: float,
 }
 
-// Check membership by identity. Tensor equality produces another tensor.
+// Keep the checked objects alive while matching by identity. Tensor
+// equality produces another tensor, and an id alone can be reused.
 fn parameters(model: PyObject, optimizer: PyObject) -> Result<Parameters, str> {
-  let all = py::set();
+  let unclaimed = py::dict();
   let required = py::set();
   for value in model.parameters() {
     let p = value$ModelParameter;
-    all.add(py::id(p));
-    if p.requires_grad { required.add(py::id(p)); }
+    let key = py::id(p);
+    unclaimed[key] = p;
+    if p.requires_grad { required.add(key); }
   }
-  let seen = py::set();
   let params = py::list();
   for group in optimizer.param_groups {
-    for p in group["params"] {
-      let key = py::id(p);
-      if key not in all || key in seen {
+    for value in group["params"] {
+      let p = unclaimed.pop(py::id(value), None)$(ModelParameter | None);
+      if p is None {
         return Result::Err("expected distinct optimizer parameters from this model");
       }
-      seen.add(key);
       params.append(p);
     }
   }
-  if !bool(required) || !bool(required.issubset(seen)) {
+  // Only frozen weights may remain outside the optimizer.
+  if !bool(required) || !bool(required.isdisjoint(unclaimed)) {
     return Result::Err("optimizer must include all trainable model parameters");
   }
   Result::Ok(params$Parameters)

@@ -301,4 +301,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0280](0280-causal-epoch-reporters.md) | Check the reporters used by a causal epoch | Implemented |
 | [0281](0281-python-literal-key-signatures.md) | Declare literal Python keys in Goo interfaces | Implemented |
 | [0282](0282-causal-epoch-reports.md) | Carry typed epoch reports into rotary training | Implemented |
-| [0283](0283-optimizer-parameter-identity.md) | Keep checked model parameters in Python optimizer order | Proposed |
+| [0283](0283-optimizer-parameter-identity.md) | Keep checked model parameters in Python optimizer order | Implemented |

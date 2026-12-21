@@ -1,6 +1,6 @@
 # RFC 0283 · Keep checked model parameters in Python optimizer order
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Training loop](0218-python-training-epoch.md), [Gradient types](0276-causal-epoch-parameters.md), [Python keys](0281-python-literal-key-signatures.md)
 
@@ -128,5 +128,18 @@ of unannotated Goo functions remain separate language decisions.
 
 ## Decision and evidence
 
-Proposed for local review. The migration should preserve Python behavior
-even when Goo has no useful annotation for a third-party optimizer.
+Implemented after local discussion and Codex self-review. In the old
+loop a generated parameter could disappear before the first group
+lookup. The [regression test](../tests/causal_epoch.py) reproduced that
+failure on both Python hosts. It now compares two updates of the custom
+optimizer with a Python reference, observes freshly replaced gradients
+and verifies that the parameter is released after the call.
+
+The [offline checks](../tests/cli/python_epoch.rs) exercise the type of
+the selected parameter and its optional gradient. The
+[validation tests](../tests/causal_epoch_errors.py) preserve the original
+exception and batch position across lookup and iteration failures.
+The [two-worker test](../tests/parallel_epoch_errors.py) rejects a bad
+group on one worker before either broadcasts. All four combinations of
+bytecode or extension wheels and default or installed annotations passed
+the CPU client.

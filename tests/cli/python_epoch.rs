@@ -20,6 +20,29 @@ fn check_epoch_parameter_types_without_python() {
       fs::copy(file.path(), root.join("src").join(file.file_name())).unwrap();
     }
   }
+  // Inspect the selected object before it enters the list. The iterable
+  // check performed later would also accept an untyped append here.
+  let optimizer = include_str!("../../workloads/causal_epoch/src/optimizer.goo");
+  for (read, error) in [
+    ("let _: int = p;", "expected int, found ModelParameter"),
+    (
+      "let _: Tensor = p.grad;",
+      "expected torch.Tensor, found None | torch.Tensor",
+    ),
+  ] {
+    write(
+      root,
+      "src/optimizer.goo",
+      &optimizer.replace("params.append(p);", read),
+    );
+    let output = check_without_python(root);
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+      !output.status.success() && message.contains(error),
+      "{message}"
+    );
+  }
+  write(root, "src/optimizer.goo", optimizer);
   let probe = r#"
 use python::builtins as py;
 use python::torch::Tensor;

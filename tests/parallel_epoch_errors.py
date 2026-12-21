@@ -132,7 +132,17 @@ def preflight(api, rank):
         "ModelParameter" if rank else "setup")
       assert next(rows) is row and not opt.state
     torch.testing.assert_close(net.state_dict(), previous, atol=0, rtol=0)
+  # A bad optimizer entry on one worker must stop both before broadcast.
   if rank:
+    opt.param_groups[0]["params"].append(object())
+  row = batch()
+  rows = iter([row])
+  reject(lambda: train(net, opt, rows), ValueError if rank else RuntimeError,
+    "distinct optimizer parameters" if rank else "setup")
+  assert next(rows) is row and not opt.state
+  torch.testing.assert_close(net.state_dict(), previous, atol=0, rtol=0)
+  if rank:
+    opt.param_groups[0]["params"].pop()
     opt.param_groups[0]["params"].reverse()
   reject(lambda: train(net, opt, [batch()]), ValueError, "matching")
   if rank:

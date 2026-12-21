@@ -22,19 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Start with `group["params"]` in the [epoch setup](../workloads/causal_epoch/src/optimizer.goo).
-PyTorch 2.15.0 declares `Optimizer.param_groups` as `list[dict[str, Any]]`.
-Even with those annotations, Goo sees each parameter as `PyObject`.
-Today a [local check](python.md#check-a-single-result) such as
-`param$Tensor` keeps the original tensor. Can we carry that type
-through the training loop without copying the group or writing an
-adapter for each optimizer?
-
-Compare PyTorch’s AdamW with a custom optimizer that has no type
-annotations. Check that Python still sees the original lists and
-parameters in order, that Goo sees replaced gradients, and that
-[invalid inputs](../tests/causal_epoch_errors.py) raise the same errors.
-Use the results to guide the [language design discussion](../rfcs/README.md).
+Try moving a Python function with no annotations into Goo. Start with
+`fn add(a, b) { a + b }` and a Python client that passes numbers,
+lists and tensors. Compare the behavior with Python, including a custom
+operator and a failed call. Check what happens when the author
+adds one type annotation and when a portable package calls the function.
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -993,6 +985,17 @@ The [experiment](../workloads/rotary_train/src/experiment.goo) and
 and loss directly. [Restart tests](../tests/rotary_training.py)
 compare the saved reports with Python and reject missing or
 mistyped fields before resuming.
+
+### 105. Keep model parameters alive during optimizer setup
+
+PyTorch 2.15.0 types its optimizer groups as `list[dict[str, Any]]`.
+The [epoch setup](../workloads/causal_epoch/src/optimizer.goo) uses the
+model's checked objects to resolve `group["params"]` in optimizer order.
+The [client](../tests/causal_epoch.py) exercises AdamW and a
+[custom optimizer](../rfcs/0283-optimizer-parameter-identity.md#guide)
+without annotations. Both keep the original objects, including a
+parameter whose model iterator releases its last reference before
+the optimizer supplies its groups.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

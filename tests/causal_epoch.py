@@ -1,12 +1,14 @@
 """Run one Python client against a reference and each Goo training wheel."""
 
 from copy import deepcopy
+import gc
 from importlib.metadata import requires
 from itertools import islice
 from pathlib import Path
 import sys
 from types import MappingProxyType, SimpleNamespace
 from unittest.mock import patch
+import weakref
 
 import torch
 from torch import nn
@@ -251,6 +253,56 @@ def parameter_views():
   assert all(p.grad is None for p in order)
 
 
+def custom_groups():
+  scope = run_guide("0283-optimizer-parameter-identity.md")
+  model, optimizer, rows = scope["model"], scope["optimizer"], scope["rows"]
+  weight = model.table.weight
+  reference = deepcopy(model)
+  frozen = []
+  reads = []
+  gradients = []
+
+  # Only the model iterator holds this frozen weight until setup checks it.
+  def parameters():
+    extra = nn.Parameter(torch.zeros(1), requires_grad=False)
+    frozen.append(weakref.ref(extra))
+    yield extra
+    yield weight
+
+  class Group:
+    def __getitem__(self, key):
+      reads.append(key)
+      assert key == "params"
+      assert frozen[0]() is not None
+      return iter([frozen[0](), weight])
+
+  def replace_grad(p):
+    p.grad = p.grad.clone()
+    gradients.append(p.grad)
+
+  def compare(report):
+    assert weight.grad is gradients[report["updates"] - 1]
+    assert frozen[0]().grad is None
+    ids = rows[0]["input_ids"]
+    reference.zero_grad(set_to_none=True)
+    scores = reference(ids)[:, :-1].reshape(-1, 4)
+    functional.cross_entropy(scores, ids[:, 1:].flatten()).backward()
+    expected = reference.table.weight
+    exact(weight.grad, expected.grad)
+    with torch.no_grad():
+      expected.add_(expected.grad, alpha=-0.1)
+    exact(weight, expected)
+
+  optimizer.param_groups = iter([Group()])
+  with patch.object(model, "parameters", parameters), weight.register_post_accumulate_grad_hook(replace_grad):
+    report = goo.train_epoch(model, optimizer, rows * 2, on_update=compare)
+  assert reads == ["params"] and len(frozen) == 1
+  assert report["updates"] == len(gradients) == 2 and gradients[0] is not gradients[1]
+  assert weight.grad is None
+  gc.collect()
+  assert frozen[0]() is None
+
+
 def token_weighting():
   # A single concatenation in Python checks the objective independently
   # of the order of gradient accumulation in the compiled loop.
@@ -285,6 +337,7 @@ def token_weighting():
 
 run_guide("0280-causal-epoch-reporters.md")
 parameter_views()
+custom_groups()
 token_weighting()
 for dtype, limit in [(torch.float32, 0.08), (torch.float64, 0.)]:
   expected = client(PythonLoop, dtype, limit)
