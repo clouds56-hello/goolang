@@ -162,7 +162,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0134](0134-contextual-callbacks.md) | Contextual callback parameters | Implemented, result inference extended by [0135](0135-callback-result-inference.md) |
 | [0135](0135-callback-result-inference.md) | Inferring results from contextual callbacks | Implemented, lambda inputs extended by [0136](0136-contextual-lambda-inputs.md) |
 | [0136](0136-contextual-lambda-inputs.md) | Inferring lambda inputs from contextual callbacks | Implemented |
-| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
+| [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented, extended by [0139](0139-type-parameter-defaults.md) and [0294](0294-type-requirements.md) |
 | [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |
 | [0139](0139-type-parameter-defaults.md) | Default type parameters | Implemented |
 | [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented, extended by [0153](0153-logging-macros.md) |

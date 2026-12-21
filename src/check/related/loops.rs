@@ -1,7 +1,6 @@
-//! Preview data on ordinary paths to a loop exit. The visible local
-//! names and the loop being queried are both lexical. Inner loops
-//! can send results to a named outer loop without contributing their
-//! own plain break values.
+//! Preview values in their lexical scopes. Inner loops can send
+//! results to a named outer loop or use an outer dictionary.
+//! A shadowed name never supplies evidence for that outer binding.
 
 use super::*;
 
@@ -9,15 +8,16 @@ use super::*;
 type Visit<'v, P> = &'v mut dyn FnMut(&mut P, Option<&Expr>, Option<&Scope<'_>>) -> bool;
 
 #[derive(Clone, Copy)]
-enum Exits<'a> {
+enum SearchTarget<'a> {
   Break {
     label: Option<&'a Ident>,
     local: bool,
   },
   Return,
+  DictionaryColumn(&'a Ident, Column),
 }
 
-impl Exits<'_> {
+impl SearchTarget<'_> {
   fn accepts(self, name: Option<&Ident>) -> bool {
     let Self::Break { label, local } = self else {
       return false;
@@ -80,7 +80,7 @@ impl Preview<'_, '_, '_> {
     locals: Option<&Scope<'_>>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
-    let target = Exits::Break {
+    let target = SearchTarget::Break {
       label: head.label(),
       local: true,
     };
@@ -92,13 +92,18 @@ impl Preview<'_, '_, '_> {
   // Visit returns in the same scopes as loop exits, skipping lambdas.
   pub(super) fn return_width(&mut self, expr: &Expr, scope: Option<&Scope<'_>>) -> Option<Ty> {
     let mut width = None;
-    self.exit_expr(expr, scope, Exits::Return, &mut |p, value, visible| {
-      width = value.map(|value| match p.expr(value, visible) {
-        Some(Ty::Int) => Ty::Int,
-        _ => Ty::I32,
-      });
-      false
-    })?;
+    self.exit_expr(
+      expr,
+      scope,
+      SearchTarget::Return,
+      &mut |p, value, visible| {
+        width = value.map(|value| match p.expr(value, visible) {
+          Some(Ty::Int) => Ty::Int,
+          _ => Ty::I32,
+        });
+        false
+      },
+    )?;
     width
   }
 
@@ -106,11 +111,47 @@ impl Preview<'_, '_, '_> {
     &mut self,
     block: &Block,
     locals: Option<&Scope<'_>>,
-    target: Exits<'_>,
+    target: SearchTarget<'_>,
+    visit: Visit<'_, Self>,
+  ) -> Option<bool> {
+    self.walk_statements(&block.stmts, block.tail.as_deref(), locals, target, visit)
+  }
+
+  pub(in crate::check) fn local_column(
+    mut self,
+    name: &Ident,
+    column: Column,
+    rest: &[Stmt],
+    tail: Option<&Expr>,
+  ) -> Option<Ty> {
+    // An incomplete local hides any prior binding. A later declaration
+    // with the same spelling replaces this marker in its own scope.
+    self.looking_for_column = true;
+    let scope = Scope::from([(name.local_key(), LocalType::owned(Ty::Never, true))]);
+    let mut ty = None;
+    self.walk_statements(
+      rest,
+      tail,
+      Some(&scope),
+      SearchTarget::DictionaryColumn(name, column),
+      &mut |p, value, visible| {
+        ty = value.and_then(|e| p.expr(e, visible)).filter(usable_hint);
+        ty.is_none()
+      },
+    )?;
+    ty
+  }
+
+  fn walk_statements(
+    &mut self,
+    statements: &[Stmt],
+    tail: Option<&Expr>,
+    locals: Option<&Scope<'_>>,
+    target: SearchTarget<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     let mut visible = locals.and_then(|outer| self.nested_scope(outer));
-    for statement in &block.stmts {
+    for statement in statements {
       self.remaining = self.remaining.checked_sub(1)?;
       if !self.exit_statement(&statement.value, visible.as_ref(), target, visit)? {
         return Some(false);
@@ -122,7 +163,7 @@ impl Preview<'_, '_, '_> {
         visible = None;
       }
     }
-    match &block.tail {
+    match tail {
       Some(e) => self.exit_expr(e, visible.as_ref(), target, visit),
       None => Some(true),
     }
@@ -132,12 +173,20 @@ impl Preview<'_, '_, '_> {
     &mut self,
     statement: &StmtKind,
     scope: Option<&Scope<'_>>,
-    target: Exits<'_>,
+    target: SearchTarget<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     use StmtKind as S;
+    if let SearchTarget::DictionaryColumn(name, Column::Value) = target
+      && let S::AssignAccess(access, None, value) = statement
+      && let ExprKind::Index(base, _) = &access.value
+      && Self::is_dictionary_local(name, base, scope)
+      && !visit(self, Some(value), scope)
+    {
+      return Some(false);
+    }
     match statement {
-      S::Return(value) if matches!(target, Exits::Return) => {
+      S::Return(value) if matches!(target, SearchTarget::Return) => {
         Some(visit(self, value.as_ref(), scope))
       }
       S::Break(label, value) => {
@@ -206,11 +255,17 @@ impl Preview<'_, '_, '_> {
     &mut self,
     expr: &Expr,
     locals: Option<&Scope<'_>>,
-    target: Exits<'_>,
+    target: SearchTarget<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     use ExprKind as E;
     self.remaining = self.remaining.checked_sub(1)?;
+    if let SearchTarget::DictionaryColumn(name, column) = target
+      && let Some(operand) = self.dictionary_operand(expr, locals, name, column)
+      && !visit(self, Some(operand), locals)
+    {
+      return Some(false);
+    }
     match &expr.value {
       E::Block(body) => self.exit_block(body, locals, target, visit),
       E::Loop(head, body) => match target.nested(head.label()) {
@@ -273,7 +328,7 @@ impl Preview<'_, '_, '_> {
     yes: &Block,
     no: Option<&Expr>,
     locals: Option<&Scope<'_>>,
-    target: Exits<'_>,
+    target: SearchTarget<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     let mut visible = locals.and_then(|scope| self.nested_scope(scope));
@@ -302,7 +357,7 @@ impl Preview<'_, '_, '_> {
     &mut self,
     iteration: &Iteration,
     locals: Option<&Scope<'_>>,
-    target: Exits<'_>,
+    target: SearchTarget<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     if !self.exit_expr(&iteration.iter, locals, target, visit)? {
@@ -421,7 +476,7 @@ impl Preview<'_, '_, '_> {
     output: &Projection,
     generators: &[Generator],
     locals: Option<&Scope<'_>>,
-    mut target: Exits<'_>,
+    mut target: SearchTarget<'_>,
     visit: Visit<'_, Self>,
   ) -> Option<bool> {
     let mut visible = locals.and_then(|scope| self.nested_scope(scope));

@@ -124,7 +124,7 @@ impl Preview<'_, '_, '_> {
     {
       return Some(names);
     }
-    if !self.checking_receiver {
+    if !self.checking_receiver && !self.looking_for_column {
       return None;
     }
     let mut names = Vec::new();

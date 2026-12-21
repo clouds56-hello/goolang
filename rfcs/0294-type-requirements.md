@@ -103,9 +103,12 @@ Inferring only from signatures leaves `unique` with the same problem.
 Inferring from bodies makes implementation changes observable to
 callers. Showing the effective contract helps reviewers spot the change.
 
-A separate question is how an empty dictionary obtains a missing
-type argument. Knowing that a type is a valid key does not identify
-which of several parameters it should be.
+An empty dictionary can leave its key open with
+`let mut seen: dict<_, bool> = {};`. The
+[placeholder rules](0137-type-argument-placeholders.md) use the
+operand `x` of `seen[x] = true` to infer `K` in the example.
+The requirement follows from that inferred type. Knowing that a
+type is a valid key alone cannot choose among several parameters.
 
 ## Compatibility
 

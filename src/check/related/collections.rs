@@ -17,6 +17,54 @@ impl ProjectionHint {
 }
 
 impl Preview<'_, '_, '_> {
+  pub(super) fn is_dictionary_local(name: &Ident, base: &Expr, scope: Option<&Scope<'_>>) -> bool {
+    matches!(&base.value, ExprKind::Var(local)
+      if name.local_key() == local.local_key()
+        && scope.and_then(|s| s.get(local.local_key().as_ref()))
+          .is_some_and(|binding| *binding.ty == Ty::Never))
+  }
+
+  // Only direct uses of this dictionary identify a column. A lexical
+  // function called `get`, for instance, can have unrelated arguments.
+  pub(super) fn dictionary_operand<'e>(
+    &self,
+    expr: &'e Expr,
+    scope: Option<&Scope<'_>>,
+    name: &Ident,
+    column: Column,
+  ) -> Option<&'e Expr> {
+    use ExprKind as E;
+    match &expr.value {
+      E::Index(base, key) | E::Binary(Binary::In, key, base)
+        if matches!(column, Column::Key) && Self::is_dictionary_local(name, base, scope) =>
+      {
+        Some(key)
+      }
+      E::Call(callee, args) => {
+        let (op, base, args) = match &callee.value {
+          E::Var(op) => {
+            let (base, args) = args.split_first()?;
+            (op, base, args)
+          }
+          E::Field(base, op) => (op, base.as_ref(), args.as_slice()),
+          _ => return None,
+        };
+        if !Self::is_dictionary_local(name, base, scope)
+          || self.variable(op, scope?).is_some()
+          || self.builder.env.overloads(op).is_some()
+        {
+          return None;
+        }
+        match (op.value.as_str(), column) {
+          ("get" | "insert" | "remove", Column::Key) => args.first(),
+          ("get" | "insert", Column::Value) => args.get(1),
+          _ => None,
+        }
+      }
+      _ => None,
+    }
+  }
+
   // Prefer evidence from known peers, including an early empty literal.
   // If an overloaded expression prevents that, keep its surrounding shape
   // without trying to predict the overloaded result.

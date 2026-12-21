@@ -12,6 +12,76 @@ fn type_requirements_guide() {
 }
 
 #[test]
+fn local_dictionary_inference_respects_scope_and_evaluates_each_input_once() {
+  expect(
+    r#"
+    fn tap<K>(label: str, x: K) -> K { println(label); x }
+    fn check<K>(k: K) -> bool {
+      let mut d: dict<_, bool> = {};
+      let mut other = dict::<_, _>();
+      if true {
+        let mut d: dict<_, i32> = {};
+        d[1] = 2;
+      }
+      for (x, y) in tap("rows", [(k, 3)]) {
+        d[tap("key", x)] = tap("value", true);
+        other[x] = y;
+      }
+      let first: dict<_, bool> = {tap("entry", k): d[k]};
+      first[k] && other[k] == 3
+    }
+    fn main() { println(check("x")); }
+    "#,
+    "rows\nkey\nvalue\nentry\ntrue\n",
+  );
+}
+
+#[test]
+fn direct_key_operands_and_default_values_identify_local_columns() {
+  expect(
+    r#"
+    fn reads<K>(key: K, run: bool) -> bool {
+      let a: dict<_, bool> = {};
+      let b = dict::<_, _>();
+      let c: dict<_, bool> = dict();
+      let d: dict<_, bool> = {};
+      let e: dict<_, _> = {};
+      let f: dict<_, _> = {};
+      let x = if run { a[key] } else { true };
+      x && b.get(key, true) && !(key in c) && d.remove(key).len() == 0 &&
+        e.insert(key, true)[key] && get(f, key, true)
+    }
+    fn main() {
+      let numbers: dict<_, int> = if true { {"big": 1 << 70} } else { {} };
+      let mut labels: dict<int, _> = {};
+      match Option::Some("ok") {
+        Option::Some(x) => { labels[1 << 70] = x; },
+        Option::None => {}
+      }
+      println(reads("abc", false), reads(1.5, false), labels[numbers["big"]]);
+    }
+    "#,
+    "true true ok\n",
+  );
+}
+
+#[test]
+fn a_lexical_function_named_get_does_not_constrain_the_key() {
+  expect(
+    r#"
+    fn get(d: dict<str, bool>, x: i32) -> i32 { d.len() + x }
+    fn main() {
+      let mut d: dict<_, bool> = {};
+      println(d.get(7));
+      d["x"] = true;
+      println(d["x"]);
+    }
+    "#,
+    "7\ntrue\n",
+  );
+}
+
+#[test]
 fn one_body_handles_every_scalar_key_and_preserves_values() {
   expect(
     r#"

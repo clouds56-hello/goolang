@@ -2515,7 +2515,7 @@ appears inside a helper.
 fn read<K, V>(d: dict<K, V>, key: K) -> V { d[key] }
 
 pub fn unique<K>(items: [K]) -> [K] {
-  let mut seen: dict<K, bool> = {};
+  let mut seen: dict<_, bool> = {};
   for item in items { seen[item] = true; }
   seen.keys()
 }
@@ -2532,6 +2532,11 @@ fn main() {
 ```text
 [7] [4, 2] 1
 ```
+
+In `unique`, the assignment `seen[item] = true` tells Goo that the
+missing key type is `K`. The resulting `dict<K, bool>` requires `K`
+to be a valid key. That requirement follows the call to `unique`,
+so it also applies to `T` in `count`.
 
 The list in `read` is a value. Using one as a key would fail.
 For example, `count([[1], [2]])` fails at the call because `unique`
@@ -2692,7 +2697,20 @@ fn main() {
 
 Each `_` counts as one argument. A supplied value, a result annotation or a callback signature can fill it. In `let full = Result::<_, str>::Err("sold out");` nothing tells Goo the success type. Write `i32` in that position or annotate `full` as `Result<i32, str>`.
 
-Use `_` for a whole type argument on an expression, including a function, a method, a record or an alias. Type annotations still require complete types. A generic parameter already named `_` keeps its usual meaning. See the [ticket example](../examples/tickets.goo) and [RFC 0137](../rfcs/0137-type-argument-placeholders.md).
+Use `_` for a whole type argument on an expression, including a function, a method, a record or an alias. A generic parameter already named `_` keeps its usual meaning. See the [ticket example](../examples/tickets.goo) and [RFC 0137](../rfcs/0137-type-argument-placeholders.md).
+
+A local `dict` annotation can also leave either or both columns open.
+In `let d: dict<_, bool> = {"lime": true};` the key is `str`. For an
+empty dictionary, `let mut d: dict<_, bool> = {};` and
+`let mut d = dict::<_, bool>();` can use the first direct operation
+that supplies a type in the same block, including inside a loop.
+`d[key]` and `key in d` identify the key. `d[key] = value` identifies
+both columns. The built-in `get`, `insert` and `remove` supply their
+corresponding arguments too. A later disagreement is an error.
+If you only call `d.len()`, write the missing type yourself.
+Signatures and nested annotations still require complete types.
+See [inferred type requirements](#inferred-type-requirements) for a
+generic example.
 
 ## Package tests
 

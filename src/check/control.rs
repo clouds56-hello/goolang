@@ -28,11 +28,11 @@ impl Builder<'_, '_> {
   pub(super) fn block(&mut self, block: &Block, expected: Hint<'_>, tail: bool) -> Result<Value> {
     let saved = self.vars.clone();
     let mut diverges = false;
-    for stmt in &block.stmts {
+    for (index, stmt) in block.stmts.iter().enumerate() {
       if diverges {
         return Err(stmt.span.error("unreachable statement"));
       }
-      diverges = self.stmt(stmt)?;
+      diverges = self.stmt(stmt, &block.stmts[index + 1..], block.tail.as_deref())?;
     }
     let result = if let Some(expr) = &block.tail {
       if diverges {
@@ -50,14 +50,10 @@ impl Builder<'_, '_> {
   }
 
   /// Returns whether control always leaves the surrounding block.
-  fn stmt(&mut self, stmt: &Stmt) -> Result<bool> {
+  fn stmt(&mut self, stmt: &Stmt, rest: &[Stmt], tail: Option<&Expr>) -> Result<bool> {
     match &stmt.value {
       StmtKind::Let { pattern, ty, init } => {
-        let ty = ty.as_ref().map(|t| self.ty(t)).transpose()?;
-        if let Some(annotation) = &ty {
-          self.require_type(annotation, stmt.span)?;
-        }
-        let value = self.expr(init, ty.as_ref())?;
+        let value = self.local_value(pattern, ty.as_ref(), init, rest, tail)?;
         if value.ty == Ty::Never {
           return Ok(true);
         }

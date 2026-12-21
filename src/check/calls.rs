@@ -136,7 +136,8 @@ fn placeholder(ty: &Type) -> bool {
 
 impl Builder<'_, '_> {
   // A generic named `_` already denotes a type in its declaration.
-  // Only an unbound, whole argument in expression syntax is a hole.
+  // Only an unbound, whole argument in an expression or a local
+  // dictionary annotation is a hole.
   pub(super) fn partial_types(&self, args: &[Type]) -> bool {
     args.iter().any(placeholder) && !self.generics.iter().any(|param| param.value == "_")
   }

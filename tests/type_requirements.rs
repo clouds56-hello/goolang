@@ -245,3 +245,106 @@ fn inferred_and_written_requirements_emit_the_same_artifacts() {
   };
   assert!(compile("") == compile("where dict<K, bool>"));
 }
+
+#[test]
+fn a_dictionary_placeholder_can_become_a_callers_type_parameter() {
+  let source = r#"
+    pub fn outer<T>(t: T) -> bool { inner(t) }
+    fn inner<K>(x: K) -> bool {
+      let mut seen: dict<_, bool> = {};
+      for item in [x] { seen[item] = true; }
+      seen[x]
+    }
+    fn main() { println(outer("goo"), outer(42)); }
+  "#;
+  let program = check(source);
+  assert_eq!(program.type_requirements[0].inferred, ["dict<K, bool>"]);
+  assert_eq!(program.type_requirements[1].inferred, ["dict<T, bool>"]);
+  reject(
+    &format!("{source} fn bad() {{ outer([1]); }}"),
+    "orderable scalar key",
+  );
+  for spelling in [
+    ": dict<K, bool> = {}",
+    " = dict::<_, bool>()",
+    ": dict<_, bool> = dict()",
+  ] {
+    let other = check(&source.replace(": dict<_, bool> = {}", spelling));
+    assert!(wasm::emit(&program).unwrap() == wasm::emit(&other).unwrap());
+    for version in [
+      python::Version::Py312,
+      python::Version::Py313,
+      python::Version::Py314,
+    ] {
+      assert!(
+        python::emit_for(&program, version).unwrap() == python::emit_for(&other, version).unwrap()
+      );
+    }
+  }
+}
+
+#[test]
+fn only_direct_uses_of_the_same_local_can_fill_a_dictionary_column() {
+  for body in [
+    "",
+    "let _ = d.len();",
+    "let mut d: dict<i32, bool> = {}; d[1] = true;",
+    "if true { let mut d: dict<i32, bool> = {}; d[1] = true; }",
+    "for d in [{1: true}] { let _ = d[1]; }",
+    "let lookup = (x: i32) => d[x];",
+    "let get = (other: dict<str, bool>, x: i32) => x; let _ = d.get(7);",
+  ] {
+    let source = format!("fn f<K>(k: K) {{ let mut d: dict<_, bool> = {{}}; {body} }}");
+    let err = Package::single(&source).check().expect_err(&source);
+    assert_eq!(&source[err.span.start..err.span.end], "_");
+    assert!(
+      err.message.contains("cannot infer this type argument"),
+      "{err:?}"
+    );
+  }
+  let source = "fn f() { let d: dict<_, _> = {}; let b = 1 in d; }";
+  let err = Package::single(source).check().unwrap_err();
+  assert_eq!(err.span.start, source.find("_>").unwrap());
+  reject(
+    "fn get(d: dict<str, bool>, x: i32) {} fn f() { let d: dict<_, bool> = {}; d.get(7); }",
+    "cannot infer this type argument",
+  );
+  reject(
+    "fn f(x: i32) { let mut d = dict(); d[x] = true; }",
+    "cannot infer the type of empty dict",
+  );
+}
+
+#[test]
+fn dictionary_columns_stay_fixed_after_local_inference() {
+  for (source, expected) in [
+    ("fn f() { let d: dict<_, bool> = {1: 1}; }", "expected bool"),
+    (
+      "fn f() { let d: dict<_, bool> = [1]; }",
+      "expected a dictionary",
+    ),
+    (
+      "fn f() { let mut d: dict<_, bool> = {}; d[1] = true; d[\"a\"] = false; }",
+      "expected i32",
+    ),
+    (
+      "fn f() { let mut d: dict<_, bool> = {}; d[[1]] = true; }",
+      "orderable scalar key",
+    ),
+    (
+      "fn f<_>(x: _) { let d: dict<_, bool> = {}; } fn bad() { f([1]); }",
+      "orderable scalar key",
+    ),
+    ("fn f(d: dict<_, bool>) {}", "whole type argument"),
+    (
+      "fn f() { let d: dict<_, Option<_>> = {1: Option::Some(1)}; }",
+      "whole type argument",
+    ),
+    (
+      "fn f() { let d: dict<_> = {}; }",
+      "expects 2 type arguments",
+    ),
+  ] {
+    reject(source, expected);
+  }
+}

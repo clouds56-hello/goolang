@@ -223,8 +223,8 @@ impl TypeResolver<'_> {
         } else {
           let unknown = || {
             if name == "_" {
-              return ty.span.error("`_` needs a whole type argument in an expression")
-                .help("Use a concrete type here. In an expression, write a placeholder as in `make::<_, str>(value)`.");
+              return ty.span.error("`_` needs a whole type argument in an expression or local dictionary annotation")
+                .help("Use a concrete type here. Placeholders are allowed in `make::<_, str>(value)` and `let d: dict<_, bool> = ...`.");
             }
             self.env.scopes.suggest_import(
               ty.span.error(format!("unknown type `{name}`")),
