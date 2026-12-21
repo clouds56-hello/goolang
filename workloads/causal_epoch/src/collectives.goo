@@ -5,6 +5,7 @@ use python::builtins as py;
 use python::torch::Tensor;
 use python::torch::distributed as dist;
 use metrics::Metrics;
+use optimizer::Parameters;
 
 fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
 
@@ -25,7 +26,7 @@ fn agree(signature: Tensor) -> bool {
   bool(torch::equal(low, signature))
 }
 
-fn broadcast(parameters: PyObject) {
+fn broadcast(parameters: Parameters) {
   with torch::no_grad() {
     for p in parameters { dist::broadcast(p, src: 0); }
   }
@@ -43,12 +44,17 @@ fn totals(counts: Tensor, loss: Tensor) -> Metrics {
 // Counts after the four metrics indicate the parameters used by at
 // least one worker. Preserve None for a globally unused parameter so
 // decoupled weight decay and momentum leave it alone too.
-fn sum_gradients(parameters: PyObject, counts: Tensor) {
+fn sum_gradients(parameters: Parameters, counts: Tensor) {
   with torch::no_grad() {
     for (index, p) in py::enumerate(parameters, 4) {
       if int(counts[index].item()) == 0 { continue; }
-      if p.grad is None { p.grad = torch::zeros_like(p); }
-      dist::all_reduce(p.grad);
+      let local = p.grad;
+      let grad = if local is None {
+        let zeros = torch::zeros_like(p)$Tensor;
+        p.grad = zeros;
+        zeros
+      } else { local };
+      dist::all_reduce(grad);
     }
   }
 }

@@ -6,13 +6,14 @@ use python::torch::distributed as dist;
 use batch::Batch;
 use metrics::Metrics;
 use training::backward;
-use parallel_plan::Settings;
+use optimizer::Parameters;
+use parallel_plan::{Plan, Settings};
 use collectives::{agree, broadcast, together, totals, sum_gradients};
 
-fn group(settings: Settings, plan: PyObject) -> Result<PyObject, str> {
+fn group(settings: Settings, plan: Plan) -> Result<PyObject, str> {
   let mut metrics = Metrics::zero();
   let end = py::object();
-  while !bool(plan.exhausted) && metrics.batches < settings.accumulate {
+  while !plan.exhausted && metrics.batches < settings.accumulate {
     let row = py::next(plan.source, end);
     if row is end {
       plan.exhausted = true;
@@ -25,11 +26,12 @@ fn group(settings: Settings, plan: PyObject) -> Result<PyObject, str> {
   }
   let counts = py::list([metrics.batches, metrics.rows, metrics.tokens, metrics.correct]);
   for p in plan.parameters {
-    if p.grad is not None {
-      if p.grad.layout is not torch::strided { return Result::Err("expected dense gradients"); }
-      if !bool(p.grad.is_contiguous()) { p.grad = p.grad.contiguous(); }
+    let grad = p.grad;
+    if grad is not None {
+      if grad.layout is not torch::strided { return Result::Err("expected dense gradients"); }
+      if !bool(grad.is_contiguous()) { p.grad = grad.contiguous(); }
     }
-    counts.append(i32(p.grad is not None));
+    counts.append(i32(grad is not None));
   }
   Result::Ok(types::SimpleNamespace(
     counts: torch::tensor(counts, dtype: torch::int64, device: "cpu"),
@@ -39,7 +41,7 @@ fn group(settings: Settings, plan: PyObject) -> Result<PyObject, str> {
 
 // An interrupted optimizer or callback may also have broken zero_grad.
 // Release outstanding gradients directly without calling it a second time.
-struct Pending { parameters: PyObject }
+struct Pending { parameters: Parameters }
 
 impl Pending {
   #[protocol(enter)]
@@ -69,7 +71,7 @@ pub fn train_parallel_epoch(
     model, optimizer, accumulate, limit: max_grad_norm, scheduler, on_update, chunk: loss_chunk_size,
     project_targets_only,
   };
-  let plan = together("setup", () => settings.prepare())?;
+  let plan: Plan = together("setup", () => settings.prepare())?;
   if !agree(plan.signature) {
     return Result::Err(py::ValueError("workers need matching models, optimizer groups and options"));
   }

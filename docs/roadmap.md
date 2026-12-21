@@ -8,11 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [causal epoch](../workloads/causal_epoch/README.md) still passes
-its own lists of PyTorch parameters between Goo functions as
-`PyObject`. Give these internal lists and their gradient reads
-precise types. Preserve the public Python API, optimizer ordering,
-cleanup on failure and collective order across workers.
+The [causal epoch](../workloads/causal_epoch/README.md#keep-tensors-typed-inside-the-loop)
+uses a local view for `grad` and `requires_grad`. PyTorch also
+declares these fields on the base class of `torch.Tensor`. Find
+out why a caller using installed metadata still gets `PyObject`
+for these reads. Keep offline builds and local signatures working.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -902,6 +902,16 @@ checks each index, name, parameter and gradient after replacing a
 transformer block. [Protocol tests](../tests/fixtures/enumerate_zip.py)
 compare the remaining inputs with direct Python calls, including
 when unequal lengths cause a strict zip to raise.
+
+### 98. Keep optimizer parameters and gradients live
+
+The [epoch optimizer](../workloads/causal_epoch/src/optimizer.goo)
+reads the current `Tensor | None` gradient from each parameter.
+The [reference client](../tests/causal_epoch.py) checks the original
+parameter groups and new gradients between updates. The
+[two-worker checks](../tests/parallel_epoch_errors.py) cover gradients
+used on one worker only, replacement with a noncontiguous view,
+unused weights and failures before the first broadcast.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -1,7 +1,7 @@
 use python::{PyObject, torch, hashlib, types};
 use python::builtins as py;
-use python::torch::nn;
-use optimizer::Updates;
+use python::torch::{Tensor, nn};
+use optimizer::{ModelParameter, Parameters, Updates};
 use chunked::check_chunks;
 
 // Include the parameter names in each optimizer group. Equal dimensions
@@ -22,6 +22,16 @@ fn group_settings(optimizer: PyObject, names: PyObject) -> PyObject {
     groups.append(options);
   }
   groups
+}
+
+// The broadcast follows model order. The gradient flags and reductions
+// follow the optimizer's parameter groups, which can have another order.
+#[pyi]
+type Plan: types::SimpleNamespace {
+  signature: Tensor;
+  weights: Parameters;
+  parameters: Parameters;
+  exhausted: bool;
 }
 
 struct Settings {
@@ -53,15 +63,16 @@ impl Settings {
     check_chunks(self.model, self.chunk, self.project_targets_only)?;
     let steps = Updates::new(self.model, self.optimizer, self.limit, self.scheduler, self.on_update)?;
     let names = py::dict();
-    let parameters = py::list();
+    let weights = py::list();
     let layout = py::list();
-    for (name, p) in self.model.named_parameters() {
+    for (name, value) in self.model.named_parameters() {
+      let p = value$ModelParameter;
       if str(p.device) != "cpu" || p.layout is not torch::strided || !bool(p.is_contiguous()) ||
         (p.dtype is not torch::float32 && p.dtype is not torch::float64) || bool(p.is_inference()) {
         return Result::Err("expected contiguous FP32 or FP64 CPU parameters");
       }
       names[py::id(p)] = name;
-      parameters.append(p);
+      weights.append(p);
       layout.append(py::dict(name: name, dtype: p.dtype, shape: p.shape, trainable: p.requires_grad));
     }
     let options = py::dict(
@@ -77,11 +88,11 @@ impl Settings {
     let digest = hashlib::sha256(py::repr(options).encode()).digest();
     let signature = torch::tensor(py::list(digest), dtype: torch::int64, device: "cpu");
     Result::Ok(types::SimpleNamespace(
-      signature: signature, weights: parameters, parameters: steps.parameters, exhausted: false,
+      signature: signature, weights: weights, parameters: steps.parameters, exhausted: false,
     ))
   }
 
-  fn updates(self, plan: PyObject) -> Updates {
+  fn updates(self, plan: Plan) -> Updates {
     Updates {
       optimizer: self.optimizer, scheduler: self.scheduler, on_update: self.on_update,
       parameters: plan.parameters, limit: self.limit,

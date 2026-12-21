@@ -50,12 +50,26 @@ def conditional(api, rank):
     ref.step()
     history.append(deepcopy(([p.grad for p in expected.parameters()], ref.state_dict())))
 
+  # Replace a gradient with a noncontiguous view on just one rank.
+  # The reduction must use the newly attached contiguous tensor.
+  replaced = []
+
+  def transpose_twice(p):
+    p.grad = p.grad.t().contiguous().t()
+    assert not p.grad.is_contiguous()
+    replaced.append(p.grad)
+
+  if rank == 0:
+    net.tables[0].weight.register_post_accumulate_grad_hook(transpose_twice)
+
   def check(update):
     actual = ([p.grad for p in net.parameters()], opt.state_dict())
+    assert all(g is None or g.is_contiguous() for g in actual[0])
     torch.testing.assert_close(actual, history[update["updates"] - 1], atol=0, rtol=0)
 
   rows = [batch(rank), batch(0), batch(1)]
   result = api.train_parallel_epoch(net, opt, rows, on_update=check)
+  assert len(replaced) == (2 if rank == 0 else 0)
   assert result["tokens"] == 36 and result["updates"] == 3
   assert torch.equal(net.unused, previous["unused"]) and net.unused not in opt.state
   torch.testing.assert_close(net.state_dict(), expected.state_dict(), atol=0, rtol=0)
@@ -83,6 +97,23 @@ def preflight(api, rank):
   for opts in [dict(accumulate=1 + rank), dict(max_grad_norm=rank * 0.1),
       dict(on_update=print if rank else None)]:
     reject(lambda: train(net, opt, [batch()], **opts), ValueError, "matching")
+  # Only the second worker has a bad parameter. Both checks must
+  # finish in coordinated setup before reading or broadcasting.
+  for method in ["parameters", "named_parameters"]:
+    overrides = {"parameters": lambda: iter([object()])}
+    if method == "named_parameters":
+      valid = list(net.parameters())
+      overrides = {
+        "parameters": lambda: iter(valid),
+        "named_parameters": lambda: iter([("bad", object())]),
+      }
+    with patch.multiple(net, **overrides) if rank else nullcontext():
+      row = batch()
+      rows = iter([row])
+      reject(lambda: train(net, opt, rows), TypeError if rank else RuntimeError,
+        "ModelParameter" if rank else "setup")
+      assert next(rows) is row and not opt.state
+    torch.testing.assert_close(net.state_dict(), previous, atol=0, rtol=0)
   if rank:
     opt.param_groups[0]["params"].reverse()
   reject(lambda: train(net, opt, [batch()]), ValueError, "matching")

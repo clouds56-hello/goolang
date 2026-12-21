@@ -1,6 +1,6 @@
 # RFC 0276 · Keep PyTorch parameters and optional gradients typed during an epoch
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Causal epoch](0218-python-training-epoch.md), [Gloo training](0240-parallel-causal-epoch.md), [Named Python views](0266-named-python-views.md), [Iterables](0273-python-iterable-items.md), [Enumeration](0275-python-enumerate-zip.md)
 
@@ -114,4 +114,20 @@ and heterogeneous user batches remain decisions for those clients.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review. The
+[optimizer](../workloads/causal_epoch/src/optimizer.goo) checks the
+model's parameters and retains Python's group order. The
+[worker plan](../workloads/causal_epoch/src/parallel_plan.goo)
+keeps model order separately for broadcasting. A fresh local
+gradient read in each phase keeps cleanup and reduction correct
+when Python replaces or clears a gradient.
+
+The [offline checks](../tests/cli/python_epoch.rs) reject an
+unguarded gradient and exercise the parameter, flag and index
+types. The [Python client](../tests/causal_epoch.py) runs this guide,
+checks object identity during clipping and compares nine updates
+in each of CPU FP32 and FP64 with PyTorch on both targets, with
+and without installed metadata. The [two-worker tests](../tests/parallel_epoch_errors.py)
+cover conditional and globally unused weights, replacement by a
+noncontiguous view and a setup failure confined to one rank.
+Both workers stop before reading the first batch on setup failure.

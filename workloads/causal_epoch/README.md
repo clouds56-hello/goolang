@@ -94,6 +94,8 @@ The loop uses the supplied optimizer and scheduler state.
 Use dense gradients and a standard optimizer that needs no closure.
 All trainable model parameters must belong to exactly one group.
 Frozen members of the model may also appear in the optimizer.
+Returning a non-tensor from `model.parameters()` raises `TypeError`
+during setup, before the first batch or optimizer reset.
 
 The [batch reader](src/batch.goo) takes a Python mapping on each
 iteration. It copies the mapping, removes `labels` and calls
@@ -267,6 +269,17 @@ retains the original device storage and autograd history.
   [completion scorer](src/scoring.goo) uses the same projected
   tensors. The [distributed reductions](src/collectives.goo)
   accept tensor arguments for counts, losses and worker signatures.
+- The [optimizer](src/optimizer.goo) keeps its Python list of weights
+  as `Iterable<ModelParameter>`. Each element is the original
+  `torch.Tensor` or subclass. The [parameter view](../../rfcs/0276-causal-epoch-parameters.md)
+  gives `p.grad` type `Tensor | None`. Read it again after a backward
+  pass or reset. A globally unused weight keeps `None` so AdamW
+  skips it even with weight decay.
+- The [worker plan](src/parallel_plan.goo) keeps model order for
+  broadcasting weights and optimizer group order for gradient
+  reductions. Setup checks both parameter sources before a worker
+  starts reading data. An [interrupted setup](../../tests/parallel_epoch_errors.py)
+  leaves the other worker's weights and input cursor untouched.
 
 The package builds without a local PyTorch installation when emitting
 bytecode. The result needs PyTorch when imported. To use installed

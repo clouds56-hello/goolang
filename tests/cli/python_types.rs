@@ -8,6 +8,8 @@ mod constructors;
 mod cursor_calls;
 #[path = "python_enumerate_zip.rs"]
 mod enumerate_zip;
+#[path = "python_epoch.rs"]
+mod epoch;
 #[path = "python_fields.rs"]
 mod fields;
 #[path = "python_inheritance.rs"]

@@ -1,23 +1,35 @@
 use python::{PyObject, torch};
 use python::builtins as py;
-use python::torch::nn;
+use python::collections::abc::Iterable;
+use python::torch::{Tensor, nn};
 use metrics::Metrics;
+
+// The optimizer retains the same objects, but backward and zero_grad
+// can replace the gradient between any two updates.
+#[pyi]
+type ModelParameter: Tensor {
+  requires_grad: bool;
+  grad: Tensor | None;
+}
+
+type Parameters = Iterable<ModelParameter>;
 
 struct Updates {
   optimizer: PyObject,
   scheduler: PyObject,
   on_update: PyObject,
-  parameters: PyObject,
+  parameters: Parameters,
   limit: float,
 }
 
 // Check membership by identity. Tensor equality produces another tensor.
-fn parameters(model: PyObject, optimizer: PyObject) -> Result<PyObject, str> {
+fn parameters(model: PyObject, optimizer: PyObject) -> Result<Parameters, str> {
   let all = py::set();
   let required = py::set();
-  for p in model.parameters() {
+  for value in model.parameters() {
+    let p = value$ModelParameter;
     all.add(py::id(p));
-    if bool(p.requires_grad) { required.add(py::id(p)); }
+    if p.requires_grad { required.add(py::id(p)); }
   }
   let seen = py::set();
   let params = py::list();
@@ -34,7 +46,7 @@ fn parameters(model: PyObject, optimizer: PyObject) -> Result<PyObject, str> {
   if !bool(required) || !bool(required.issubset(seen)) {
     return Result::Err("optimizer must include all trainable model parameters");
   }
-  Result::Ok(params)
+  Result::Ok(params$Parameters)
 }
 
 impl Updates {

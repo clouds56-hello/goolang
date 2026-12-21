@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import torch
 from torch import nn
@@ -72,6 +73,12 @@ def check_inputs(api):
   model.output = lambda x: x
   optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
   train = lambda rows, **options: api.train_epoch(model, optimizer, rows, **options)
+  with patch.object(model, "parameters", return_value=iter([object()])):
+    with patch.object(optimizer, "zero_grad") as reset:
+      rows = iter([valid])
+      reject(TypeError, lambda: train(rows), "ModelParameter")
+      assert next(rows) is valid
+      reset.assert_not_called()
   for options, message in [
     (dict(accumulate=0), "accumulate"), (dict(accumulate=-1), "accumulate"),
     (dict(max_grad_norm=-1.), "max_grad_norm"), (dict(max_grad_norm=float("nan")), "max_grad_norm"),

@@ -6,6 +6,7 @@ from itertools import islice
 from pathlib import Path
 import sys
 from types import MappingProxyType, SimpleNamespace
+from unittest.mock import patch
 
 import torch
 from torch import nn
@@ -203,6 +204,46 @@ def client(loop, dtype, limit):
   return epochs, snapshots
 
 
+def parameter_views():
+  path = Path(__file__).resolve().parents[1] / "rfcs/0276-causal-epoch-parameters.md"
+  source = path.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+  scope = {}
+  exec(compile(source, str(path), "exec"), scope)
+  model, rows = scope["model"], scope["rows"]
+  model.frozen = nn.Parameter(torch.ones(1), requires_grad=False)
+  embedding = model.table
+  output = nn.Linear(4, 4, bias=False)
+  model.table = nn.Sequential(embedding, output)
+  # The first group starts with a later layer. Include a trainable
+  # but unused weight and a frozen one in different groups.
+  order = [output.weight, model.unused, model.frozen, embedding.weight]
+  optimizer = torch.optim.AdamW([dict(params=order[:2]), dict(params=order[2:])])
+  original = [group["params"] for group in optimizer.param_groups]
+  calls = []
+  clip = nn.utils.clip_grad_norm_
+
+  def inspect(params, limit, **kwargs):
+    assert all(a is b for a, b in zip(params, order, strict=True))
+    assert limit == 0.15 and kwargs["error_if_nonfinite"]
+    grads = [p.grad for p in params]
+    assert [g is None for g in grads] == [False, True, True, False]
+    calls.append(grads)
+    return clip(params, limit, **kwargs)
+
+  def after(report):
+    assert len(calls) == report["updates"]
+    assert all(p.grad is g for p, g in zip(order, calls[-1], strict=True))
+
+  with patch.object(nn.utils, "clip_grad_norm_", inspect):
+    result = goo.train_epoch(model, optimizer, iter(rows * 2), max_grad_norm=0.15, on_update=after)
+  assert len(calls) == result["updates"] == 2
+  assert calls[0][0] is not calls[1][0] and calls[0][-1] is not calls[1][-1]
+  for group, saved in zip(optimizer.param_groups, original, strict=True):
+    assert group["params"] is saved
+  assert model.unused not in optimizer.state and model.frozen not in optimizer.state
+  assert all(p.grad is None for p in order)
+
+
 def token_weighting():
   # A single concatenation in Python checks the objective independently
   # of the order of gradient accumulation in the compiled loop.
@@ -235,6 +276,7 @@ def token_weighting():
   torch.testing.assert_close(model.weight, reference.weight, rtol=1e-14, atol=1e-14)
 
 
+parameter_views()
 token_weighting()
 for dtype, limit in [(torch.float32, 0.08), (torch.float64, 0.)]:
   expected = client(PythonLoop, dtype, limit)
