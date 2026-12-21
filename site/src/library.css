@@ -240,6 +240,7 @@
   scrollbar-width: thin;
   white-space: pre;
 }
+.code-block pre:focus-visible, .table-wrap:focus-visible { outline-offset: -3px; }
 .code-block .block-label {
   font: 500 .875rem/1.5 var(--mono);
   color: #bbcfeb;

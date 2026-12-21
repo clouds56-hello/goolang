@@ -50,6 +50,20 @@ if (get("gallery")) gallery();
 if (get("proposals")) rfcs();
 if (get("source")) playground();
 
+// The long guides contain many code blocks. Keep the ones that need
+// horizontal scrolling reachable by keyboard without extra tab stops.
+if ("ResizeObserver" in window) {
+  const scrollables = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth) target.setAttribute("tabindex", "0");
+      else target.removeAttribute("tabindex");
+    }
+  });
+  for (const region of document.querySelectorAll(".prose .code-block pre, .table-wrap")) {
+    scrollables.observe(region);
+  }
+}
+
 const contents = document.querySelector<HTMLElement>(".contents");
 if (contents) {
   const heads = [...document.querySelectorAll<HTMLElement>("article h2[id]")];

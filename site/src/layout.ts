@@ -83,7 +83,7 @@ export function intro(title: string, summary: string) {
 export function codeBlock(html: string, label = "", playground = "", number = 0) {
   return `<div class="code-block"${number ? ` id="program-${number}"` : ""}>${label ? `<div class="block-label">${escape(label)}</div>` : ""}
     ${action("copy", "Copy code", "data-copy")}
-    <pre><code>${html}</code></pre>
+    <pre tabindex="0"><code>${html}</code></pre>
     ${playground ? `<a class="try" href="${escape(playground)}">${icon("terminal", 17)} Open in playground</a>` : ""}
   </div>`;
 }

@@ -175,6 +175,12 @@ footer { border-top: 1px solid var(--rule); margin-top: 5.5rem; }
 }
 .button.blue:hover { background: var(--hover); }
 .text-link, .inline-link, .block-head a, .intro a, .more a { color: var(--blue); }
+:where(.intro, .prose, .more) :where(p, li, th, td) a {
+  text-decoration: underline;
+  text-underline-offset: .19em;
+  text-decoration-thickness: .07em;
+}
+:where(.intro, .prose, .more) :where(p, li, th, td) a:hover { text-decoration-thickness: .12em; }
 .text-link:hover, .inline-link:hover, .block-head a:hover, .intro a:hover, .more a:hover {
   text-decoration: underline;
   text-underline-offset: .2em;

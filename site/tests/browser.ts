@@ -195,6 +195,11 @@ async function testLayout(page: Page) {
         for (const item of document.querySelectorAll<HTMLElement>(".toolbar,.result-head,#inspector,.editing")) {
           if (item.scrollWidth > item.clientWidth + 1) issues.push(item.className || item.id);
         }
+        for (const item of document.querySelectorAll<HTMLElement>(".code-block pre,.table-wrap")) {
+          if (item.scrollWidth > item.clientWidth && item.tabIndex < 0) issues.push("inaccessible horizontal scroll");
+        }
+        const link = document.querySelector(".prose p a, .intro p a");
+        if (link && !getComputedStyle(link).textDecorationLine.includes("underline")) issues.push("link color only");
         return issues;
       });
       assert.deepEqual(problems, [], width + "px " + route + " " + problems.join(", "));

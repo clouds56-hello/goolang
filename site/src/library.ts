@@ -117,7 +117,7 @@ function render(doc: Document, markdown: string, preview?: Preview) {
       const url = tab ? `${root(doc.route)}playground/?from=${doc.route}&block=${number}&tab=${tab}#code=${encodeURIComponent(source)}` : "";
       return codeBlock(/^(?:rust|python|pyi)$/.test(lang) ? highlight(source) : escape(source), "", url, tab ? number : 0);
     })
-    .replace(/<table>[\s\S]*?<\/table>/g, table => `<div class="table-wrap">${table}</div>`);
+    .replace(/<table>[\s\S]*?<\/table>/g, table => `<div class="table-wrap" tabindex="0">${table}</div>`);
 }
 
 export function listGuides() {
