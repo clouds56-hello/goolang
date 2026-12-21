@@ -1,10 +1,13 @@
 use python::{PyObject, torch};
 use python::builtins as py;
+use python::torch::Tensor;
 use python::types;
 use batch::Batch;
 use chunked::{Chunks, check_chunks};
 use metrics::Metrics;
 use tensors::modes::ModuleModes;
+
+type OnBatch = (Tensor, Tensor) => ();
 
 #[python(defaults)]
 #[python(raises)]
@@ -12,11 +15,11 @@ pub fn evaluate(
   model: PyObject, batches: PyObject, on_batch: PyObject = types::NoneType(),
   loss_chunk_size: int = 0n, project_targets_only: bool = false,
 ) -> Result<PyObject, str> {
-  let observe = on_batch is not None;
-  if observe && !bool(py::callable(on_batch)) {
+  if on_batch is not None && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");
   }
-  if observe && loss_chunk_size > 0 {
+  let observe: OnBatch | None = if on_batch is None { None } else { on_batch$OnBatch };
+  if observe is not None && loss_chunk_size > 0 {
     return Result::Err("on_batch requires dense logits");
   }
   check_chunks(model, loss_chunk_size, project_targets_only)?;
@@ -34,7 +37,9 @@ pub fn evaluate(
       let scores = batch.scores(model)?;
       let (metrics, _) = batch.measure(scores)?;
       total = total.add(metrics);
-      if observe { on_batch(scores.detach(), batch.targets.detach()); }
+      if observe is not None {
+        observe(scores.detach()$Tensor, batch.targets.detach()$Tensor);
+      }
     }
   }
   total.report(0n)

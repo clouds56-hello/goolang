@@ -1405,8 +1405,9 @@ always skips that initializer.
 [RFC 0279](../rfcs/0279-python-optional-callbacks.md) covers one
 function type paired with `None` directly on a parameter. Containers
 of functions and unions of several signatures need an explicit
-conversion. Keep a dynamic `PyObject` if all workers must coordinate
-an error before rejecting a supplied hook.
+conversion. The [causal epoch](../workloads/causal_epoch/README.md#updates-and-validation)
+keeps a `PyObject` at the public boundary so workers can coordinate
+setup errors. Its optimizer stores the checked hook as `OnUpdate | None`.
 
 ## Save a checked Python callable
 

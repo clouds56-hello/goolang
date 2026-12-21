@@ -13,11 +13,12 @@ type ModelParameter: Tensor {
 }
 
 type Parameters = Iterable<ModelParameter>;
+type OnUpdate = (py::dict) => ();
 
 struct Updates {
   optimizer: PyObject,
   scheduler: PyObject,
-  on_update: PyObject,
+  on_update: OnUpdate | None,
   parameters: Parameters,
   limit: float,
 }
@@ -59,11 +60,12 @@ impl Updates {
     if on_update is not None && !bool(py::callable(on_update)) {
       return Result::Err("on_update must be callable");
     }
+    let report: OnUpdate | None = if on_update is None { None } else { on_update$OnUpdate };
     if scheduler is not None && !bool(py::callable(py::getattr(scheduler, "step", None))) {
       return Result::Err("scheduler must provide step()");
     }
     let parameters = parameters(model, optimizer)?;
-    Result::Ok(Self { optimizer, scheduler, on_update, parameters, limit })
+    Result::Ok(Self { optimizer, scheduler, on_update: report, parameters, limit })
   }
 
   #[protocol(enter)]
@@ -103,9 +105,10 @@ impl Updates {
     with torch::no_grad() { self.normalize(group.tokens)?; }
     self.optimizer.step();
     if self.scheduler is not None { self.scheduler.step(); }
-    if self.on_update is not None {
+    let on_update = self.on_update;
+    if on_update is not None {
       let report = group.report(number)?;
-      self.on_update(report);
+      on_update(report$py::dict);
     }
     self.optimizer.zero_grad(set_to_none: true);
     Result::Ok(())

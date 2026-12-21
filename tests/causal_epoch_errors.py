@@ -1,8 +1,10 @@
 """Failures may interrupt an update, and validation may be nested in training."""
 
 from copy import deepcopy
+import gc
 from types import SimpleNamespace
 from unittest.mock import patch
+import weakref
 
 import torch
 from torch import nn
@@ -35,6 +37,68 @@ def reject(kind, run, message=""):
     assert message in str(error), (message, str(error))
     return error
   raise AssertionError(f"expected {kind} with {message}")
+
+
+def detached_inputs(api, model, valid):
+  original = torch.Tensor.detach
+  detached = []
+  seen = []
+
+  def trace(value):
+    item = original(value)
+    detached.append(item)
+    return item
+
+  def observe(logits, targets, /):
+    assert logits is detached[-2] and targets is detached[-1]
+    seen.append((logits, targets))
+    return False
+
+  with patch.object(torch.Tensor, "detach", trace):
+    total = api.evaluate(model, [valid, valid], on_batch=observe)
+  assert len(seen) == total["batches"] == 2
+  assert api.evaluate(model, [valid, valid], on_batch=None) == total
+
+  def stale(value):
+    return "bad target" if value.dtype == torch.int64 else original(value)
+
+  rows = iter([valid, valid])
+  with patch.object(torch.Tensor, "detach", stale):
+    reject(TypeError, lambda: api.evaluate(model, rows, observe), "torch.Tensor")
+  assert next(rows) is valid and len(seen) == 2
+  assert model.training and not model.embedding.training
+  assert torch.is_grad_enabled()
+
+
+def reporter_lifetimes(api, valid):
+  references = []
+  model = Table()
+  optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+
+  class Reporter:
+    def __init__(self, stop):
+      self.stop = stop
+
+    def __call__(self, *values):
+      references.extend(weakref.ref(item) for item in values if torch.is_tensor(item))
+      if self.stop:
+        raise LookupError("stop reporting")
+      return self
+
+  for interrupted in (False, True):
+    reporter = Reporter(interrupted)
+    references.append(weakref.ref(reporter))
+    for run in (
+      lambda: api.evaluate(model, [valid], on_batch=reporter),
+      lambda: api.train_epoch(model, optimizer, [valid], on_update=reporter),
+    ):
+      if interrupted:
+        reject(LookupError, run, "stop reporting")
+      else:
+        run()
+    del reporter
+  gc.collect()
+  assert len(references) == 6 and all(ref() is None for ref in references)
 
 
 def check_inputs(api):
@@ -71,8 +135,16 @@ def check_inputs(api):
     assert len(scores) == 1 and scores[0].dtype == torch.float32
 
   model.output = lambda x: x
+  detached_inputs(api, model, valid)
+  reporter_lifetimes(api, valid)
   optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
   train = lambda rows, **options: api.train_epoch(model, optimizer, rows, **options)
+  rows = iter([valid])
+  with patch.object(optimizer, "zero_grad") as reset:
+    reject(ValueError, lambda: train(rows, on_update=False), "on_update must be callable")
+    reset.assert_not_called()
+  reject(ValueError, lambda: api.evaluate(model, rows, on_batch="no"), "on_batch must be callable")
+  assert next(rows) is valid
   with patch.object(model, "parameters", return_value=iter([object()])):
     with patch.object(optimizer, "zero_grad") as reset:
       rows = iter([valid])
@@ -83,10 +155,9 @@ def check_inputs(api):
     (dict(accumulate=0), "accumulate"), (dict(accumulate=-1), "accumulate"),
     (dict(max_grad_norm=-1.), "max_grad_norm"), (dict(max_grad_norm=float("nan")), "max_grad_norm"),
     (dict(max_grad_norm=float("inf")), "max_grad_norm"),
-    (dict(scheduler=3), "scheduler"), (dict(on_update=3), "on_update"),
+    (dict(scheduler=3), "scheduler"),
   ]:
     reject(ValueError, lambda: train([valid], **options), message)
-  reject(ValueError, lambda: api.evaluate(model, [valid], on_batch="no"), "on_batch")
   reject(ValueError, lambda: train([]), "scored target")
   reject(ValueError, lambda: train([blank]), "scored target")
   foreign = torch.optim.SGD(Table().parameters(), lr=1.)
@@ -137,6 +208,7 @@ def interrupted(api):
     elif phase == "scheduler":
       options["scheduler"] = SimpleNamespace(step=abort)
     elif phase == "callback":
+      rows = iter([valid, valid, valid])
       options["on_update"] = abort
     elif phase == "optimizer":
       optim.step = abort
@@ -153,6 +225,8 @@ def interrupted(api):
       assert reject(LookupError, run) is failure
       failure.__traceback__ = None
     assert weight.grad is None
+    if phase == "callback":
+      assert next(rows) is valid and next(rows, None) is None
     assert model.training and not model.embedding.training
     assert torch.is_grad_enabled()
     if phase in ("scheduler", "callback"):
@@ -174,8 +248,11 @@ def interrupted(api):
     elif phase == "model":
       model.output = abort
     elif phase == "callback":
+      rows = iter([valid, valid])
       options["on_batch"] = abort
     assert reject(LookupError, lambda: api.evaluate(model, rows, **options)) is failure
+    if phase == "callback":
+      assert next(rows) is valid and next(rows, None) is None
     failure.__traceback__ = None
     assert torch.is_grad_enabled()
     assert model.embedding.weight.grad is value

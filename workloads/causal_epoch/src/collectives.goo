@@ -10,7 +10,11 @@ use optimizer::Parameters;
 fn invoke(callback: PyObject) -> Result<PyObject, PyObject> = operator::call;
 
 fn together(action: str, run: () => Result<PyObject, str>) -> Result<PyObject, PyObject> {
-  let outcome = invoke(PyObject::callback(run));
+  // Repeated groups get a separate callback heap for temporary tensors.
+  coordinate(action, invoke(PyObject::callback(run)))
+}
+
+fn coordinate<T>(action: str, outcome: Result<T, PyObject>) -> Result<T, PyObject> {
   let failed = torch::tensor(i32(outcome.is_err()), dtype: torch::int64, device: "cpu");
   dist::all_reduce(failed);
   if int(failed.item()) != 0 && outcome.is_ok() {

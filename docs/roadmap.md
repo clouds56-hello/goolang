@@ -8,10 +8,10 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Apply the callback rules to the [optimizer](../workloads/causal_epoch/src/optimizer.goo).
-Give the update reporter a checked type after coordinated setup
-has validated it. Preserve the Python report dictionary, exception
-behavior and the point where callbacks can inspect gradients.
+Follow an epoch report into the [rotary experiment](../workloads/rotary_train/src/experiment.goo).
+Check how Goo consumers can read `tokens`, `loss` and `correct`
+with their original types while Python keeps the same live dictionary.
+Compare the resulting reports and validation decisions with Python.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -941,6 +941,16 @@ name and tensor. The [PyTorch comparison](../tests/fixtures/torch_gradients.py)
 checks that a callback can change the next gradient and that raising
 stops the loop. [Default tests](../tests/fixtures/callable_inputs.py)
 distinguish omission from explicit absence on both hosts.
+
+### 102. Check training, validation and completion reporters
+
+The [causal epoch](../workloads/causal_epoch/README.md#updates-and-validation)
+checks the callback for each operation during setup. The optimizer
+passes the current update dictionary, validation passes two detached
+tensors and scoring passes a list of row reports. [Parallel setup](../workloads/causal_epoch/src/parallel_plan.goo)
+retains the checked function on its own worker. The [two-worker tests](../tests/parallel_epoch_errors.py)
+check that a bad reporter on one worker leaves both input streams,
+optimizers and models untouched.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

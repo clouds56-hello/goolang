@@ -172,6 +172,7 @@ def client(loop, dtype, limit):
         exact(saved, dict(row))
 
     def after_step(report):
+      assert type(report) is dict
       assert report["updates"] == len(observed) + 1
       assert scheduler.last_epoch == len(snapshots) + 1
       observed.append(report["tokens"])
@@ -194,6 +195,7 @@ def client(loop, dtype, limit):
       snapshots.append(deepcopy((report, model.state_dict(), before, optimizer.state_dict(),
         scheduler.state_dict(), seen, evaluation)))
       report.clear()
+      return False
 
     report = loop.train_epoch(model, optimizer, streaming(), accumulate=2,
       max_grad_norm=limit, scheduler=scheduler, on_update=after_step)
@@ -204,11 +206,16 @@ def client(loop, dtype, limit):
   return epochs, snapshots
 
 
-def parameter_views():
-  path = Path(__file__).resolve().parents[1] / "rfcs/0276-causal-epoch-parameters.md"
+def run_guide(name):
+  path = Path(__file__).resolve().parents[1] / "rfcs" / name
   source = path.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
   scope = {}
   exec(compile(source, str(path), "exec"), scope)
+  return scope
+
+
+def parameter_views():
+  scope = run_guide("0276-causal-epoch-parameters.md")
   model, rows = scope["model"], scope["rows"]
   model.frozen = nn.Parameter(torch.ones(1), requires_grad=False)
   embedding = model.table
@@ -276,6 +283,7 @@ def token_weighting():
   torch.testing.assert_close(model.weight, reference.weight, rtol=1e-14, atol=1e-14)
 
 
+run_guide("0280-causal-epoch-reporters.md")
 parameter_views()
 token_weighting()
 for dtype, limit in [(torch.float32, 0.08), (torch.float64, 0.)]:

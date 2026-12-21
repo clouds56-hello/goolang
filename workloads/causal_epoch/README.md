@@ -289,6 +289,24 @@ wheel. The same reference clients run with either configuration.
 
 ## Updates and validation
 
+Pass a function or bound method, or omit the argument or pass `None`
+to disable reporting. Goo calls the reporter positionally and ignores
+its result. Returning `False` lets the loop continue. The
+[runnable update example](../../rfcs/0280-causal-epoch-reporters.md#guide)
+shows when to inspect a parameter's gradient.
+
+| Entry point | Python call | Checked Goo function type |
+| --- | --- | --- |
+| `train_epoch` and `train_parallel_epoch` | `on_update(report)` | `(py::dict) => ()` |
+| `evaluate` | `on_batch(scores, targets)` | `(Tensor, Tensor) => ()` |
+| `score_completions` | `on_batch(records)` | `(py::list) => ()` |
+
+Here `py` names Python's `builtins`. The dictionary and list are
+the original Python objects. A non-callable reporter raises
+`ValueError` before the first batch. Each operation checks the
+function during setup so a bad reporter on one worker reaches the
+[coordinated error check](src/collectives.goo) on every worker.
+
 - The [training loop](src/training.goo) accepts one-shot iterators.
   `accumulate` counts batches per update and defaults to one. It
   runs backward per batch on the sum of scored losses. A short
@@ -308,7 +326,9 @@ wheel. The same reference clients run with either configuration.
   and restores every module's training flag, including on failure.
   An optional `on_batch(scores, targets)` receives detached, shifted
   scores and labels with ignored positions set to `-100`. Treat
-  these views as read-only. Validation preserves existing gradients.
+  these views as read-only. If a custom `detach()` returns a
+  non-tensor, validation raises `TypeError` before calling the
+  reporter. Validation preserves existing gradients.
 - The training loop clears gradients on entry, after each update
   and on an interrupted group. Python exceptions propagate to the
   caller. Earlier updates and any callback side effects remain.

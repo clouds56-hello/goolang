@@ -90,24 +90,29 @@ def check_scoring(api, device):
     seen = []
 
     def capture(results):
+      assert type(results) is list and all(type(record) is dict for record in results)
       seen.append(deepcopy(results))
       results[0]["correct_tokens"] = 900
       results.clear()
+      return False
 
     report = api.score_completions(model, iter(rows), capture, 3)
     assert list(map(len, seen)) == [3, 1] and model.widths == [3, 3, 1, 1]
     expected_rows = seen[0] + seen[1]
     verify(expected_rows, report, expected, 2, tolerance=1e-12 if dtype == torch.float64 else 2e-6)
     exact(api.score_completions(model, rows), report)
+    exact(api.score_completions(model, rows, on_batch=None), report)
     exact(generators(), before)
     exact(model.state_dict(), params)
     exact(model.table.weight.grad, gradient)
     exact(rows, saved)
     assert model.training and not model.table.training
 
+  failure = LookupError("callback interrupted")
+
   def fail(records):
     torch.rand(2, device=device)
-    raise LookupError("callback interrupted")
+    raise failure
 
   def broken():
     yield rows[0]
@@ -124,7 +129,15 @@ def check_scoring(api, device):
     reject(ValueError, "positive", lambda: score(unread(), loss_chunk_size=size))
   reject(ValueError, "on_batch", lambda: score(unread(), on_batch=9))
   reject(ValueError, "at least one completion", lambda: score(iter([])))
-  reject(LookupError, "callback interrupted", lambda: score(rows, on_batch=fail))
+  pending = iter(rows)
+  try:
+    score(pending, on_batch=fail)
+  except LookupError as error:
+    assert error is failure
+    failure.__traceback__ = None
+  else:
+    raise AssertionError("missing completion callback exception")
+  assert next(pending) is rows[1] and next(pending, None) is None
   reject(LookupError, "loader interrupted", lambda: score(broken()))
   invalid = deepcopy(rows)
   invalid[0]["labels"][0].fill_(-100)

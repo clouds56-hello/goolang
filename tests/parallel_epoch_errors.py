@@ -97,6 +97,24 @@ def preflight(api, rank):
   for opts in [dict(accumulate=1 + rank), dict(max_grad_norm=rank * 0.1),
       dict(on_update=print if rank else None)]:
     reject(lambda: train(net, opt, [batch()], **opts), ValueError, "matching")
+  # The reporter check belongs inside the rank-local setup outcome.
+  # Neither worker may reset the optimizer, read a row or receive a broadcast.
+  row = batch()
+  rows = iter([row])
+  with patch.object(opt, "zero_grad") as reset:
+    reject(lambda: train(net, opt, rows, on_update=False if rank else print),
+      ValueError if rank else RuntimeError, "on_update must be callable" if rank else "setup")
+    reset.assert_not_called()
+  assert next(rows) is row and not opt.state
+  torch.testing.assert_close(net.state_dict(), previous, atol=0, rtol=0)
+  failure = LookupError("reading model parameters")
+  rows = iter([row])
+  with patch.object(net, "parameters", side_effect=failure) if rank else nullcontext():
+    reject(lambda: train(net, opt, rows, on_update=print),
+      LookupError if rank else RuntimeError, "reading model" if rank else "setup",
+      original=failure if rank else None)
+  assert next(rows) is row and not opt.state
+  torch.testing.assert_close(net.state_dict(), previous, atol=0, rtol=0)
   # Only the second worker has a bad parameter. Both checks must
   # finish in coordinated setup before reading or broadcasting.
   for method in ["parameters", "named_parameters"]:

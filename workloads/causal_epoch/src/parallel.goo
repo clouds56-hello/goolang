@@ -8,7 +8,7 @@ use metrics::Metrics;
 use training::backward;
 use optimizer::Parameters;
 use parallel_plan::{Plan, Settings};
-use collectives::{agree, broadcast, together, totals, sum_gradients};
+use collectives::{agree, broadcast, coordinate, together, totals, sum_gradients};
 
 fn group(settings: Settings, plan: Plan) -> Result<PyObject, str> {
   let mut metrics = Metrics::zero();
@@ -71,11 +71,14 @@ pub fn train_parallel_epoch(
     model, optimizer, accumulate, limit: max_grad_norm, scheduler, on_update, chunk: loss_chunk_size,
     project_targets_only,
   };
-  let plan: Plan = together("setup", () => settings.prepare())?;
+  // Keep the checked callback local. Even a bad reporter on one rank
+  // must reach the same failure reduction before any broadcast.
+  let setup = PyObject::attempt(() => settings.prepare())
+    .and_then(result => result.map_err(message => py::ValueError(message)));
+  let (plan, steps) = coordinate("setup", setup)?;
   if !agree(plan.signature) {
     return Result::Err(py::ValueError("workers need matching models, optimizer groups and options"));
   }
-  let steps = settings.updates(plan);
   let mut total = Metrics::zero();
   let mut updates = 0n;
   let pending = Pending { parameters: plan.parameters };

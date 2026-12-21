@@ -298,4 +298,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0277](0277-python-metaclass-stubs.md) | Resolve inherited Python members through plain metaclass stubs and scalar re-exports | Implemented |
 | [0278](0278-python-callable-parameters.md) | Accept Python callables in exported Goo function parameters | Implemented |
 | [0279](0279-python-optional-callbacks.md) | Accept optional Python callbacks on Goo exports | Implemented |
-| [0280](0280-causal-epoch-reporters.md) | Check the reporters used by a causal epoch | Proposed |
+| [0280](0280-causal-epoch-reporters.md) | Check the reporters used by a causal epoch | Implemented |

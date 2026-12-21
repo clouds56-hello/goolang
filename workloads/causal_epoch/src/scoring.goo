@@ -48,6 +48,8 @@ impl Predictions {
   }
 }
 
+type OnScores = (py::list) => ();
+
 struct Summary {
   batches: int,
   rows: int,
@@ -58,7 +60,7 @@ struct Summary {
 }
 
 impl Summary {
-  fn add(self, results: PyObject, observer: PyObject) -> Result<Self, str> {
+  fn add(self, results: PyObject, observer: OnScores | None) -> Result<Self, str> {
     let mut next = Self { batches: self.batches + 1, ..self };
     let records = py::list();
     for (length, correct, value) in results {
@@ -79,7 +81,7 @@ impl Summary {
       }
     }
     if !(next.total < float("inf")) { return Result::Err("nonfinite completion loss"); }
-    if observer is not None { observer(records); }
+    if observer is not None { observer(records$py::list); }
     Result::Ok(next)
   }
 
@@ -101,6 +103,7 @@ pub fn score_completions(
   if on_batch is not None && !bool(py::callable(on_batch)) {
     return Result::Err("on_batch must be callable");
   }
+  let observe: OnScores | None = if on_batch is None { None } else { on_batch$OnScores };
   if loss_chunk_size <= 0 { return Result::Err("loss_chunk_size must be positive"); }
   check_chunks(model, loss_chunk_size, true)?;
   let mut stats = Summary {
@@ -111,7 +114,7 @@ pub fn score_completions(
     model.eval();
     for row in batches {
       let results = Predictions::rows(Batch::new(row)?, model, loss_chunk_size)?;
-      stats = stats.add(results, on_batch)?;
+      stats = stats.add(results, observe)?;
     }
   }
   stats.report()

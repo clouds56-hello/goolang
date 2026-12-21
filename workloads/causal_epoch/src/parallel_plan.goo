@@ -46,7 +46,7 @@ struct Settings {
 }
 
 impl Settings {
-  fn prepare(self) -> Result<PyObject, str> {
+  fn prepare(self) -> Result<(Plan, Updates), str> {
     if self.accumulate < 1 { return Result::Err("accumulate must be positive"); }
     if !bool(self.model.training) || !bool(torch::is_grad_enabled()) ||
       bool(torch::is_inference_mode_enabled()) {
@@ -79,7 +79,7 @@ impl Settings {
       layout: layout, groups: group_settings(self.optimizer, names),
       optimizer: py::type(self.optimizer), scheduler: py::type(self.scheduler),
       accumulate: self.accumulate, limit: self.limit, chunk: self.chunk,
-      project_targets_only: self.project_targets_only, reports: self.on_update is not None,
+      project_targets_only: self.project_targets_only, reports: steps.on_update is not None,
     );
     // Goo decoder options include the number of heads and the rotary
     // base, neither of which necessarily changes a weight's shape.
@@ -87,15 +87,9 @@ impl Settings {
     if py::type(config) is py::dict { options["config"] = py::sorted(config.items()); }
     let digest = hashlib::sha256(py::repr(options).encode()).digest();
     let signature = torch::tensor(py::list(digest), dtype: torch::int64, device: "cpu");
-    Result::Ok(types::SimpleNamespace(
+    let plan = types::SimpleNamespace(
       signature: signature, weights: weights, parameters: steps.parameters, exhausted: false,
-    ))
-  }
-
-  fn updates(self, plan: Plan) -> Updates {
-    Updates {
-      optimizer: self.optimizer, scheduler: self.scheduler, on_update: self.on_update,
-      parameters: plan.parameters, limit: self.limit,
-    }
+    )$Plan;
+    Result::Ok((plan, steps))
   }
 }

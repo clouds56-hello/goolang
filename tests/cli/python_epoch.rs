@@ -23,10 +23,14 @@ fn check_epoch_parameter_types_without_python() {
   let probe = r#"
 use python::builtins as py;
 use python::torch::Tensor;
-use optimizer::{ModelParameter, Updates};
-use parallel_plan::Plan;
+use evaluation::OnBatch;
+use optimizer::{ModelParameter, OnUpdate, Updates};
+use parallel_plan::{Plan, Settings};
+use scoring::OnScores;
 
-fn inspect(plan: Plan, steps: Updates) {
+fn setup(settings: Settings) -> Result<(Plan, Updates), str> { settings.prepare() }
+
+fn inspect(plan: Plan, steps: Updates, data: py::dict) {
   for p in plan.weights { let trainable: bool = p.requires_grad; }
   for (index, p) in py::enumerate(plan.parameters, 4) {
     let slot: int = index;
@@ -35,6 +39,16 @@ fn inspect(plan: Plan, steps: Updates) {
     if grad is not None { let active: Tensor = grad; }
   }
   for p in steps.parameters { let grad: Tensor | None = p.grad; }
+  let report: OnUpdate | None = steps.on_update;
+  if report is not None { report(data); }
+}
+
+fn evaluate(batch: OnBatch, scores: Tensor, labels: Tensor) {
+  batch(scores, labels);
+}
+
+fn complete(observer: OnScores, rows: py::list) {
+  observer(rows);
 }
 "#;
   write(root, "src/inspect.goo", probe);
@@ -60,6 +74,21 @@ fn inspect(plan: Plan, steps: Updates) {
       "let trainable: bool",
       "let trainable: int",
       "expected int, found bool",
+    ),
+    (
+      "report(data)",
+      r#"report("invalid")"#,
+      "expected builtins.dict, found str",
+    ),
+    (
+      "batch(scores, labels)",
+      "batch(scores, None)",
+      "expected torch.Tensor, found None",
+    ),
+    (
+      "observer(rows)",
+      "observer(1n)",
+      "expected builtins.list, found int",
     ),
   ] {
     write(root, "src/inspect.goo", &probe.replacen(before, after, 1));

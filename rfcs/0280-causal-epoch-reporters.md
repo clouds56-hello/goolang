@@ -1,6 +1,6 @@
 # RFC 0280 · Check the reporters used by a causal epoch
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Parallel training](0240-parallel-causal-epoch.md), [Catching Python exceptions](0248-python-attempt.md), [Checked Python calls](0258-python-callable-ascription.md), [Live parameters](0276-causal-epoch-parameters.md), [Optional callbacks](0279-python-optional-callbacks.md)
 
@@ -122,4 +122,22 @@ a new public reporting API would require separate design choices.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented. The [optimizer](../workloads/causal_epoch/src/optimizer.goo)
+retains an optional function after validating the Python object.
+[Setup](../workloads/causal_epoch/src/parallel_plan.goo) returns the
+plan and that same optimizer step. The [coordinator](../workloads/causal_epoch/src/collectives.goo)
+handles Python exceptions and Goo validation failures on all workers.
+A direct entry check would break agreement when only one worker
+receives a bad reporter.
+
+Both hosts previously passed a string returned by a custom `detach()`
+to the evaluation reporter. The [error tests](../tests/causal_epoch_errors.py)
+now verify checked tensors, object identity, cleanup and unconsumed
+inputs. [Static checks](../tests/cli/python_epoch.rs) reject a
+wrong argument at each call site without importing PyTorch.
+The [training client](../tests/causal_epoch.py) runs the guide and
+compares gradients, optimizer state, scheduler steps and validation
+against Python. The [completion tests](../tests/rotary_scoring.py)
+check the list of records and interruptions. The [worker tests](../tests/parallel_epoch_errors.py)
+passed with the bytecode and extension roles reversed, including
+a bad hook or a raised exception on just one worker.
