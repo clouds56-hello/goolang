@@ -1,0 +1,70 @@
+use python::{builtins as py, PyObject};
+use python::collections::UserDict;
+
+#[pyi] type Entry: Mapping {
+  "count": Count;
+  "": bool;
+  "x-\u{3bb}": str;
+  "items": str;
+  "next": Self | None;
+  "child": Child;
+  "data": PyObject;
+}
+
+type Count = int;
+type Mapping = py::dict;
+#[pyi] type Child: Mapping {
+  "name": str;
+}
+
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: PyObject) -> str { "dynamic" }
+
+pub fn live(row: PyObject) -> Entry { row$Entry }
+pub fn count(row: Entry) -> int { row["count"] }
+pub fn item(row: Entry) -> str { row["items"].upper() }
+pub fn items(row: Entry) -> PyObject { row.items() }
+pub fn empty(row: Entry) -> bool { row[""] }
+pub fn escaped(row: Entry) -> str { row["x-λ"].upper() }
+pub fn next(row: Entry) -> Entry | None { row["next"] }
+pub fn child(row: Entry) -> str { row["child"]["name"].upper() }
+pub fn data(row: Entry) -> PyObject { row["data"] }
+pub fn change(row: Entry, update: PyObject) -> (int, int) {
+  let before = row["count"];
+  update();
+  return (before, row["count"]);
+}
+pub fn assign(row: Entry, value: PyObject) { row["count"] = value; }
+pub fn from_call(make: PyObject) -> int { (make()$Entry)["count"] }
+
+pub fn optional(row: Entry) -> int | None { row.get("count") }
+pub fn fallback(row: Entry, n: i32) -> int { row.get("count", n) }
+pub fn choose(row: Entry, text: str) -> str {
+  let value = row.get("count", text);
+  if value is str { return value.upper(); }
+  str(value + 1n)
+}
+pub fn order(make: PyObject, supply: PyObject) -> int {
+  (make()$Entry).get("count", supply()$int)
+}
+pub fn dispatch(row: Entry, key: str) -> (str, str, str, str) {
+  return (kind(row["count"]), kind(row[key]), kind(row.get("count", 0)), kind(row.get(key, 0)));
+}
+pub fn other(row: Entry) -> PyObject { row["unknown"] }
+pub fn unknown(row: Entry) -> PyObject { row.get("unknown", 0) }
+pub fn mutable(row: Entry) -> PyObject { row.get("count", [0]) }
+pub fn ambiguous(row: Entry, child: Child) -> PyObject { row.get("next", child) }
+
+#[pyi] impl UserDict {
+  "data": int;
+  data: Mapping;
+}
+pub fn separate(row: UserDict) -> (int, Mapping, PyObject) {
+  return (row["data"], row.data, row.get("data"));
+}
+
+#[pyi] type Explicit: Mapping {
+  "key": int;
+  fn get(self, _: str) -> str;
+}
+pub fn method(row: Explicit) -> str { row.get("key").upper() }

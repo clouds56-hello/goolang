@@ -99,6 +99,7 @@ pub(crate) enum StubTarget {
   Function(Option<Ident>),
   Constructor(Ident),
   Attribute(Ident),
+  Key(Ident),
   Method(Ident),
   Call(Ident),
   GetItem(Ident),

@@ -952,5 +952,13 @@ retains the checked function on its own worker. The [two-worker tests](../tests/
 check that a bad reporter on one worker leaves both input streams,
 optimizers and models untouched.
 
+### 103. Share typed Python dictionary keys from Goo
+
+A [quoted key](python.md#declare-python-keys-in-goo) in a Goo view
+gives each read its own result type. A public view carries those
+types to the package consuming a live dictionary. The
+[interface tests](../tests/cli/python_literal_keys.rs) check that
+subscripts and `get` see changes made through other Python references.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

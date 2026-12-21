@@ -67,6 +67,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 | `use python::PyObject as Object;` | Give the opaque object type a local spelling |
 | `m::sqrt(9)` | Read a member of the imported object and call it |
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
+| `"loss": float;` | [Declare a literal key in a Goo view](#declare-python-keys-in-goo) |
 | `batch["source"]` | [Read a field from a Python `TypedDict`](#read-a-python-typeddict) |
 | `ids[.., 1..]` | [Pass a slice or tuple of keys to Python](#slice-python-objects) |
 | `obj.field = value;`, `obj[key] = value;` | Write to a Python attribute or item |
@@ -457,6 +458,53 @@ value keeps the original object.
 
 The [standard-library example](../rfcs/0269-python-item-reads.md#guide)
 uses a `UserList` and shows the result of a replacement.
+
+## Declare Python keys in Goo
+
+When Goo creates a Python dictionary, use a [named view](#give-a-python-object-a-named-view)
+to share the types of its keys across packages. A quoted name describes
+a key. An unquoted name describes an attribute. For example, `"items"`
+and `items` can describe different values on the same object.
+
+```rust
+use python::builtins as py;
+
+#[pyi]
+pub type Report: py::dict {
+  "tokens": int;
+  "loss": float;
+  "run-id": str;
+}
+
+fn main() {
+  let report = py::dict(tokens: 8n, loss: 0.25)$Report;
+  let tokens = report["tokens"];
+  let loss = report["loss"];
+  let label = report.get("run-id", "local");
+  println(label.upper(), tokens + 1n, loss);
+}
+```
+
+This prints `LOCAL 9 0.25`. The `$Report` check accepts a Python
+dictionary or subclass. It keeps the original object and reads no keys.
+Each subscript runs once. A missing key raises Python's `KeyError`.
+A value of the wrong type raises `TypeError` when read.
+
+- A literal key selects its declaration before the general
+  [item signature](#read-python-items-by-key) on the same view.
+  Goo then tries file-local `#[pyi] impl` signatures, then Python
+  annotations. A computed key skips the literal declarations.
+  Use `PyObject` for mutable values that lack their own view.
+- On `py::dict` the key also types [`get` and its default](#supply-a-default-with-get).
+  Here `report.get("loss")` gives `float | None`. A declared method
+  takes priority. A key on another class describes only a subscript.
+- At a Python boundary choose either the live view or a
+  [dictionary snapshot](#check-string-dictionaries). A runtime
+  class check cannot distinguish them in a union.
+
+See [RFC 0281](../rfcs/0281-python-literal-key-signatures.md#guide)
+for a function returning the view. If a Python library already
+describes its keys, use its `TypedDict` directly.
 
 ## Read a Python TypedDict
 
@@ -1341,7 +1389,8 @@ usual attribute error. A replacement of the wrong class raises
   member signatures. Import a public view like any other type.
   The `impl Embedding` in this example only applies in this file.
   To share the weight signature too, give the child its own view.
-- Declare methods, `#[protocol(call)]`, [`#[protocol(getitem)]`](#read-python-items-by-key)
+- Declare methods, [literal keys](#declare-python-keys-in-goo),
+  `#[protocol(call)]`, [`#[protocol(getitem)]`](#read-python-items-by-key)
   and [`#[protocol(iter)]`](#keep-python-iterator-items-typed) as in a `#[pyi] impl`.
   A view's signatures take priority over file-local class signatures,
   then library annotations. `Self` in the view and Python's
@@ -1573,7 +1622,8 @@ fn main() {
 This prints `{'prompt': 3, 'completion': 4}` and then `true`.
 The typed binding reports a number in a string field through
 `Result::Err`. Check required names such as `"prompt"` separately.
-Use a [Python `TypedDict`](#read-a-python-typeddict) for live fields
+Use a [Python `TypedDict`](#read-a-python-typeddict) or
+[declare the keys in Goo](#declare-python-keys-in-goo) for live fields
 with different known types. Use `dict<str, PyObject>` for a snapshot
 of dynamic fields, or `PyObject` for a custom mapping.
 

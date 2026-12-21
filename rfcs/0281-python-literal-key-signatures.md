@@ -1,6 +1,6 @@
 # RFC 0281 · Declare literal Python keys in Goo interfaces
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Views](0266-named-python-views.md), [Item reads](0269-python-item-reads.md), [TypedDict](0271-python-typed-dicts.md), [Dictionary defaults](0272-python-typed-dict-get.md)
 
@@ -125,4 +125,23 @@ its declaration are separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented. Quoted keys keep the Python attribute namespace
+available and let a public Goo view describe a dictionary without
+a Python stub in each caller. The [parser](../src/parser/pyi.rs)
+uses the decoded literal. The [resolver](../src/resolve/pyi.rs)
+selects the key before the general item signature on that interface.
+The existing Python operations check the result on either host.
+
+Review found that checking a live `dict` or a snapshot in one union
+could return a copy for both alternatives. The [type check](../src/types/python.rs)
+now rejects this ambiguity. Review also found that a single declared
+key could hide a library's `get` signature on other keys. Those calls
+still use ordinary source lookup.
+
+The [CLI tests](../tests/cli/python_literal_keys.rs) exercise the
+guide, [documentation example](../docs/python.md#declare-python-keys-in-goo),
+diagnostics, file scope, dependency imports, ordinary tagged unions,
+source discovery and Wasm rejection. The [Goo fixture](../tests/fixtures/literal_keys.goo)
+and [Python client](../tests/fixtures/literal_keys.py) check identity,
+mutation, optional fields, overloads, method dispatch, evaluation
+order and errors in bytecode and extensions on CPython 3.12–3.14.

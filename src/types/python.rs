@@ -76,6 +76,10 @@ impl Ty {
     matches!(self, Self::PyObject) || self.python_class().is_some()
   }
 
+  pub(crate) fn is_python_dict(&self) -> bool {
+    self.python_class() == Some(&*DICT)
+  }
+
   // Dropping a view preserves the Python reference. The reverse needs
   // a checked boundary, because more than one view can use the class.
   pub(crate) fn widens_python_to(&self, target: &Self) -> bool {
@@ -109,11 +113,9 @@ impl Ty {
       Self::PythonIterator(item) | Self::PythonIterable(item) => item.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
-        // A live TypedDict and an ordinary dictionary snapshot can
+        // A live dict reference and an ordinary dictionary snapshot can
         // both be the very same Python dict. Keys are never inspected.
-        if members
-          .iter()
-          .any(|ty| matches!(ty, Self::PythonTypedDict(_)))
+        if members.iter().any(Self::is_python_dict)
           && members.iter().any(|ty| matches!(ty, Self::Dict(..)))
         {
           return false;

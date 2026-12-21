@@ -91,6 +91,7 @@ struct Class {
 struct Members {
   invoke: Option<Declaration>,
   getitem: Option<Declaration>,
+  keys: BTreeMap<String, Declaration>,
   iter: Option<Declaration>,
   named: BTreeMap<String, crate::Spanned<Member>>,
 }
@@ -240,19 +241,44 @@ impl Interfaces {
   ) -> Option<Arc<Callable>> {
     let path = ty.python_class()?;
     match self.declared(ty, member) {
-      Some(Member::Method(signature)) => Some(signature.clone()),
-      Some(Member::Attribute(_)) => None,
-      None => {
-        let sources = self.sources(scopes, member.span)?;
-        if let Ty::PythonTypedDict(dict) = ty
-          && member.value == "get"
-        {
-          let (key, default) = get_args()?;
-          return sources.dict_get(dict, key, default);
-        }
-        sources.lookup(path, Some(&member.value), ty.python_view())
+      Some(Member::Method(signature)) => return Some(signature.clone()),
+      Some(Member::Attribute(_)) => return None,
+      None => {}
+    }
+    let sources = self.sources(scopes, member.span)?;
+    if member.value == "get"
+      && ty.is_python_dict()
+      && (matches!(ty, Ty::PythonTypedDict(_))
+        || self.members(ty, member.span).any(|m| !m.keys.is_empty()))
+    {
+      // A general getitem signature describes only subscripts.
+      let field = |key: &str| {
+        self
+          .members(ty, member.span)
+          .find_map(|m| m.keys.get(key))
+          .map(|decl| decl.value.clone())
+          .or_else(|| match ty {
+            Ty::PythonTypedDict(dict) => sources.dict_item(dict, key),
+            _ => None,
+          })
+      };
+      if let Some((key, default)) = get_args()
+        && let Some(field) = field(key)
+      {
+        // Even a required key may have been removed since the last read.
+        return Callable::live_result(
+          format!("{ty}.get({key:?})"),
+          field.result.with_python_default(default),
+          field.source.clone(),
+        );
+      }
+      // A TypedDict only describes its fields. On an ordinary class,
+      // unrelated keys still have the library's usual get signature.
+      if matches!(ty, Ty::PythonTypedDict(_)) {
+        return None;
       }
     }
+    sources.lookup(path, Some(&member.value), ty.python_view())
   }
 
   pub fn invoke(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
@@ -267,7 +293,7 @@ impl Interfaces {
     span: Span,
   ) -> Option<Arc<Callable>> {
     if let Ty::PythonTypedDict(path) = ty {
-      if let Some(sig) = self.members(ty, span).find_map(|m| m.getitem.as_ref()) {
+      if let Some(sig) = self.members(ty, span).find_map(|m| m.item(index)) {
         return Some(sig.value.clone());
       }
       let ExprKind::Str(key) = &index.value else {
@@ -275,7 +301,7 @@ impl Interfaces {
       };
       return self.sources(scopes, span)?.dict_item(path, key);
     }
-    self.protocol(scopes, ty, span, "__getitem__", |m| m.getitem.as_ref())
+    self.protocol(scopes, ty, span, "__getitem__", |m| m.item(index))
   }
 
   fn protocol(
@@ -324,6 +350,7 @@ impl File {
       }
       StubTarget::Constructor(owner)
       | StubTarget::Attribute(owner)
+      | StubTarget::Key(owner)
       | StubTarget::Method(owner)
       | StubTarget::Call(owner)
       | StubTarget::GetItem(owner)
@@ -382,6 +409,15 @@ impl File {
 }
 
 impl Members {
+  fn item(&self, index: &Expr) -> Option<&Declaration> {
+    if let ExprKind::Str(key) = &index.value
+      && let Some(declaration) = self.keys.get(key)
+    {
+      return Some(declaration);
+    }
+    self.getitem.as_ref()
+  }
+
   fn define(&mut self, env: &Environment<'_>, stub: &PythonStub) -> Result<()> {
     let name = &stub.name;
     let span = name.span;
@@ -406,6 +442,27 @@ impl Members {
           .named
           .insert(name.value.clone(), span.at(member))
           .map(|prior| prior.span)
+      }
+      StubTarget::Key(ref owner) => {
+        let ty = env.ty(&stub.result, &[])?;
+        let label = format!("{}[{:?}]", owner.value, name.value);
+        let Some(signature) = Callable::live_result(label, ty.clone(), None) else {
+          return Err(
+            stub
+              .result
+              .span
+              .error(format!("unsupported Python key type `{ty}`"))
+              .help("Use `PyObject` to keep a mutable Python object live."),
+          );
+        };
+        if let Some(prior) = self.keys.insert(name.value.clone(), span.at(signature)) {
+          return Err(
+            span
+              .error(format!("duplicate Python key {:?}", name.value))
+              .previous(prior.span),
+          );
+        }
+        None
       }
       StubTarget::Call(_) => self
         .invoke

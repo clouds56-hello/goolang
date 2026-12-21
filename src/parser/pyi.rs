@@ -86,30 +86,39 @@ impl Parser<'_> {
   }
 
   fn python_member(&mut self, owner: &Ident) -> Result<PythonStub> {
-    // A Python attribute name can itself be a Goo keyword.
-    if self
+    let (name, target, kind) = if let Token::Str(key) = self.token() {
+      let name = self.span().at(key.clone());
+      self.pos += 1;
+      (name, StubTarget::Key(owner.clone()), "key")
+    } else if matches!(
+      self.token(),
+      Token::Int(_) | Token::Literal(_) | Token::FormatStart
+    ) {
+      return Err(self.span().error("a Python key needs a string literal"));
+    } else if self
       .tokens
       .get(self.pos + 1)
-      .is_none_or(|t| t.value.text() != ":")
+      .is_some_and(|t| t.value.text() == ":")
     {
+      // A Python attribute name can itself be a Goo keyword.
+      let name = self.word()?;
+      if name.value == "_" {
+        return Err(name.span.error("a Python attribute needs a name"));
+      }
+      (name, StubTarget::Attribute(owner.clone()), "attribute")
+    } else {
       return self.python_signature(Some(owner));
-    }
-    let name = self.word()?;
-    if name.value == "_" {
-      return Err(name.span.error("a Python attribute needs a name"));
-    }
+    };
     self.expect(":")?;
     let result = self.ty()?;
     if !self.eat(";") {
-      return Err(
-        self
-          .span()
-          .error("a Python attribute ends with `;` and has no initializer"),
-      );
+      return Err(self.span().error(format!(
+        "a Python {kind} ends with `;` and has no initializer"
+      )));
     }
     Ok(PythonStub {
       name,
-      target: StubTarget::Attribute(owner.clone()),
+      target,
       params: Vec::new(),
       result,
     })

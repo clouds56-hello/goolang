@@ -33,16 +33,6 @@ impl Sources {
     index.dict_items.insert(id, sig.clone());
     sig
   }
-
-  pub(in crate::resolve::pyi) fn dict_get(&self, path: &str, key: &str, default: Ty) -> Signature {
-    let field = self.dict_item(path, key)?;
-    // A required key may have been removed since the last read.
-    Callable::live_result(
-      format!("{path}.get({key:?})"),
-      field.result.with_python_default(default),
-      field.source.clone(),
-    )
-  }
 }
 
 impl Index {

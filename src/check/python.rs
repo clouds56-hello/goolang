@@ -80,7 +80,7 @@ impl related::Preview<'_, '_, '_> {
     locals: Option<&related::Scope<'_>>,
   ) -> Option<Arc<Callable>> {
     let env = self.builder.env;
-    // Only TypedDict.get needs the default's type. Use the same
+    // Only dict.get with a known key needs the default's type. Use the same
     // evidence during overload resolution and the actual call.
     env.python.method(env.scopes, receiver, name, || {
       if !named.is_empty() || expanded(positional, named) {
