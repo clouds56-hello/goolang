@@ -303,3 +303,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0282](0282-causal-epoch-reports.md) | Carry typed epoch reports into rotary training | Implemented |
 | [0283](0283-optimizer-parameter-identity.md) | Keep checked model parameters in Python optimizer order | Implemented |
 | [0284](0284-unannotated-python-functions.md) | Unannotated parameters in Python functions | Implemented |
+| [0285](0285-python-mapping-reads.md) | Read live Python mappings by key | Proposed |
