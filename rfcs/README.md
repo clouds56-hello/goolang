@@ -307,3 +307,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0286](0286-python-instance-methods.md) | Use a Goo export as a Python instance method | Implemented |
 | [0287](0287-byte-predictor-forward.md) | Move BytePredictor.forward independently | Implemented |
 | [0288](0288-python-stub-output.md) | Generate Python stubs from Goo exports | Implemented |
+| [0289](0289-python-assigned-methods.md) | Infer methods assigned on a Python class | Proposed |
