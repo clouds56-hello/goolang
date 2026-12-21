@@ -940,6 +940,8 @@ mod exhaustive_bindings;
 mod type_defaults;
 #[path = "conformance/type_holes.rs"]
 mod type_holes;
+#[path = "conformance/type_requirements.rs"]
+mod type_requirements;
 #[path = "conformance/using_result.rs"]
 mod using_result;
 

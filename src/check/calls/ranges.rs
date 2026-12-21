@@ -108,7 +108,7 @@ impl Builder<'_, '_> {
         Ty::Int,
         vec![seed.reg, len, first, last],
         span,
-      );
+      )?;
       b.emit(Inst::Set(seed.reg, Op::Copy(value.reg)));
       Ok(())
     })?;
@@ -120,14 +120,22 @@ impl Builder<'_, '_> {
   // arbitrary precision seed, check the scalar size limit at both extrema
   // of the running total. Its only possible interior turn is at zero.
   pub(in crate::check) fn wide_range_sum_body(&mut self, span: Span) -> Result<()> {
-    let mut param = |ty| Value {
-      ty,
-      reg: self.new_reg(),
+    let seed = Value {
+      ty: Ty::Int,
+      reg: 1,
     };
-    let seed = param(Ty::Int);
-    let len = param(Ty::I32);
-    let first = param(Ty::I32);
-    let last = param(Ty::I32);
+    let len = Value {
+      ty: Ty::I32,
+      reg: 2,
+    };
+    let first = Value {
+      ty: Ty::I32,
+      reg: 3,
+    };
+    let last = Value {
+      ty: Ty::I32,
+      reg: 4,
+    };
 
     let zero = self.op(Op::Int(0));
     let start_negative = self.op(Op::Binary(Binary::Lt, first.reg, zero));

@@ -78,8 +78,9 @@ A [`pub use` declaration](language.md#public-re-exports) adds a path for Goolang
 
 Functions with [interface bounds](language.md#interface-bounds) or
 [structural interfaces](language.md#structural-interfaces) in their
-parameter or result types are Goo source APIs. A host has no
-way to construct their internal method tables. Expose a public wrapper
+parameter or result types are Goo source APIs. The same applies to
+generic functions with [collection key requirements](language.md#inferred-type-requirements).
+Goo supplies their method tables and key kinds at each call. Expose a public wrapper
 with a concrete signature or [accept a Python object](python.md#call-a-model-through-an-interface).
 
 An import of [`std::collections::Sequence`](standard_library.md#reading-a-sequence)

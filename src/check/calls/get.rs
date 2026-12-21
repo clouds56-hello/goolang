@@ -29,7 +29,7 @@ impl Builder<'_, '_> {
   fn with_lookup_key(&mut self, source: &Expr, key: &mut Argument<'_>) -> Result<Value> {
     let mut ty = Ty::Never;
     key.infer(self, &mut ty)?;
-    ty.key_kind(key.expr.span)?;
+    ty.collection_key(key.expr.span)?;
     self.expr_at(source, Hint::Column(Column::Key, &ty), false)
   }
 
@@ -46,7 +46,7 @@ impl Builder<'_, '_> {
       self.with_lookup_key(source, &mut key)?
     } else {
       key.infer(self, &mut key_type)?;
-      key_type.key_kind(index.span)?;
+      key_type.collection_key(index.span)?;
       let ty = Ty::dict(key_type, item);
       self.expr_at(source, Hint::Shape(&ty), false)?
     };
@@ -142,7 +142,7 @@ impl Builder<'_, '_> {
       Ty::Dict(k, v) => {
         key.infer(self, k)?;
         if **k != Ty::Never {
-          k.key_kind(key.expr.span)?;
+          k.collection_key(key.expr.span)?;
         }
         v
       }

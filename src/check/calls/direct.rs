@@ -401,7 +401,9 @@ impl Builder<'_, '_> {
     }
     let id = selected.layout.id;
     let requirements = bounds::specialize(selected.layout.bounds, &selected.bound, name.span)?;
-    let tables = self.method_tables(&requirements, name.span)?;
+    let mut tables = self.method_tables(&requirements, name.span)?;
+    let types = targets.declaration_types(&selected.bound, name.span)?;
+    self.call_keys(id, &types, name.span, &mut tables)?;
     for &slot in &selected.layout.omitted {
       // Keep only the bindings during overload selection. Expand each
       // omitted callback separately after committing to the winner.

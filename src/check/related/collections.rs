@@ -264,7 +264,7 @@ impl Preview<'_, '_, '_> {
         _ => return None,
       }
       let known_key = usable_hint(&key);
-      if known_key && let Err(error) = key.key_kind(source.span) {
+      if known_key && let Err(error) = key.collection_key(source.span) {
         bad_key = Some(error);
         return None;
       }

@@ -58,13 +58,13 @@ impl Builder<'_, '_> {
           _ => (None, false),
         };
         let value = self.project_item(expr, hint, None)?;
-        value.ty.key_kind(expr.span)?;
+        value.ty.collection_key(expr.span)?;
         (Ty::set(value.ty, frozen), value.reg)
       }
       Projection::Dict(key, val) => {
         let (k, v) = expected.dictionary();
         let k = self.project_item(key, k, None)?;
-        k.ty.key_kind(key.span)?;
+        k.ty.collection_key(key.span)?;
         let selected = expected.selected(self, Selector::Index, val);
         let v = self.project_item(val, v, selected)?;
         let pair = self.op(Op::Pack(vec![k.reg, v.reg]));

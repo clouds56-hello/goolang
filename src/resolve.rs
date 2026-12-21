@@ -7,6 +7,7 @@ mod order;
 mod parameters;
 mod protocols;
 pub(crate) mod pyi;
+pub(crate) mod requirements;
 mod templates;
 
 pub(crate) use interfaces::InterfaceRole;
@@ -37,6 +38,8 @@ pub(crate) struct InterfaceBound {
 #[derive(Debug)]
 pub struct Signature<'a> {
   pub name: &'a Ident,
+  pub(crate) source_public: bool,
+  pub(crate) owner: Option<&'a Ident>,
   /// A named host export in this build. Source access is checked at lookup.
   pub public: bool,
   pub(crate) python_defaults: bool,
@@ -48,6 +51,8 @@ pub struct Signature<'a> {
   pub(crate) protocol: Option<&'a Ident>,
   pub generics: &'a [Ident],
   pub(crate) bounds: Vec<InterfaceBound>,
+  pub(crate) requirements: Vec<(Ty, Span)>,
+  pub(crate) inferred: requirements::Requirements,
   pub params: Vec<Ty>,
   /// One pattern per positional input, in declaration order.
   pub patterns: Vec<&'a Pattern>,
@@ -137,6 +142,7 @@ pub struct Environment<'a> {
   /// Declared parameters of named templates, independent of the shape of
   /// their expansions. Omitted built-in scalars are nullary.
   pub type_arity: BTreeMap<String, usize>,
+  pub(crate) data_requirements: BTreeMap<String, requirements::Requirements>,
   type_defaults: BTreeMap<String, templates::Defaults>,
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
   pub(crate) interfaces: BTreeMap<String, Vec<interfaces::Requirement<'a>>>,
@@ -410,6 +416,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     scopes: &module.scopes,
     types,
     type_arity,
+    data_requirements: BTreeMap::new(),
     type_defaults: BTreeMap::new(),
     structs: BTreeMap::new(),
     interfaces: BTreeMap::new(),
@@ -528,6 +535,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           multi,
           generics,
           bounds,
+          requirements,
           params,
           defaults,
           result,
@@ -566,6 +574,8 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           let implicit_python_result = matches!(result.value, TypeKind::ImplicitPython);
           let signature = Signature {
             name: &item.name,
+            source_public: item.public,
+            owner: implementation.as_ref().map(|i| &i.target),
             public: root && exported && bounds.is_empty(),
             python_defaults: *python_defaults,
             python_method: *python_method,
@@ -578,6 +588,11 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
               .and_then(|imp| imp.protocol.as_ref()),
             generics,
             bounds: resolved_bounds,
+            requirements: requirements
+              .iter()
+              .map(|ty| Ok((env.ty(ty, generics)?, ty.span)))
+              .collect::<Result<_>>()?,
+            inferred: Default::default(),
             params: params
               .iter()
               .map(|(_, ty)| env.ty(ty, generics))
@@ -736,6 +751,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
+  env.infer_data_requirements(module)?;
   env.check_interface_exports()?;
   pyi::Interfaces::resolve(&mut env, module)?;
   env.collect_protocols()?;

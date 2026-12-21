@@ -81,8 +81,15 @@ impl Generated {
     f.locals = dest + 1;
   }
 
-  pub(in crate::check) fn with_defaults(env: &Environment<'_>) -> Result<Self> {
-    let mut generated = Self::default();
+  pub(in crate::check) fn with_defaults(
+    env: &Environment<'_>,
+    helpers: Option<requirements::HelperKeys>,
+  ) -> Result<Self> {
+    let mut generated = Self {
+      inference: helpers.is_none().then(|| requirements::Inference::new(env)),
+      helper_keys: helpers.unwrap_or_default(),
+      ..Self::default()
+    };
     let callbacks = references::Callbacks::new(env);
     for (id, sig) in env.functions.iter().enumerate() {
       if sig.defaults.is_empty() {
@@ -160,6 +167,7 @@ impl Generated {
     }
 
     for (id, slot) in generated.defaults.keys().copied().collect::<Vec<_>>() {
+      generated.source(id);
       let sig = &env.functions[id];
       let Some(ParameterDefault::Expression(expr)) = sig.default_at(slot) else {
         unreachable!("only expressions have initializer functions")

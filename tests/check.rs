@@ -501,7 +501,7 @@ fn invalid_collection_types_and_operations_have_diagnostics() {
   }
   for src in [
     "type Bad = dict<[i32], i32>;",
-    "fn f<K>(xs: set<K>) {}",
+    "fn f<K>(xs: set<[K]>) {}",
     "type Key = complex; type Bad = frozenset<Key>;",
   ] {
     assert!(
@@ -5629,7 +5629,7 @@ fn from_keys_checks_owners_inputs_and_defaults() {
       "expects 1 type argument",
     ),
     (
-      "fn make<T>(xs: [T]) { dict::fromkeys(xs); }",
+      "fn make<T>(xs: [T]) { dict::fromkeys(xs); } fn g() { make([[1]]); }",
       "is not an orderable scalar key",
     ),
     (

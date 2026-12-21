@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 
 pub(super) fn lower(program: &mut Program) {
   let mut edges = vec![Vec::new(); program.functions.len()];
+  let mut captured = vec![false; program.functions.len()];
   for (i, function) in program.functions.iter_mut().enumerate() {
-    tail_edges(&mut function.body, &mut edges[i]);
+    tail_edges(&mut function.body, &mut edges[i], &mut captured);
   }
   for (caller, targets) in edges.iter_mut().enumerate() {
     let f = &program.functions[caller];
@@ -34,14 +35,44 @@ pub(super) fn lower(program: &mut Program) {
         func.body = vec![Inst::Loop(body)];
       }
     } else {
-      dispatch(program, &group);
+      dispatch(program, &group, group.iter().any(|&id| captured[id]));
     }
+  }
+}
+
+// A generic call carrying key kinds or method tables builds its
+// closure immediately before invoking it. Its target is as certain
+// as a direct call. Calls through stored values stay indirect.
+struct TailCall<'a> {
+  id: usize,
+  args: &'a [Reg],
+  env: Option<Reg>,
+}
+
+fn tail_call(code: &[Inst]) -> Option<TailCall<'_>> {
+  match code {
+    [.., Inst::Set(dst, Op::Call(id, args)), Inst::Return(out)] if dst == out => Some(TailCall {
+      id: *id,
+      args,
+      env: None,
+    }),
+    [
+      ..,
+      Inst::Set(env, Op::Closure(id, _)),
+      Inst::Set(dst, Op::Invoke(f, args)),
+      Inst::Return(out),
+    ] if dst == out && f == env => Some(TailCall {
+      id: *id,
+      args,
+      env: Some(*env),
+    }),
+    _ => None,
   }
 }
 
 // Pull a trailing return through copies and into both arms of the last
 // conditional. A call followed by a conversion or arithmetic stays a call.
-fn tail_edges(code: &mut Code, targets: &mut Vec<usize>) {
+fn tail_edges(code: &mut Code, targets: &mut Vec<usize>, captured: &mut [bool]) {
   if let Some(Inst::Return(reg)) = code.last() {
     let mut result = *reg;
     code.pop();
@@ -58,34 +89,36 @@ fn tail_edges(code: &mut Code, targets: &mut Vec<usize>) {
         }
       }
     } else {
-      if let Some(Inst::Set(dst, Op::Call(id, _))) = code.last()
-        && result == *dst
-      {
-        targets.push(*id);
-      }
       code.push(Inst::Return(result));
+      if let Some(call) = tail_call(code) {
+        targets.push(call.id);
+        captured[call.id] |= call.env.is_some();
+      }
     }
   }
   // A continue inside a user loop targets that loop. Only transform
   // calls that can branch directly back to the new dispatch loop.
   for inst in code {
     if let Inst::If(_, yes, no) = inst {
-      tail_edges(yes, targets);
-      tail_edges(no, targets);
+      tail_edges(yes, targets, captured);
+      tail_edges(no, targets, captured);
     }
   }
 }
 
 fn redirect(code: &mut Code, group: &BTreeMap<usize, i32>, scratch: Reg, state: Option<Reg>) {
-  if let [.., Inst::Set(dst, Op::Call(id, args)), Inst::Return(reg)] = code.as_slice()
-    && dst == reg
-    && let Some(&target) = group.get(id)
+  if let Some(call) = tail_call(code)
+    && let Some(&target) = group.get(&call.id)
   {
-    let args = args.clone();
+    let args = call.args.to_vec();
+    let env = call.env;
     code.truncate(code.len() - 2);
     // Parallel assignment is essential for calls such as swap(b, a).
     for (i, &source) in args.iter().enumerate() {
       code.push(Inst::Set(scratch + i as Reg, Op::Copy(source)));
+    }
+    if let Some(env) = env {
+      code.push(Inst::Set(0, Op::Copy(env)));
     }
     for i in 0..args.len() as Reg {
       code.push(Inst::Set(1 + i, Op::Copy(scratch + i)));
@@ -103,7 +136,7 @@ fn redirect(code: &mut Code, group: &BTreeMap<usize, i32>, scratch: Reg, state: 
   }
 }
 
-fn dispatch(program: &mut Program, members: &[usize]) {
+fn dispatch(program: &mut Program, members: &[usize], captured: bool) {
   let worker_id = program.functions.len();
   let first = &program.functions[members[0]];
   let mut params = first.params.clone();
@@ -120,6 +153,11 @@ fn dispatch(program: &mut Program, members: &[usize]) {
   }
   let count = params.len() as Reg;
   params.push(Ty::I32);
+  if captured {
+    // A direct call to the worker starts with an empty environment.
+    // Carry the wrapper's environment alongside its initial state.
+    params.push(Ty::Param(params.len()));
+  }
   let result = first.result.clone();
   let span = first.span;
   let group: BTreeMap<_, _> = members
@@ -132,7 +170,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     .map(|&id| program.functions[id].locals)
     .max()
     .unwrap()
-    .max(count + 2);
+    .max(params.len() as Reg + 1);
   let test = state + 1;
   let scratch = state + 2;
   let mut cases = Vec::new();
@@ -145,14 +183,23 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     cases.push(Inst::If(test, body, vec![]));
 
     let arg = count + 1;
+    let mut args = (1..=arg).collect::<Vec<_>>();
+    if captured {
+      args.push(0);
+    }
     f.locals = arg + 2;
     f.body = vec![
       Inst::Set(arg, Op::Int(tag)),
-      Inst::Set(arg + 1, Op::Call(worker_id, (1..=arg).collect())),
+      Inst::Set(arg + 1, Op::Call(worker_id, args)),
       Inst::Return(arg + 1),
     ];
   }
   cases.push(Inst::Trap("invalid tail call state"));
+  let mut body = vec![Inst::Set(state, Op::Copy(count + 1))];
+  if captured {
+    body.push(Inst::Set(0, Op::Copy(count + 2)));
+  }
+  body.push(Inst::Loop(cases));
   program.functions.push(Function {
     name: format!("$tail_group{worker_id}"),
     span,
@@ -166,7 +213,7 @@ fn dispatch(program: &mut Program, members: &[usize]) {
     params,
     result,
     locals: scratch + count,
-    body: vec![Inst::Set(state, Op::Copy(count + 1)), Inst::Loop(cases)],
+    body,
   });
 }
 

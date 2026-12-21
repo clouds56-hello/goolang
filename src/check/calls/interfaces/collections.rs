@@ -73,6 +73,7 @@ impl Builder<'_, '_> {
       unreachable!()
     };
     let mut b = Builder::new(self.env, self.generated, &[], None);
+    b.inherit_keys(&self.vars);
     b.next = params.len() as Reg + 2;
     let source = Value {
       reg: 1,
@@ -105,9 +106,11 @@ impl Builder<'_, '_> {
       }
     };
     let name = format!("$collection_{}_", role.name());
+    let names = b.finish_captures();
     let adapter = b.finish_requirement(receiver, signature, name, output, span);
     let ty = Ty::function(adapter.params.clone(), adapter.result.clone());
     let id = self.generated.prelude_adapter(ty, adapter);
-    Ok(self.op(Op::Closure(self.env.functions.len() + id, vec![])))
+    let captures = self.capture_values(names, span)?;
+    Ok(self.op(Op::Closure(self.env.functions.len() + id, captures)))
   }
 }

@@ -136,10 +136,11 @@ impl Builder<'_, '_> {
     target: PreludeTarget<'_>,
     inputs: &[&Ty],
     expected: Option<&Ty>,
-  ) -> Result<Function> {
+  ) -> Result<(Function, Vec<String>)> {
     let span = name.span;
     let params = PreludeArguments::new(span, inputs.len());
     let mut body = Builder::new(self.env, self.generated, self.generics, None);
+    body.inherit_keys(&self.vars);
     for (arg, ty) in params.names.iter().zip(inputs) {
       body.param(arg, (*ty).clone());
     }
@@ -173,20 +174,24 @@ impl Builder<'_, '_> {
       return Err(span.error(format!("expected {result}, found {}", value.ty)));
     }
     body.emit(Inst::Return(value.reg));
-    Ok(Function {
-      name: target.symbol(name),
-      span,
-      public: false,
-      kernel: false,
-      kernel_options: Default::default(),
-      parameter_labels: vec![],
-      python_defaults: Default::default(),
-      python_method: false,
-      python_raises: false,
-      params: inputs.iter().copied().cloned().collect(),
-      result: value.ty,
-      locals: body.next,
-      body: body.code,
-    })
+    let captures = body.finish_captures();
+    Ok((
+      Function {
+        name: target.symbol(name),
+        span,
+        public: false,
+        kernel: false,
+        kernel_options: Default::default(),
+        parameter_labels: vec![],
+        python_defaults: Default::default(),
+        python_method: false,
+        python_raises: false,
+        params: inputs.iter().copied().cloned().collect(),
+        result: value.ty,
+        locals: body.next,
+        body: body.code,
+      },
+      captures,
+    ))
   }
 }

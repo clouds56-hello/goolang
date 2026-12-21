@@ -1,6 +1,6 @@
 # RFC 0018 · Generic type aliases
 
-**Status** Implemented, extended by [0139](0139-type-parameter-defaults.md)
+**Status** Implemented, extended by [0139](0139-type-parameter-defaults.md) and [0294](0294-type-requirements.md)
 **Opened** 2026-12-16
 **Related work** [Package compilation](0001-package-compilation.md), [generic data](0004-generic-data.md), [keyed collections](0010-keyed-collections.md), [matching](0016-nested-matches.md)
 
@@ -51,7 +51,7 @@ b 11
 - Declare `type Name<A, B> = Type;` at package scope. Parameters are local to the right side. Follow the same uniqueness and shadowing rules as generic data. Require every alias parameter to appear in the expanded type.
 - Resolve aliases by dependency across the complete package. Diagnose cycles, unknown names, incorrect argument counts and excessively large expansions, including in unused declarations. Apply arguments simultaneously. Parameters may repeat, change order or occur under further type constructors.
 - An application is the expanded type in every position, including overloads, constants, signatures, field projections, union tests and type inference. No new value representation, allocation, nominal identity or backend instruction arises.
-- Inside an alias template, a parameter may stand for an ordered key or a union member. After application, flatten unions, sort the members and remove duplicates. A single member collapses to its own type. Validate key types and union members after substitution. Ordinary generic functions and data declarations still require concrete keys and concrete union members. For example, `Index<str, T>` is legal in a generic function and `Index<T, str>` is rejected.
+- Inside an alias template, a parameter may stand for an ordered key or a union member. After application, flatten unions, sort the members and remove duplicates. A single member collapses to its own type. Validate key types and union members after substitution. Ordinary generic functions and data declarations require concrete union members. A key position may use a parameter. For example, `Index<T, str>` carries its [key requirement](0294-type-requirements.md) into the enclosing declaration.
 - When an alias expands to a struct or enum, its name selects the same constructors and patterns. Apply the alias arguments to the definition's fields before inferring from supplied values. Keep fixed arguments fixed. Repeated parameters must agree. Resolve pattern fields from the subject's actual type, checking the alias against that type first.
 - Inference remains structural. A union can erase information about which parameter contributed a member. If inference cannot determine a unique binding, give the concrete type an alias or use the original nominal constructor with a result annotation.
 

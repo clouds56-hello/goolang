@@ -11,7 +11,7 @@ mod translation;
 mod unions;
 use super::*;
 use crate::{
-  ir::{Context, Inst, Op, PythonOp, Reg},
+  ir::{Context, Inst, KeyOperation, Op, PythonOp, Reg},
   link::temporaries,
   syntax::{Binary, Unary},
 };
@@ -654,9 +654,11 @@ impl Builder {
         }
         self.asm.op(Call, args.len() as u32 - 1);
       }
-      Op::Keyed(table, Access::Collect, source, _) => {
+      Op::GenericKey(KeyOperation::Equal, _, a, b) => self.binary(Binary::Eq, *a, b.unwrap()),
+      Op::Keyed(goo_runtime::Table { form, .. }, Access::Collect, source, _)
+      | Op::GenericKey(KeyOperation::Table(form, Access::Collect), _, source, _) => {
         self.global(
-          match table.form {
+          match form {
             Collection::Dict => "$dict",
             Collection::Set => "$set",
             Collection::FrozenSet => "$frozenset",
@@ -666,7 +668,8 @@ impl Builder {
         self.load(*source);
         self.asm.op(Call, 1);
       }
-      Op::Keyed(_, Access::Contains, source, key) => {
+      Op::Keyed(_, Access::Contains, source, key)
+      | Op::GenericKey(KeyOperation::Table(_, Access::Contains), _, source, key) => {
         self.callable(|f| {
           f.load(*source);
           f.attr("__contains__");
@@ -674,7 +677,8 @@ impl Builder {
         self.load(key.unwrap());
         self.asm.op(Call, 1);
       }
-      Op::Keyed(_, Access::Index, source, key) => {
+      Op::Keyed(_, Access::Index, source, key)
+      | Op::GenericKey(KeyOperation::Table(_, Access::Index), _, source, key) => {
         self.pair(*source, key.unwrap());
         self.asm.op(BinarySubscript, 0);
       }

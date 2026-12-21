@@ -25,10 +25,10 @@ impl Builder<'_, '_> {
       return Ok(self.value(Ty::Bool, Op::Bool(op == Binary::Eq)));
     }
     let equal = if let Some(method) = self.env.operator(&a.ty, "eq", span)? {
-      method.invoke(self, &a, &b)
+      method.invoke(self, &a, &b)?
     } else {
       let kind = generated::Derived::Equal(self.env.equality_scope(span));
-      self.derived_call(kind, a.ty, vec![a.reg, b.reg], span)
+      self.derived_call(kind, a.ty, vec![a.reg, b.reg], span)?
     };
     Ok(if op == Binary::Ne {
       self.value(Ty::Bool, Op::Unary(Unary::Not, equal.reg))
@@ -49,8 +49,8 @@ struct Pair {
 impl Builder<'_, '_> {
   pub(super) fn equality_body(&mut self, ty: &Ty, span: Span) -> Result<()> {
     let pair = Pair {
-      left: self.new_reg(),
-      right: self.new_reg(),
+      left: 1,
+      right: 2,
       mismatch: self.op(Op::Bool(false)),
       span,
     };

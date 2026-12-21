@@ -3,7 +3,7 @@
 mod name;
 mod python;
 
-use crate::{Diagnostic, Span};
+use crate::{Diagnostic, Span, syntax::Ident};
 use goo_runtime::Kind;
 pub use name::TypeName;
 use std::collections::BTreeSet;
@@ -202,6 +202,13 @@ impl Ty {
       })
   }
 
+  pub(crate) fn collection_key(&self, span: Span) -> Result<(), Diagnostic> {
+    if !matches!(self, Self::Param(_)) {
+      self.key_kind(span)?;
+    }
+    Ok(())
+  }
+
   pub(crate) fn function(params: Vec<Ty>, result: Ty) -> Self {
     Self::Function(params, Box::new(result))
   }
@@ -287,8 +294,8 @@ impl Ty {
           }
         }
       }
-      Self::Dict(key, _) | Self::Set(key, _) if !template || !matches!(**key, Self::Param(_)) => {
-        key.key_kind(span)?;
+      Self::Dict(key, _) | Self::Set(key, _) => {
+        key.collection_key(span)?;
       }
       _ => (),
     }
@@ -300,15 +307,37 @@ impl Ty {
 }
 
 pub(crate) fn format_types(types: &[Ty], sep: &str) -> String {
+  format_named_types(types, sep, &[])
+}
+
+fn format_named_types(types: &[Ty], sep: &str, names: &[Ident]) -> String {
   types
     .iter()
-    .map(ToString::to_string)
+    .map(|ty| ty.named(names).to_string())
     .collect::<Vec<_>>()
     .join(sep)
 }
 
 impl Display for Ty {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    self.format(f, &[])
+  }
+}
+
+struct Named<'a>(&'a Ty, &'a [Ident]);
+
+impl Display for Named<'_> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    self.0.format(f, self.1)
+  }
+}
+
+impl Ty {
+  pub(crate) fn named<'a>(&'a self, names: &'a [Ident]) -> impl Display + 'a {
+    Named(self, names)
+  }
+
+  fn format(&self, f: &mut fmt::Formatter<'_>, names: &[Ident]) -> fmt::Result {
     match self {
       Self::Never => write!(f, "!"),
       Self::Unit => write!(f, "()"),
@@ -327,17 +356,27 @@ impl Display for Ty {
       Self::PythonDynamic => write!(f, "dynamic Python value"),
       Self::PythonClass(path) | Self::PythonTypedDict(path) => write!(f, "{path}"),
       Self::PythonView { name, .. } => write!(f, "{name}"),
-      Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{item}>"),
-      Self::PythonIterable(item) => write!(f, "collections.abc.Iterable<{item}>"),
-      Self::PythonSequence(item) => write!(f, "collections.abc.Sequence<{item}>"),
-      Self::PythonMapping(k, v) => write!(f, "collections.abc.Mapping<{k}, {v}>"),
-      Self::List(elem) => write!(f, "[{elem}]"),
-      Self::Set(elem, frozen) => write!(f, "{}<{elem}>", if *frozen { "frozenset" } else { "set" }),
-      Self::Dict(k, v) => write!(f, "dict<{k}, {v}>"),
+      Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{}>", item.named(names)),
+      Self::PythonIterable(item) => write!(f, "collections.abc.Iterable<{}>", item.named(names)),
+      Self::PythonSequence(item) => write!(f, "collections.abc.Sequence<{}>", item.named(names)),
+      Self::PythonMapping(k, v) => write!(
+        f,
+        "collections.abc.Mapping<{}, {}>",
+        k.named(names),
+        v.named(names)
+      ),
+      Self::List(elem) => write!(f, "[{}]", elem.named(names)),
+      Self::Set(elem, frozen) => write!(
+        f,
+        "{}<{}>",
+        if *frozen { "frozenset" } else { "set" },
+        elem.named(names)
+      ),
+      Self::Dict(k, v) => write!(f, "dict<{}, {}>", k.named(names), v.named(names)),
       Self::Tuple(fields) => write!(
         f,
         "({}{})",
-        format_types(fields, ", "),
+        format_named_types(fields, ", ", names),
         if fields.len() == 1 { "," } else { "" }
       ),
       Self::Struct(name, args) | Self::Enum(name, args) | Self::Interface(name, args) => {
@@ -345,11 +384,17 @@ impl Display for Ty {
         if args.is_empty() {
           f.write_str(&name)
         } else {
-          write!(f, "{name}<{}>", format_types(args, ", "))
+          write!(f, "{name}<{}>", format_named_types(args, ", ", names))
         }
       }
-      Self::Union(members) => write!(f, "{}", format_types(members, " | ")),
-      Self::Function(params, ret) => write!(f, "({}) => {ret}", format_types(params, ", ")),
+      Self::Union(members) => write!(f, "{}", format_named_types(members, " | ", names)),
+      Self::Function(params, ret) => write!(
+        f,
+        "({}) => {}",
+        format_named_types(params, ", ", names),
+        ret.named(names)
+      ),
+      Self::Param(i) if *i < names.len() => f.write_str(&names[*i].value),
       Self::Param(i) => write!(f, "T{i}"),
     }
   }

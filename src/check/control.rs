@@ -54,6 +54,9 @@ impl Builder<'_, '_> {
     match &stmt.value {
       StmtKind::Let { pattern, ty, init } => {
         let ty = ty.as_ref().map(|t| self.ty(t)).transpose()?;
+        if let Some(annotation) = &ty {
+          self.require_type(annotation, stmt.span)?;
+        }
         let value = self.expr(init, ty.as_ref())?;
         if value.ty == Ty::Never {
           return Ok(true);

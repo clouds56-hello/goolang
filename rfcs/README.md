@@ -35,7 +35,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0007](0007-union-dispatch.md) | Union conversion and overload selection | Implemented |
 | [0008](0008-managed-values.md) | Automatic memory management | Implemented |
 | [0009](0009-python-primitives.md) | Python scalar values | Implemented |
-| [0010](0010-keyed-collections.md) | Dictionaries and sets | Implemented |
+| [0010](0010-keyed-collections.md) | Dictionaries and sets | Implemented, extended by [0294](0294-type-requirements.md) |
 | [0011](0011-ranges-and-buffers.md) | Ranges, byte arrays and views | Implemented |
 | [0012](0012-scalar-expansion.md) | Limits for scalar expansion | Implemented |
 | [0013](0013-collection-display.md) | Displaying built-in collections | Implemented |
@@ -43,7 +43,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0015](0015-destructuring.md) | Destructuring bindings | Implemented, extended by [0138](0138-exhaustive-bindings.md) |
 | [0016](0016-nested-matches.md) | Nested match patterns | Implemented |
 | [0017](0017-conditional-bindings.md) | Conditional bindings | Implemented |
-| [0018](0018-generic-aliases.md) | Generic type aliases | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
+| [0018](0018-generic-aliases.md) | Generic type aliases | Implemented, extended by [0139](0139-type-parameter-defaults.md) and [0294](0294-type-requirements.md) |
 | [0019](0019-explicit-type-arguments.md) | Explicit type arguments in expressions | Implemented, function references extended by [0105](0105-named-callbacks.md) and placeholders by [0137](0137-type-argument-placeholders.md), defaults by [0139](0139-type-parameter-defaults.md) |
 | [0020](0020-local-dependencies.md) | Local package dependencies and imports | Implemented, import scope superseded by [0082](0082-file-modules.md) |
 | [0021](0021-text-methods.md) | Text and binary sequence methods | Implemented |
@@ -319,4 +319,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0291](0291-structural-interfaces.md) | Structural interfaces | Implemented, extended by [0292](0292-interface-bounds.md) and [0293](0293-interface-protocols.md) |
 | [0292](0292-interface-bounds.md) | Interface bounds on function type parameters | Implemented |
 | [0293](0293-interface-protocols.md) | Length and indexing through structural interfaces | Implemented |
-| [0294](0294-type-requirements.md) | Inferred type requirements | Accepted |
+| [0294](0294-type-requirements.md) | Inferred type requirements | Implemented |

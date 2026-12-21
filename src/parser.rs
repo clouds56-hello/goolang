@@ -835,6 +835,15 @@ impl<'s> Parser<'s> {
       } else {
         name.span.at(TypeKind::Tuple(vec![]))
       };
+      let mut requirements = Vec::new();
+      if self.eat("where") {
+        loop {
+          requirements.push(self.ty()?);
+          if !self.eat(",") || self.text() == "{" {
+            break;
+          }
+        }
+      }
       if let Some((parameter, _)) = implicit
         && (multi
           || kernel.is_some()
@@ -921,6 +930,7 @@ impl<'s> Parser<'s> {
           multi,
           generics,
           bounds,
+          requirements,
           params,
           defaults,
           result,

@@ -144,6 +144,7 @@ fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program,
   }
   let linked = Program {
     functions,
+    type_requirements: program.type_requirements,
     python_imports: program.python_imports,
     unannotated_function: program.unannotated_function,
     entry: program.entry.map(|id| ids[id]),

@@ -18,6 +18,9 @@ pub type Code = Vec<Inst>;
 pub struct Program {
   pub functions: Vec<Function>,
   pub entry: Option<usize>,
+  /// Source contracts survive even when linking drops all callers.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub type_requirements: Vec<TypeRequirements>,
   /// Only public constants need a runtime binding. All uses are folded.
   pub constants: std::collections::BTreeMap<String, crate::resolve::Constant>,
   /// A type-only import or an unannotated parameter can request a
@@ -28,6 +31,16 @@ pub struct Program {
   /// becomes unreachable during linking.
   #[serde(skip)]
   pub(crate) unannotated_function: Option<String>,
+}
+
+/// Effective collection requirements, using the source type parameter
+/// names. The signature includes both written and inferred requirements.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct TypeRequirements {
+  pub name: String,
+  pub signature: String,
+  pub declared: Vec<String>,
+  pub inferred: Vec<String>,
 }
 
 impl Program {
@@ -300,6 +313,29 @@ pub(crate) enum Context<'code> {
   Goo(&'code [Inst]),
 }
 
+/// The scalar kind comes from the enclosing generic function. Equality
+/// is used internally when removing a key from an ordered collection.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub enum KeyOperation {
+  Table(goo_runtime::Collection, goo_runtime::Access),
+  Equal,
+}
+
+impl KeyOperation {
+  /// The evaluator's operation word is linear in the kind tag. A table
+  /// fills one byte and equality fills both operand kind bytes. Derive
+  /// the stride from the ordinary encoders to share their layout.
+  pub(crate) fn encoding(self) -> (u32, u32) {
+    use goo_runtime::{Kind, Operation, Primitive, Table};
+    let encode = |key| match self {
+      Self::Table(form, access) => Table { form, key }.encode(access),
+      Self::Equal => Primitive::new(Operation::Eq, key, Some(key)).encode(),
+    };
+    let base = encode(Kind::I32);
+    (base, encode(Kind::Int) - base)
+  }
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum Op {
   Host(Host, Vec<Reg>),
@@ -321,6 +357,7 @@ pub enum Op {
   /// Finalize private storage containing complete UTF-8 chunks.
   FinishText(Reg),
   Keyed(goo_runtime::Table, goo_runtime::Access, Reg, Option<Reg>),
+  GenericKey(KeyOperation, Reg, Reg, Option<Reg>),
   Entries(goo_runtime::Collection, Reg),
   /// Optional parallel keys have already been evaluated in input order.
   Sorted {

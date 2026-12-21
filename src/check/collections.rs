@@ -6,20 +6,48 @@ mod from_keys;
 
 use super::traversal::Input;
 use super::*;
-use goo_runtime::{Access, Collection, Kind, Table};
+use crate::ir::KeyOperation;
+use goo_runtime::{Access, Collection, Kind};
+
+#[derive(Clone, Copy)]
+enum Key {
+  Static(Kind),
+  Parameter(Reg),
+}
+
+#[derive(Clone, Copy)]
+struct Table {
+  form: Collection,
+  key: Key,
+}
+
+impl Table {
+  fn access(self, access: Access, source: Reg, key: Option<Reg>) -> Op {
+    match self.key {
+      Key::Static(kind) => Op::Keyed(
+        goo_runtime::Table {
+          form: self.form,
+          key: kind,
+        },
+        access,
+        source,
+        key,
+      ),
+      Key::Parameter(reg) => {
+        Op::GenericKey(KeyOperation::Table(self.form, access), reg, source, key)
+      }
+    }
+  }
+}
 
 impl Ty {
-  fn table(&self, span: Span) -> Result<Table> {
-    let (key, form) = match self {
-      Ty::Dict(k, _) => (k, Collection::Dict),
-      Ty::Set(t, false) => (t, Collection::Set),
-      Ty::Set(t, true) => (t, Collection::FrozenSet),
-      _ => return Err(span.error(format!("expected a dictionary or set, found {self}"))),
-    };
-    Ok(Table {
-      form,
-      key: key.key_kind(span)?,
-    })
+  fn form(&self, span: Span) -> Result<Collection> {
+    match self {
+      Ty::Dict(..) => Ok(Collection::Dict),
+      Ty::Set(_, false) => Ok(Collection::Set),
+      Ty::Set(_, true) => Ok(Collection::FrozenSet),
+      _ => Err(span.error(format!("expected a dictionary or set, found {self}"))),
+    }
   }
 
   pub(super) fn key_hint(&self) -> Option<&Ty> {
@@ -39,6 +67,41 @@ impl Ty {
 }
 
 impl Builder<'_, '_> {
+  fn table(&mut self, ty: &Ty, span: Span) -> Result<Table> {
+    let form = ty.form(span)?;
+    let key = match ty.key_hint().unwrap() {
+      Ty::Param(slot) => {
+        self.require_type(ty, span)?;
+        Key::Parameter(self.key_tag(*slot, span)?)
+      }
+      key => Key::Static(key.key_kind(span)?),
+    };
+    Ok(Table { form, key })
+  }
+
+  // A single check outside the loop keeps the NaN scan specific to
+  // floating point collections, even when the key is a parameter.
+  fn if_float_key(&mut self, key: Key, check: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    match key {
+      Key::Static(Kind::Float) => check(self)?,
+      Key::Static(_) => {}
+      Key::Parameter(reg) => {
+        let float = self.op(Op::Int(Kind::Float as i32));
+        let test = self.op(Op::Binary(Binary::Eq, reg, float));
+        let (body, ()) = self.region(check)?;
+        self.emit(Inst::If(test, body, vec![]));
+      }
+    }
+    Ok(())
+  }
+
+  fn validate_key(&mut self, key: Key, value: Reg) -> Result<()> {
+    self.if_float_key(key, |b| {
+      b.check_key(Kind::Float, value);
+      Ok(())
+    })
+  }
+
   pub(super) fn dict_literal(
     &mut self,
     items: &[(Expr, Expr)],
@@ -57,7 +120,7 @@ impl Builder<'_, '_> {
     for (left, right) in items {
       let k = self.expr(left, key.as_ref())?;
       if k.ty != Ty::Never {
-        k.ty.key_kind(left.span)?;
+        k.ty.collection_key(left.span)?;
         key = Some(k.ty);
       }
       let entry = self.collection_item(right, hint, &mut value)?;
@@ -109,25 +172,25 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn collect_table(&mut self, ty: Ty, data: Reg, span: Span) -> Result<Value> {
-    let table = ty.table(span)?;
-    if table.key == Kind::Float {
+    let table = self.table(&ty, span)?;
+    self.if_float_key(table.key, |b| {
       let elem = ty.entry_type().unwrap();
       let rows = Value {
         reg: data,
         ty: Ty::list(elem.clone()),
       };
-      let len = self.op(Op::Length(data));
-      self.for_elements(&rows, elem, len, |b, row| {
+      let len = b.op(Op::Length(data));
+      b.for_elements(&rows, elem, len, |b, row| {
         let key = if table.form == Collection::Dict {
           b.op(Op::Field(row.reg, 0))
         } else {
           row.reg
         };
-        b.check_key(table.key, key);
+        b.check_key(Kind::Float, key);
         Ok(())
-      })?;
-    }
-    Ok(self.value(ty, Op::Keyed(table, Access::Collect, data, None)))
+      })
+    })?;
+    Ok(self.value(ty, table.access(Access::Collect, data, None)))
   }
 
   pub(super) fn construct_collection(
@@ -221,16 +284,16 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn entries(&mut self, source: &Value, span: Span) -> Result<Value> {
-    let table = source.ty.table(span)?;
+    let form = source.ty.form(span)?;
     let elem = source.ty.entry_type().unwrap();
-    Ok(self.value(Ty::list(elem), Op::Entries(table.form, source.reg)))
+    Ok(self.value(Ty::list(elem), Op::Entries(form, source.reg)))
   }
 
   pub(super) fn key_input(&mut self, keys: &Expr, hint: Option<&Ty>) -> Result<Input> {
     let Some(key) = hint else {
       return self.input(keys, None);
     };
-    key.key_kind(keys.span)?;
+    key.collection_key(keys.span)?;
     // Only the key type is known. A dictionary input supplies its own
     // value type, and a non-collection input keeps its native shape.
     let source = match related::Preview::new(self).receiver(keys) {
@@ -269,21 +332,16 @@ impl Builder<'_, '_> {
     mode: ReadMode,
     span: Span,
   ) -> Result<Value> {
-    let table = source.ty.table(span)?;
+    let table = self.table(&source.ty, span)?;
     let Ty::Dict(_, elem) = source.ty else {
       return Err(span.error("only a dictionary supports keyed lookup"));
     };
-    self.check_key(table.key, key.reg);
-    let op = Op::Keyed(table, Access::Index, source.reg, Some(key.reg));
+    self.validate_key(table.key, key.reg)?;
+    let op = table.access(Access::Index, source.reg, Some(key.reg));
     if matches!(mode, ReadMode::Required) {
       return Ok(self.value(*elem, op));
     }
-    let found = self.op(Op::Keyed(
-      table,
-      Access::Contains,
-      source.reg,
-      Some(key.reg),
-    ));
+    let found = self.op(table.access(Access::Contains, source.reg, Some(key.reg)));
     self.guarded_read(found, *elem, mode, |b| b.op(op))
   }
 
@@ -291,11 +349,11 @@ impl Builder<'_, '_> {
     match &source.ty {
       Ty::Dict(k, _) | Ty::Set(k, _) => {
         let key = self.coerce(key, Some(k), span)?;
-        let table = source.ty.table(span)?;
-        self.check_key(table.key, key.reg);
+        let table = self.table(&source.ty, span)?;
+        self.validate_key(table.key, key.reg)?;
         Ok(self.value(
           Ty::Bool,
-          Op::Keyed(table, Access::Contains, source.reg, Some(key.reg)),
+          table.access(Access::Contains, source.reg, Some(key.reg)),
         ))
       }
       Ty::Never => Ok(source),
@@ -343,18 +401,30 @@ impl Builder<'_, '_> {
       len
     };
     let dest = self.op(Op::ListWithCapacity(size));
-    if let Some(remove) = &removal {
-      self.check_key(source.ty.table(span)?.key, remove.reg);
-    }
+    let removal = if let Some(remove) = removal {
+      let key = self.table(&source.ty, span)?.key;
+      self.validate_key(key, remove.reg)?;
+      Some((key, remove))
+    } else {
+      None
+    };
     self.for_elements(&rows, elem, len, |b, row| {
-      if let Some(remove) = removal {
+      if let Some((kind, remove)) = removal {
         let key = if let Ty::Dict(k, _) = &source.ty {
           b.value((**k).clone(), Op::Field(row.reg, 0))
         } else {
           row.clone()
         };
-        let same = b.binary(Binary::Eq, key, remove, span)?;
-        b.emit(Inst::If(same.reg, vec![Inst::Continue], vec![]));
+        let same = match kind {
+          Key::Static(_) => b.binary(Binary::Eq, key, remove, span)?.reg,
+          Key::Parameter(tag) => b.op(Op::GenericKey(
+            KeyOperation::Equal,
+            tag,
+            key.reg,
+            Some(remove.reg),
+          )),
+        };
+        b.emit(Inst::If(same, vec![Inst::Continue], vec![]));
       }
       b.emit(Inst::Push(dest, row.reg));
       Ok(())

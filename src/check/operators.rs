@@ -7,6 +7,8 @@ use crate::{resolve::MemberAccess, types::substitute};
 
 pub(super) struct OperatorMethod {
   id: usize,
+  span: Span,
+  types: crate::types::Substitution,
   operand: Ty,
   pub(super) result: Ty,
 }
@@ -37,6 +39,8 @@ impl Environment<'_> {
       id,
       operand: concrete(&sig.params[1])?,
       result: concrete(&sig.result)?,
+      span,
+      types: bindings,
     }))
   }
 }
@@ -52,7 +56,7 @@ impl OperatorMethod {
     if value.ty == Ty::Never {
       return Ok(value);
     }
-    Ok(self.invoke(builder, receiver, &value))
+    self.invoke(builder, receiver, &value)
   }
 
   pub(super) fn invoke(
@@ -60,8 +64,11 @@ impl OperatorMethod {
     builder: &mut Builder<'_, '_>,
     receiver: &Value,
     arg: &Value,
-  ) -> Value {
+  ) -> Result<Value> {
     debug_assert_eq!(arg.ty, self.operand);
-    builder.value(self.result, Op::Call(self.id, vec![receiver.reg, arg.reg]))
+    let mut tables = vec![];
+    builder.call_keys(self.id, &self.types, self.span, &mut tables)?;
+    let op = builder.call_with_tables(self.id, &tables, vec![receiver.reg, arg.reg]);
+    Ok(builder.value(self.result, op))
   }
 }

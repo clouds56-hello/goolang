@@ -470,15 +470,7 @@ impl Builder<'_, '_> {
     let result = ret.unwrap_or(value.ty);
     let id = self.env.functions.len() + b.generated.functions.len();
     let ty = Ty::function(types.clone(), result.clone());
-    // Hoist captured reads ahead of all branches. A first use in an
-    // untaken branch must not leave a later read uninitialized.
-    let body = b
-      .captures
-      .values()
-      .enumerate()
-      .map(|(i, &reg)| Inst::Set(reg, Op::Field(0, i as u32 + 1)))
-      .chain(b.code)
-      .collect();
+    let names = b.finish_captures();
     b.generated.functions.push(Function {
       name: "$lambda".into(),
       span,
@@ -492,13 +484,9 @@ impl Builder<'_, '_> {
       params: types,
       result,
       locals: b.next,
-      body,
+      body: b.code,
     });
-    let captures = b
-      .captures
-      .into_keys()
-      .map(|name| Ok(self.read(&Ident::from_local_key(name, span))?.reg))
-      .collect::<Result<_>>()?;
+    let captures = self.capture_values(names, span)?;
     Ok(self.value(ty, Op::Closure(id, captures)))
   }
 }

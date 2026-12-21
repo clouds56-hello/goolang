@@ -19,6 +19,10 @@ pub(super) struct Defaults {
 }
 
 impl Defaults {
+  pub(super) fn arguments(&self) -> impl Iterator<Item = (usize, &Ty)> {
+    (self.first..).zip(self.reversed.iter().rev())
+  }
+
   pub(super) fn check(&self, name: &str, supplied: usize, slots: usize, span: Span) -> Result<()> {
     if !(self.first..=slots).contains(&supplied) {
       return Err(span.error(format!(

@@ -1,6 +1,6 @@
 # RFC 0010 · Dictionaries and sets
 
-**Status** Implemented
+**Status** Implemented, extended by [0294](0294-type-requirements.md)
 **Opened** 2026-12-16
 **Related work** [Expressions and data](0002-language-core.md), [generic data](0004-generic-data.md), [managed values](0008-managed-values.md), [primitive values](0009-python-primitives.md)
 
@@ -44,7 +44,7 @@ pear
 
 ## Rules
 
-- `dict<K, V>`, `set<T>` and `frozenset<T>` are distinct built-in types. Dictionary values may be generic. Keys and set members must have a concrete orderable scalar type. Accept `i32`, `int`, `bool`, `str`, `bytes`, `float` and `None`. Reject NaN as a key. Validate the types after alias expansion.
+- `dict<K, V>`, `set<T>` and `frozenset<T>` are distinct built-in types. Keys, values and set members may be generic. A key or member carries a [type requirement](0294-type-requirements.md) until its concrete type is known. Accept `i32`, `int`, `bool`, `str`, `bytes`, `float` and `None`. Reject NaN as a key. Validate the types after alias expansion.
 - A dictionary literal contains `key: value` pairs. A set literal contains comma-separated elements. A single-element set needs a trailing comma because `{x}` already means a block yielding `x`. Keep `{}` as an empty block unless an expected dictionary type supplies both type arguments. In that case it creates an empty dictionary. Use `dict()`, `set()` and `frozenset()` with a type annotation for empty values. Type a nonempty literal from its context or first entry. Evaluate entries once from left to right. Repeated dictionary keys retain their first position and take the last value.
 - `dict(pairs)` accepts a list of two-element tuples. `set(xs)` and `frozenset(xs)` deduplicate iterable elements. `list(xs)` collects an iterable into a list. `list<T>` is an alternative spelling of `[T]`. `len` and `bool` inspect the size of a collection.
 - Iterate dictionaries by key in insertion order. `keys()`, `values()` and `items()` produce ordinary lists in that order. Each item is a tuple. `d.insert(k, v)` replaces or appends one entry. `d.remove(k)` leaves all other entries in their original order. `a | b` merges dictionaries with priority given to values in `b`. When value equality is defined, dictionary equality compares their entries independently of key order.

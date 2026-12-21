@@ -15,6 +15,7 @@ pub(in crate::check) struct Resolved {
   pub id: usize,
   pub ty: Ty,
   pub bounds: Vec<bounds::Requirement>,
+  pub types: Substitution,
 }
 
 struct Callback<'a> {
@@ -126,7 +127,7 @@ impl Builder<'_, '_> {
           .help("Give the reference a function type or wrap a call in a typed lambda."),
       );
     };
-    let adapter = self
+    let (adapter, names) = self
       .prelude_function(name, target, &callback.inputs, callback.result)
       .map_err(|mut error| {
         if error.span != name.span {
@@ -142,7 +143,8 @@ impl Builder<'_, '_> {
       })?;
     let ty = Ty::function(adapter.params.clone(), adapter.result.clone());
     let index = self.generated.prelude_adapter(ty.clone(), adapter);
-    Ok(self.value(ty, Op::Closure(self.env.functions.len() + index, vec![])))
+    let captures = self.capture_values(names, name.span)?;
+    Ok(self.value(ty, Op::Closure(self.env.functions.len() + index, captures)))
   }
 }
 
@@ -339,6 +341,7 @@ impl Targets<'_> {
       id: target.id,
       ty,
       bounds: bounds::specialize(&target.bounds, bound, name.span)?,
+      types: self.declaration_types(bound, name.span)?,
     })
   }
 }

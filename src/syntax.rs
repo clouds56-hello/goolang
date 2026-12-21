@@ -238,6 +238,8 @@ pub enum ItemKind {
     generics: Vec<Ident>,
     /// Indices include the enclosing impl's parameters.
     bounds: Vec<(usize, Type)>,
+    /// Types that must be valid for every use of this declaration.
+    requirements: Vec<Type>,
     params: Vec<(Pattern, Type)>,
     /// Omission rules for the final `defaults.len()` parameters, in order.
     defaults: Vec<ParameterDefault>,

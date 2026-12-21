@@ -112,6 +112,13 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           visit(reverse);
         }
         Op::ModularPower(_, args) => args.iter_mut().for_each(visit),
+        Op::GenericKey(_, kind, a, b) => {
+          visit(kind);
+          visit(a);
+          if let Some(b) = b {
+            visit(b);
+          }
+        }
         Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
           visit(a);
           if let Some(b) = b {

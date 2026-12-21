@@ -23,6 +23,8 @@ struct Adapter {
 
 #[derive(Default)]
 pub(super) struct Generated {
+  pub(super) inference: Option<requirements::Inference>,
+  helper_keys: requirements::HelperKeys,
   pub(super) functions: Vec<Function>,
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   bound_entries: BTreeMap<usize, usize>,
@@ -124,7 +126,7 @@ impl Generated {
     index
   }
 
-  pub(super) fn finish(mut self, env: &Environment<'_>) -> Result<Vec<Function>> {
+  pub(super) fn finish(&mut self, env: &Environment<'_>) -> Result<()> {
     // Each use can request further helpers. Work iteratively so even long
     // chains of nominal declarations do not consume the checker stack.
     for root in std::mem::take(&mut self.pending) {
@@ -134,7 +136,15 @@ impl Generated {
         let span = self.functions[index].span;
         let ty = self.functions[index].params[0].clone();
         size.include(&ty, span)?;
-        let mut b = Builder::new(env, &mut self, &[], None);
+        let key = (kind, ty.clone());
+        if let Some(inference) = &mut self.inference {
+          inference.begin_helper(&key);
+        }
+        let slots = self.helper_keys.get(&key).cloned().unwrap_or_default();
+        let arity = self.functions[index].params.len();
+        let mut b = Builder::new(env, self, &[], None);
+        b.next = arity as Reg + 1;
+        b.bind_key_slots(slots, span, &mut vec![]);
         match kind {
           Derived::Equal(_) => b.equality_body(&ty, span)?,
           Derived::Display => b.display_body(&ty, span)?,
@@ -146,7 +156,7 @@ impl Generated {
         self.functions[index].body = body;
       }
     }
-    Ok(self.functions)
+    Ok(())
   }
 }
 
@@ -157,14 +167,22 @@ impl Builder<'_, '_> {
     ty: Ty,
     args: Vec<Reg>,
     span: Span,
-  ) -> Value {
-    let index = self.generated.request(kind, ty, span);
+  ) -> Result<Value> {
+    let key = (kind, ty);
+    let mut captures = vec![];
+    if let Some(inference) = &mut self.generated.inference {
+      inference.derive(&key, span);
+    } else if let Some(slots) = self.generated.helper_keys.get(&key).cloned() {
+      for slot in slots {
+        captures.push(self.key_tag(slot, span)?);
+      }
+    }
+    let index = self.generated.request(kind, key.1, span);
     let helper = &self.generated.functions[index];
     debug_assert_eq!(args.len(), helper.params.len());
-    self.value(
-      helper.result.clone(),
-      Op::Call(self.env.functions.len() + index, args),
-    )
+    let result = helper.result.clone();
+    let op = self.call_with_tables(self.env.functions.len() + index, &captures, args);
+    Ok(self.value(result, op))
   }
 }
 

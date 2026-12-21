@@ -5,7 +5,7 @@ use super::*;
 
 impl Builder<'_, '_> {
   pub(in crate::check) fn display_body(&mut self, ty: &Ty, span: Span) -> Result<()> {
-    let input = self.new_reg();
+    let input = 1;
     match ty {
       Ty::Struct(name, args) => {
         let definition = &self.env.structs[name.as_str()];

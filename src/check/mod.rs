@@ -1,4 +1,4 @@
-//! Check all package bodies and lower expression-valued control flow once.
+//! Check package bodies and lower expression-valued control flow.
 
 mod assignment;
 mod calls;
@@ -6,6 +6,7 @@ mod collections;
 mod conditions;
 mod context;
 mod contexts;
+mod contracts;
 mod control;
 mod data;
 mod display;
@@ -19,6 +20,7 @@ mod operators;
 mod patterns;
 mod python;
 mod related;
+mod requirements;
 mod sequences;
 mod text;
 mod traversal;
@@ -70,19 +72,23 @@ impl Package {
       sig.public = sig.test && sig.name.value.contains(filter);
     }
     Ok(TestSuite {
-      program: lower(&env).map_err(|e| module.trace_macro(e))?,
+      program: lower(env, &module).map_err(|e| module.trace_macro(e))?,
     })
   }
 }
 
 pub fn check(module: &Module) -> Result<Program> {
-  lower(&resolve(module)?).map_err(|e| module.trace_macro(e))
+  lower(resolve(module)?, module).map_err(|e| module.trace_macro(e))
 }
 
-fn lower(env: &Environment<'_>) -> Result<Program> {
+fn declarations(
+  env: &Environment<'_>,
+  helpers: Option<requirements::HelperKeys>,
+) -> Result<(Vec<Function>, Option<requirements::Inference>)> {
   let mut functions = Vec::new();
-  let mut generated = Generated::with_defaults(env)?;
+  let mut generated = Generated::with_defaults(env, helpers)?;
   for (id, sig) in env.functions.iter().enumerate() {
+    generated.source(id);
     let result = if sig.implicit_python_result {
       &Ty::PythonDynamic
     } else {
@@ -120,11 +126,25 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
       locals: b.next,
       body: b.code,
     };
-    b.generated
-      .finish_bindings(env.functions.len(), id, &mut function, sig.bounds.len());
+    b.generated.finish_bindings(
+      env.functions.len(),
+      id,
+      &mut function,
+      sig.bounds.len() + sig.inferred.keys.len(),
+    );
     functions.push(function);
   }
-  functions.extend(generated.finish(env)?);
+  generated.finish(env)?;
+  functions.extend(generated.functions);
+  Ok((functions, generated.inference))
+}
+
+fn lower(mut env: Environment<'_>, module: &Module) -> Result<Program> {
+  let (mut functions, inference) = declarations(&env, None)?;
+  if let Some(helpers) = inference.unwrap().solve(&mut env)? {
+    functions = declarations(&env, Some(helpers))?.0;
+  }
+  let env = &env;
   // The call-site distinction has no runtime representation. Include
   // generated default initializers and wrappers in the same lowering.
   let mut unannotated_function = None;
@@ -139,6 +159,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   kernels::validate(&functions)?;
   let program = Program {
     functions,
+    type_requirements: contracts::collect(env, module)?,
     entry: env.entry,
     python_imports: env.scopes.python_imports.clone(),
     unannotated_function,
@@ -374,6 +395,28 @@ impl<'p, 'a> Builder<'p, 'a> {
     self.read_with_hint(ident, Hint::Value(None))
   }
 
+  // Hoist captures ahead of control flow. The first use might be inside
+  // an untaken branch. Both ends use the same deterministic field order.
+  fn finish_captures(&mut self) -> Vec<String> {
+    let captures = std::mem::take(&mut self.captures);
+    if !captures.is_empty() {
+      self.code = captures
+        .values()
+        .enumerate()
+        .map(|(i, &reg)| Inst::Set(reg, Op::Field(0, i as u32 + 1)))
+        .chain(std::mem::take(&mut self.code))
+        .collect();
+    }
+    captures.into_keys().collect()
+  }
+
+  fn capture_values(&mut self, names: Vec<String>, span: Span) -> Result<Vec<Reg>> {
+    names
+      .into_iter()
+      .map(|name| Ok(self.read(&Ident::from_local_key(name, span))?.reg))
+      .collect()
+  }
+
   fn read_with_hint(&mut self, ident: &Ident, hint: Hint<'_>) -> Result<Value> {
     let name = &ident.value;
     let key = ident.local_key();
@@ -496,6 +539,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       partial => partial,
     };
     let value = self.lower_expr(expr, hint, tail)?;
+    self.require_type(&value.ty, expr.span)?;
     self.coerce(value, expected.known(), expr.span)
   }
 

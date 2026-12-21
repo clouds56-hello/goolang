@@ -249,6 +249,24 @@ impl<'p> Builder<'p, '_> {
 }
 
 impl Targets<'_> {
+  // The callee stores evidence in declaration order. Undo the owner
+  // projection used for inference, including fixed and reordered aliases.
+  pub(super) fn declaration_types(&self, bound: &Substitution, span: Span) -> Result<Substitution> {
+    let Some(owner) = &self.owner else {
+      return Ok(bound.clone());
+    };
+    let mut types = Substitution::new();
+    for (slot, ty) in owner.args().iter().enumerate() {
+      let actual = substitute(ty, bound, span)?
+        .ok_or_else(|| span.error("cannot infer the associated type arguments"))?;
+      types.insert(slot, actual);
+    }
+    for (&slot, ty) in bound.range(owner.slots..) {
+      types.insert(owner.args().len() + (slot - owner.slots), ty.clone());
+    }
+    Ok(types)
+  }
+
   fn record_placeholders(&mut self, types: &[Type], offset: usize) {
     for (index, ty) in types.iter().enumerate() {
       if placeholder(ty) {

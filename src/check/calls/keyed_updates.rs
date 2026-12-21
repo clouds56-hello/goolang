@@ -88,7 +88,7 @@ impl Builder<'_, '_> {
     if **key_ty == Ty::Never {
       key.infer(self, key_ty)?;
       if **key_ty != Ty::Never {
-        key_ty.key_kind(key.expr.span)?;
+        key_ty.collection_key(key.expr.span)?;
       }
     }
     if extra.is_none()

@@ -10,16 +10,23 @@ fn main() {
   }
 }
 
-fn tally(names: list<str>) -> Counts {
-  let mut result: Counts = {};
-  for name in names {
-    let previous = if let Option::Some(n) = result.get(name) { n } else { 0n };
-    result = result.insert(name, previous + 1);
+fn tally<K>(keys: [K]) -> Counts<K> {
+  let mut result: Counts<K> = {};
+  for key in keys {
+    let previous = if let Option::Some(n) = result.get(key) { n } else { 0n };
+    result = result.insert(key, previous + 1);
   }
   result
 }
 
-type Counts = dict<str, int>;
+type Counts<K> = dict<K, int>;
+
+#[test]
+fn numeric_keys_keep_first_occurrence_order() {
+  let counts = tally([42, 7, 42]);
+  assert(counts.keys() == [42, 7]);
+  assert(counts[42] == 2);
+}
 
 #[test]
 fn updates_keep_existing_values() {

@@ -58,11 +58,15 @@ static type at each occurrence.
   alias or instantiation such as `Source<U>`. Resolve all parameter
   names before their bounds. Only an interface is a valid bound.
   Type declarations and `impl` headers keep their existing syntax.
-- Check the body once in terms of its declared parameters. A bound
+- Check the body in terms of its declared parameters, independently
+  of the concrete types used by callers. A bound
   adds the interface methods in receiver position, including saved
   methods and `using` callbacks. Ordinary free functions still follow
   lexical lookup. Forwarding a bounded value to another constrained
   function requires the caller's bound to supply the needed operations.
+  [Inferred type requirements](0294-type-requirements.md) are separate
+  from interface bounds. They check whether a type can be formed and
+  may coexist with a bound on the same parameter.
 - Infer the concrete receiver type by the existing call rules.
   An unambiguous method signature on a known receiver may determine
   remaining arguments of a bound. For example, `S: Source<T>` can

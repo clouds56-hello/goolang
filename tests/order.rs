@@ -28,6 +28,66 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn inferred_key_requirements_follow_imports_in_any_declaration_order() {
+  fn package(reversed: bool) -> Package {
+    let mut package = Package::single("");
+    package.sources.clear();
+    for (name, mut items) in [
+      (
+        "main",
+        vec![
+          "use rows::marked;",
+          "pub fn contains<T>(x: T) -> bool { marked(x) }",
+          r#"fn main() { println(contains("a"), contains(7n)); }"#,
+          "#[test] fn check() { assert(contains(true)); }",
+        ],
+      ),
+      (
+        "rows",
+        vec![
+          "pub fn marked<K>(key: K) -> bool { index(key).items[key] }",
+          "fn index<K>(key: K) -> Index<K> { Index { items: {key: true} } }",
+          "struct Index<Key> { items: dict<Key, bool> }",
+        ],
+      ),
+    ] {
+      if reversed {
+        items.reverse();
+      }
+      package.sources.push(Source {
+        path: format!("src/{name}.goo").into(),
+        text: items.join("\n"),
+      });
+    }
+    if reversed {
+      package.sources.reverse();
+    }
+    package
+  }
+  let a = package(false);
+  let b = package(true);
+  assert!(artifacts(&a, &["check"]) == artifacts(&b, &["check"]));
+  let contracts = a.check().unwrap().type_requirements;
+  assert_eq!(contracts, b.check().unwrap().type_requirements);
+  assert!(
+    contracts
+      .iter()
+      .any(|c| c.name == "contains" && c.inferred == ["dict<T, bool>"])
+  );
+  for mut pkg in [a, b] {
+    let file = pkg
+      .sources
+      .iter_mut()
+      .find(|s| s.path.ends_with("main.goo"))
+      .unwrap();
+    file.text.push_str("\nfn bad() { contains([1]); }");
+    let err = pkg.check().unwrap_err();
+    assert!(err.message.contains("orderable scalar key"));
+    assert!(pkg.render(&err).contains("dict<[i32], bool>"));
+  }
+}
+
+#[test]
 fn cursor_calls_agree_across_import_and_declaration_orders() {
   fn build(reversed: bool) -> Vec<Vec<u8>> {
     let mut package = Package::single("");

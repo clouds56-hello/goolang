@@ -30,7 +30,7 @@ fn alias_errors_preserve_definition_and_application_rules() {
       "orderable scalar key",
     ),
     (
-      "type M<K> = dict<K, i32>; fn f<K>(m: M<K>) {}",
+      "type M<K> = dict<K, i32>; fn f<K>(m: M<K>) {} fn g() { f::<[bool]>({}); }",
       "orderable scalar key",
     ),
     ("type M<T> = dict<[T], i32>;", "orderable scalar key"),

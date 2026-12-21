@@ -174,6 +174,11 @@ pub(super) fn expression(op: &Op) -> String {
       Some(b) => evaluate(table.encode(*access), &[*a, *b]),
       None => evaluate(table.encode(*access), &[*a]),
     },
+    Op::GenericKey(operation, kind, a, b) => {
+      let (base, stride) = operation.encoding();
+      let second = b.map_or_else(|| "0".to_owned(), |r| format!("r[{r}]"));
+      format!("eval({base}u + r[{kind}] * {stride}u, r[{a}], {second}, 0, INT32_MAX)")
+    }
     Op::Divmod(p, a, b) => evaluate(p.encode(), &[*a, *b]),
     Op::ModularPower(p, args) => evaluate(p.encode(), args),
     Op::Sequence(p, args) => evaluate(p.encode(), args),

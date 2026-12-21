@@ -96,6 +96,25 @@ The script compares Wasm and all three CPython formats byte for byte in a tempor
 5. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
 6. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. The [native emitter](../src/native/mod.rs) builds executables, C libraries or CPython extensions. See the [target guide](targets.md) for host interfaces and limits.
 
+For [generic collections](../rfcs/0294-type-requirements.md), the
+[resolver](../src/resolve/requirements.rs) first follows type applications
+through fields, variants and interface signatures. The [checker](../src/check/requirements.rs)
+records the selected calls, references and type uses while lowering.
+A queue propagates each required key position back to its callers once,
+including across cycles. When key kinds are required the checker lowers
+again with the solved capture positions. The first lowering suffices
+for a package without generic keys.
+
+The key kinds follow interface method tables in the closure environment.
+Each generic function still has a single body. Wasm and native code use
+the tag to select the same evaluator operation as a concrete collection.
+CPython uses ordinary container operations. All targets share the NaN
+checks. The [IR contracts](../src/check/contracts.rs) keep source
+parameter names independently of the functions selected by the linker.
+When a tail call builds and immediately invokes a known closure, the
+loop carries its environment along with the new argument values. This
+preserves key kinds and interface methods across recursive calls.
+
 Each [span](../src/diagnostic.rs) carries a file index, two UTF-8 byte
 offsets and a macro expansion context. Source text uses context zero.
 The [template walk](../src/macros/walk.rs) gives each invocation a fresh

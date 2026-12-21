@@ -1,6 +1,6 @@
 # RFC 0294 · Inferred type requirements
 
-**Status** Accepted
+**Status** Implemented
 **Opened** 2026-12-22
 **Related work** [Keyed collections](0010-keyed-collections.md), [generic aliases](0018-generic-aliases.md), [type arguments](0137-type-argument-placeholders.md), [interface bounds](0292-interface-bounds.md)
 
@@ -31,7 +31,11 @@ fn main() {
 }
 ```
 
-This prints `lime pear fig`. In `read` the parameter already says
+```text
+lime pear fig
+```
+
+In `read` the parameter already says
 that `dict<K, V>` must be a valid type. In `unique` the local variable
 implies `where dict<K, bool>`. You may also write the requirement.
 
@@ -80,7 +84,10 @@ The list is a value.
   definitions. Substitute by parameter position. The current key rule
   needs one fact per constrained parameter, independent of the value
   type of a dictionary. Repeated paths and recursive calls must terminate
-  without expanding an unbounded chain of types.
+  without expanding an unbounded chain of types. If the value type
+  grows beyond the type expansion limit or is unavailable in a caller,
+  show the equivalent key requirement `dict<K, ()>`. The actual values
+  and their types are unchanged.
 - Report effective requirements in `goo ir`, including requirements on
   public functions that are only callable from Goo. As with interface
   bounds, use a concrete wrapper for a host entry point.
@@ -121,3 +128,11 @@ The design discussion favored treating the use of a type as part of
 the contract. An internal dictionary can restrict callers just as
 much as a dictionary parameter. Allow an optional written clause to
 document or retain that restriction.
+
+The [checker tests](../tests/type_requirements.rs) cover public
+contracts, rejected applications and long dependencies. The
+[execution tests](../tests/conformance/type_requirements.rs) exercise
+all key types on Wasm, CPython and native code. The
+[package tests](../tests/order.rs) compare artifacts after moving
+declarations. The [tally example](../examples/collections.goo) uses
+the same implementation for text and numeric keys.

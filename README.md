@@ -127,7 +127,7 @@ such as `#[protocol(enter)]`.
 | `goo wheel [path]` | Build a [Python wheel](docs/python.md#install-a-compiled-module) containing bytecode or a local native extension |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
-| `goo ir [path]` | Print the checked, linked intermediate representation as JSON |
+| `goo ir [path]` | Print the checked, linked intermediate representation and [inferred type requirements](docs/language.md#inferred-type-requirements) as JSON |
 | `goo help build` | Show options including `--out-dir` and `-o` |
 
 ## Explore the examples
@@ -219,7 +219,7 @@ such as `#[protocol(enter)]`.
 | [Temperatures](examples/temperatures.goo) | `goo run examples/temperatures.goo` | [Look up a formatter](docs/language.md#dictionary-lookup-types) for a batch of readings in Celsius, Fahrenheit or kelvin |
 | [Rainfall](examples/rainfall.goo) | `goo run examples/rainfall.goo` | [Use dictionary columns](docs/language.md#dictionary-projections) to total readings and find the wettest day after a correction |
 | [Mailroom](examples/mailroom.goo) | `goo run examples/mailroom.goo` | [Start one tray per room](docs/language.md#building-a-dictionary-from-keys) and deliver letters in route order |
-| [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count names in a dictionary and find missing names with a set |
+| [Collections](examples/collections.goo) | `goo run examples/collections.goo` | Count strings and numbers with one [generic dictionary](docs/language.md#inferred-type-requirements) and find missing names with a set |
 | [Primitives](examples/primitives.goo) | `goo run examples/primitives.goo` | Large integers, complex numbers, bytes and missing values |
 | [Trail planner](examples/trail/src/main.goo) | `goo run examples/trail` | [Re-export a route and its timings](docs/language.md#public-re-exports) and compare walking time with a trip including breaks |
 | [Festival schedule](examples/festival) | `goo run examples/festival` | [Name a file](docs/language.md#file-aliases) to call `river::lineup()` and `patio::lineup()` side by side |

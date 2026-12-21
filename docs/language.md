@@ -547,7 +547,7 @@ This prints `2 8` followed by `blue` and `green`. See [the counting example](../
 - `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from an iterable of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
 - `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. When no other expression gives an empty collection its type, add an annotation, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
-- Choose a concrete `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None` for a dictionary key or set member. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, tuples with a common field type, ranges, text and binary data.
+- A dictionary key or set member can be `i32`, `int`, `float`, `bool`, `str`, `bytes` or `None`. A generic key carries an [inferred type requirement](#inferred-type-requirements) until the caller supplies its type. NaN fails at runtime. Dictionary values can be generic. Membership also works on lists, tuples with a common field type, ranges, text and binary data.
 
 ### Starting with an empty collection
 
@@ -2505,6 +2505,64 @@ Here `first_two([])` uses the declared result `Option<Pair<int>>` to infer `T = 
 
 Result context applies when only one declaration fits the argument count and labels. Competing overloads are selected by their arguments. A union supplies context only when a single member matches the result shape. For example, a function returning `[T]` can use `[int] | str`. With `[int] | [str]` it needs evidence from the arguments or an explicit choice.
 
+### Inferred type requirements
+
+A function that takes `dict<K, V>` can read an entry without a
+separate bound on `K`. The same rule applies when a dictionary only
+appears inside a helper.
+
+```rust
+fn read<K, V>(d: dict<K, V>, key: K) -> V { d[key] }
+
+pub fn unique<K>(items: [K]) -> [K] {
+  let mut seen: dict<K, bool> = {};
+  for item in items { seen[item] = true; }
+  seen.keys()
+}
+
+fn count<T>(items: [T]) -> i32 {
+  unique(items).len()
+}
+
+fn main() {
+  println(read({"a": [7]}, "a"), unique([4, 2, 4]), count(["a", "a"]));
+}
+```
+
+```text
+[7] [4, 2] 1
+```
+
+The list in `read` is a value. Using one as a key would fail.
+For example, `count([[1], [2]])` fails at the call because `unique`
+uses its items as keys. This matters when changing a public function.
+Replacing a list scan with a dictionary can restrict existing callers.
+
+Use `goo ir` to inspect the effective signatures under `type_requirements`.
+Here the compiler infers `fn count<T>(items: [T]) -> i32 where dict<T, bool>`.
+To keep that requirement even after changing the body, write it explicitly.
+
+```rust
+fn count<T>(items: [T]) -> i32 where dict<T, bool> {
+  dict::fromkeys(items, true).len()
+}
+
+fn main() {
+  println(count(["lime", "pear", "lime"]));
+}
+```
+
+Several requirements can follow `where`, separated by commas. Each
+names a type that must be valid. For example, `where dict<K, bool>, set<T>`
+checks both `K` and `T`. A [structural interface bound](#interface-bounds)
+grants methods. A type requirement grants no extra operations on `K`.
+
+The same checks apply through aliases, struct fields, enum payloads,
+default arguments and function values. A generic function with these
+requirements can be public in Goo. For a host export, expose a wrapper
+with concrete key types. See the [generic tally example](../examples/collections.goo)
+and [RFC 0294](../rfcs/0294-type-requirements.md).
+
 ### Types from later arguments
 
 One argument can supply a missing type in another. The same rule works for a receiver, a positional argument or an argument with a label.
@@ -2591,7 +2649,7 @@ Use `item.or_else(() => reserve.first())` to try another lookup only if the firs
 
 A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018-generic-aliases.md) and the [decimal package](../examples/decimal).
 
-An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete and keys must be orderable scalars. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value.
+An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value. A key can remain generic. For example, `type Counts<K> = dict<K, int>;` carries its [key requirement](#inferred-type-requirements) to a function that accepts `Counts<K>`.
 
 Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Earlier arguments can determine a lambda's inputs while its result is inferred from its body or the enclosing call's result type.
 

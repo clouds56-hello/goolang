@@ -128,7 +128,7 @@ impl Builder<'_, '_> {
       }
       Ty::List(_) | Ty::Set(..) | Ty::Dict(..) => self.render_collection(v, span)?,
       Ty::Struct(..) | Ty::Enum(..) => {
-        self.derived_call(generated::Derived::Display, v.ty, vec![v.reg], span)
+        self.derived_call(generated::Derived::Display, v.ty, vec![v.reg], span)?
       }
       Ty::Tuple(fields) => {
         let n = self.op(Op::Int(fields.len() as i32));

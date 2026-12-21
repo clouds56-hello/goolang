@@ -33,7 +33,7 @@ impl Builder<'_, '_> {
     } else if let Some(key) = ty.key_hint()
       && *key != Ty::Never
     {
-      key.key_kind(span)?;
+      key.collection_key(span)?;
     }
     Ok(ty)
   }

@@ -249,13 +249,21 @@ impl<'code> Codegen<'_, 'code> {
           .i32_const(0)
           .call(helpers[&Helper::Eval]);
       }
-      Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) => {
-        let operation = match op {
-          Op::Apply(primitive, ..) => primitive.encode(),
-          Op::Keyed(table, access, ..) => table.encode(*access),
+      Op::Apply(_, a, b) | Op::Keyed(_, _, a, b) | Op::GenericKey(_, _, a, b) => {
+        match op {
+          Op::Apply(primitive, ..) => w.i32_const(primitive.encode() as i32),
+          Op::Keyed(table, access, ..) => w.i32_const(table.encode(*access) as i32),
+          Op::GenericKey(operation, kind, ..) => {
+            let (base, stride) = operation.encoding();
+            w.local_get(*kind)
+              .i32_const(stride as i32)
+              .i32_mul()
+              .i32_const(base as i32)
+              .i32_add()
+          }
           _ => unreachable!(),
         };
-        w.i32_const(operation as i32).local_get(*a);
+        w.local_get(*a);
         if let Some(b) = b {
           w.local_get(*b);
         } else {
