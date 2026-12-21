@@ -37,6 +37,9 @@ The generator replaces the contents of `site/dist/`.
   examples accepted by the compiler can open in the playground.
 - The [browser compiler](compiler/src/lib.rs) uses the same package checker,
   IR and emitters as `goo`. The IR download preserves the original JSON.
+  To see a generic key requirement, open **Word counts**, choose **IR**
+  and select `tally`. Its signature includes the inferred `where` clause.
+  Raw JSON lists written and inferred requirements separately.
   The CPython listing includes offsets and operands for lowered functions.
   It omits inline caches, wrappers and module setup. The downloaded `.pyc`
   includes the entire module. Choose CPython 3.12, 3.13 or 3.14 to match

@@ -74,12 +74,13 @@ pub(super) fn collect(env: &Environment<'_>, module: &Module) -> Result<Vec<Type
     );
     contracts.push(TypeRequirements {
       name: name.clone(),
+      function: None,
       signature,
       declared: vec![],
       inferred,
     });
   }
-  for sig in &env.functions {
+  for (id, sig) in env.functions.iter().enumerate() {
     if sig.inferred.keys.is_empty() && sig.requirements.is_empty() {
       continue;
     }
@@ -104,6 +105,7 @@ pub(super) fn collect(env: &Environment<'_>, module: &Module) -> Result<Vec<Type
       .join(", ");
     contracts.push(TypeRequirements {
       name: sig.name.value.clone(),
+      function: Some(id),
       signature: format!("{} where {clause}", function(sig)),
       declared,
       inferred,

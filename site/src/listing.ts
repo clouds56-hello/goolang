@@ -1,4 +1,4 @@
-import type { CheckedFunction } from "./compiler.ts";
+import type { Artifacts } from "./compiler.ts";
 import { escape } from "./syntax.ts";
 
 function value(data: unknown): string {
@@ -40,8 +40,11 @@ function block(items: unknown[], indent: string): string {
   }).join("\n");
 }
 
-export function instructions(fn: CheckedFunction) {
-  return `fn ${fn.name}(${fn.params.map(value).join(", ")}) -> ${value(fn.result)}
+export function instructions(ir: Artifacts["ir"], index: number) {
+  const fn = ir.functions[index];
+  const contract = ir.type_requirements?.find(item => item.function === index);
+  const signature = contract?.signature ?? `fn ${fn.name}(${fn.params.map(value).join(", ")}) -> ${value(fn.result)}`;
+  return `${signature}
   // ${fn.locals} locals
 ${block(fn.body, "  ")}`;
 }

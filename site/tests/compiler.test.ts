@@ -30,11 +30,25 @@ test("public Python functions support inspection without a Wasm runtime", () => 
 
 test("raw and formatted IR keep exact float bits, complex components and strings", () => {
   const program = checked('fn main() { println(1.1, 2.2j, "01234567890123456789"); }');
-  const listing = instructions(structuredClone(program.ir.functions[0]));
+  const listing = instructions(structuredClone(program.ir), 0);
   expect(program.ir_json).toContain('"Float": 4607632778762754458');
   expect(listing).toContain("Scalar Float 4607632778762754458");
   expect(listing).toContain("Scalar Complex 0, 4612136378390124954");
   expect(listing).toContain('"01234567890123456789"');
+});
+
+test("IR uses the selected function's effective generic contract after linking", () => {
+  const { ir } = checked(`
+    fn dropped<K>(x: K) where set<K> {}
+    fn present<Key>(k: Key) -> bool { k in {k: true} }
+    fn main() { println(present(4)); }
+  `);
+  const dropped = ir.type_requirements?.find(c => c.name === "dropped");
+  expect(dropped?.declared).toEqual(["set<K>"]);
+  expect(dropped?.function).toBeUndefined();
+  const index = ir.functions.findIndex(fn => fn.name === "present");
+  expect(instructions(ir, index)).toStartWith("fn present<Key>(k: Key) -> bool where dict<Key, bool>");
+  expect(instructions(ir, ir.entry!)).toStartWith("fn main() -> Unit");
 });
 
 test("Goo strings and functions survive repeated compilations", async () => {

@@ -21,7 +21,7 @@ export const examples: Definition[] = [
     'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(20, 22))'],
   ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],
   ["sequence", "Structural interfaces", "Types", "Read the last item of a list or a string through the same Sequence interface.", "language/#interface-protocols"],
-  ["collections", "Word counts", "Collections", "Count names in a dictionary and use set subtraction to find missing entries.", "language/#dictionaries-and-sets"],
+  ["collections", "Word counts", "Collections", "Count names with a generic dictionary. Inspect tally in the IR tab to see its inferred key requirement.", "language/#inferred-type-requirements"],
   ["closures", "Functions as values", "Basics", "Capture a value in a closure and pass it to a generic function.", "language/#collections-and-functions-as-values"],
   ["grades", "Matching ranges", "Types", "Match scores against ranges and handle missing and invalid grades.", "language/#named-data-and-matching"],
   ["primitives", "Python primitives", "Basics", "Calculate with large integers, complex numbers and UTF-8 bytes.", "primitives/"],

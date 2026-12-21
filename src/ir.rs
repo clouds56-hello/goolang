@@ -38,6 +38,10 @@ pub struct Program {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct TypeRequirements {
   pub name: String,
+  /// Linked function index. Data declarations and unreachable functions
+  /// retain their contract without a live body.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub function: Option<usize>,
   pub signature: String,
   pub declared: Vec<String>,
   pub inferred: Vec<String>,

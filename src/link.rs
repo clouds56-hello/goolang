@@ -142,6 +142,11 @@ fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program,
       references[*id] += 1;
     });
   }
+  for contract in &mut program.type_requirements {
+    contract.function = contract
+      .function
+      .and_then(|id| slots[id].is_none().then_some(ids[id]));
+  }
   let linked = Program {
     functions,
     type_requirements: program.type_requirements,

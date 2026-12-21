@@ -13,6 +13,13 @@ export interface Artifacts {
     functions: CheckedFunction[];
     entry: number | null;
     constants: Record<string, unknown>;
+    type_requirements?: {
+      name: string;
+      function?: number;
+      signature: string;
+      declared: string[];
+      inferred: string[];
+    }[];
     python_imports?: string[];
   };
   bytecode: { name: string; bytes: number; body: string }[];

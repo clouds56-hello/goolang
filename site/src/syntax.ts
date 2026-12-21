@@ -9,7 +9,7 @@ export function json(data: unknown) {
 
 const keywords = new Set((
   "as assert break const continue else enum false fn for from if impl import in interface is let " +
-  "loop match mod mut pub return self struct true type use while with yield def try except pass class"
+  "loop match mod mut pub return self struct true type use where while with yield def try except pass class"
 ).split(" "));
 const types = new Set(("bool bytes bytearray char complex dict f32 f64 float int list set str tuple " +
   "i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 usize isize None Some Ok Err True False").split(" "));

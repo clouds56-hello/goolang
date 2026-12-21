@@ -123,6 +123,13 @@ async function testEditor(page: Page) {
     await page.selectOption("#format", "json");
     const raw = JSON.parse(await finish(page));
     assert(raw.functions.length > 0, example.file);
+    if (example.id === "collections") {
+      const tally = raw.type_requirements.find((c: { name: string }) => c.name === "tally");
+      assert.deepEqual(tally.inferred, ["dict<K, int>"]);
+      await page.selectOption("#format", "steps");
+      await page.selectOption("#function", String(tally.function));
+      assert.match(await finish(page), /fn tally<K>.*where dict<K, int>/);
+    }
     await page.click("#tab-bytecode");
     assert.match(await finish(page), /RESUME/, example.file);
   }

@@ -108,7 +108,7 @@ export function playground() {
     if (busy) body = loading;
     else if (error) body = error;
     else if (active === "output" && output !== null) body = output || "Program finished without output.";
-    else if (artifacts && ir) body = raw ? artifacts.ir_json : instructions(artifacts.ir.functions[chosen]);
+    else if (artifacts && ir) body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
     else if (artifacts && assembly) body = artifacts.bytecode[chosen]?.body ?? "No functions to display.";
     else {
       info = true;

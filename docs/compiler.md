@@ -111,6 +111,12 @@ the tag to select the same evaluator operation as a concrete collection.
 CPython uses ordinary container operations. All targets share the NaN
 checks. The [IR contracts](../src/check/contracts.rs) keep source
 parameter names independently of the functions selected by the linker.
+In `goo ir`, each `type_requirements` entry separates `declared` and
+`inferred` types. Its `signature` includes both. For a reachable
+function, `function` indexes the linked `functions` array, so a viewer
+can match each overload. A data type or a function whose body was
+removed keeps its signature without an index.
+
 When a tail call builds and immediately invokes a known closure, the
 loop carries its environment along with the new argument values. This
 preserves key kinds and interface methods across recursive calls.
@@ -478,6 +484,7 @@ The first field of `Ty::Struct` and `Ty::Enum` is a `types::TypeName`. Clone the
 | [Named calls](../tests/conformance/named.rs) | Generic callbacks, effects, early exits, overloads, tail calls and retained [host results](../tests/fixtures/named.goo) |
 | [Default type parameters](../tests/conformance/type_defaults.rs) | Short applications, [dependency cycles and limits](../tests/aliases.rs), [order](../tests/order.rs) and [saved callbacks](../tests/fixtures/type_defaults.goo) |
 | [Type argument placeholders](../tests/conformance/type_holes.rs) | Fixed and inferred positions, aliases, nested literals, overload arity and union selection |
+| [Type requirements](../tests/conformance/type_requirements.rs) | Generic collection keys, partial local dictionaries, implicit calls, captures and tail recursion |
 | [Type argument checks](../tests/specialization.rs) and [execution](../tests/conformance/specialization.rs) | Erased signatures, caller parameters, overloading, [result context](../tests/conformance/result_context.rs), partial callback context and explicit collection types |
 | [Alias analysis](../tests/aliases.rs) and [execution](../tests/conformance/aliases.rs) | Transparent layouts, fixed and repeated arguments, recursive definitions, key checks and type growth |
 | [Lambda inputs](../tests/conformance/context_inputs.rs) | Input annotations, callback dependencies, receiver methods and evaluation order |

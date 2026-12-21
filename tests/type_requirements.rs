@@ -37,6 +37,12 @@ fn public_contracts_include_signatures_bodies_and_calls_even_without_live_code()
   "#,
   );
   assert!(program.functions.is_empty());
+  assert!(
+    program
+      .type_requirements
+      .iter()
+      .all(|c| c.function.is_none())
+  );
   let get = |name: &str| {
     program
       .type_requirements
@@ -57,6 +63,35 @@ fn public_contracts_include_signatures_bodies_and_calls_even_without_live_code()
   assert_eq!(get("both").declared, ["set<A>"]);
   assert_eq!(get("both").inferred, ["dict<B, A>"]);
   assert!(program.type_requirements.iter().all(|c| c.name != "plain"));
+}
+
+#[test]
+fn linked_contracts_distinguish_overloads_and_skip_unreachable_bodies() {
+  let program = check(
+    r#"
+    struct Index<K> { contents: dict<K, bool> }
+    fn dropped<K>(key: K) where set<K> {}
+    multi fn pick<T>(key: T) -> bool where set<T> { true }
+    multi fn pick<T>(xs: [T], key: T) -> bool { key in dict::fromkeys(xs, true) }
+    fn main() { println(pick(1), pick(["a", "b"], "a")); }
+    "#,
+  );
+  assert_eq!(program.type_requirements.len(), 4);
+  for contract in &program.type_requirements {
+    if contract.name == "pick" {
+      let function = &program.functions[contract.function.unwrap()];
+      assert_eq!(function.name, "pick");
+      if contract.declared.is_empty() {
+        assert_eq!(contract.inferred, ["dict<T, bool>"]);
+        assert_eq!(function.params.len(), 2);
+      } else {
+        assert_eq!(contract.declared, ["set<T>"]);
+        assert_eq!(function.params.len(), 1);
+      }
+    } else {
+      assert!(contract.function.is_none());
+    }
+  }
 }
 
 #[test]
