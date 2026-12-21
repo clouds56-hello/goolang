@@ -22,11 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Keep Python type checking useful when a team moves a function into
-Goo. In a trial with `shift(value: int, step: int) -> int`, mypy
-could not find either compiled module and inferred `Any`. Can we
-provide Python declarations from the checked Goo exports while
-leaving a project's own annotations and build outputs alone?
+Follow a function through a Python class assignment. After a class
+assigns `apply = transforms.apply`, a Goo caller still sees `PyObject`
+from `model.apply(value)`. The same function called as
+`transforms::apply(model, value)` yields `int`. Can Goo recover that
+signature while respecting overrides and ambiguous assignments?
 
 The new trainer checkpoint and file-split experiment remain on hold.
 
@@ -1083,6 +1083,20 @@ With wheels installed for each target, both migrations reproduced
 the [five validation reports](../workloads/causal_epoch/README.md#run-the-client)
 on CPU. The last report had mean loss 3.114082 and 1,048 correct
 predictions out of 4,868.
+
+### 111. Keep Python callers type checked after moving a function
+
+[`goo build -t pyi`](python.md#generate-type-declarations-for-python-callers)
+generates declarations from the same exported signatures used by
+Python callers. It does not run Python. Both a Python type checker
+and a [second Goo package](../tests/cli/python_stubs.rs) can read
+the resulting file.
+
+Before generating the stub, mypy could not find a compiled test
+module and inferred `Any`. With the stub, mypy inferred `int` for a
+module call and a bound method and diagnosed invalid calls. The
+checks also covered all 90 functions exported by eight local packages,
+including the tokenizer, predictor and epoch loop.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

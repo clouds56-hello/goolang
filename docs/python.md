@@ -2427,6 +2427,74 @@ Keep the usual callback, Wasm and C interfaces. See
 [RFC 0187](../rfcs/0187-python-result-errors.md) and the
 [shared client](../tests/fixtures/python_raises.py).
 
+## Generate type declarations for Python callers
+
+After moving a function into Goo, let Python tools read its signature
+from a `.pyi` file. Generate the declarations from the same package as
+the compiled module. This also works when the Python project uses a
+wheel and keeps its stubs in a separate directory.
+
+For example, save this as `client.py` in the repository root.
+
+```python
+from typing import assert_type
+import goo_bpe
+
+data = b"ababab"
+vocab = goo_bpe.train(data, limit=258)
+ids = goo_bpe.encode(data, vocab)
+assert_type(vocab, bytes)
+assert_type(ids, list[int])
+assert goo_bpe.decode(ids, vocab) == data
+```
+
+Build the [tokenizer](../packages/bpe/README.md) and its stub. Use
+the same import name for both. With mypy installed, check the client
+and run it with a matching interpreter.
+
+```sh
+goo build packages/bpe -t python -o target/modules/goo_bpe.pyc
+goo build packages/bpe -t pyi -o target/stubs/goo_bpe.pyi
+MYPYPATH=target/stubs mypy --strict client.py
+PYTHONPATH=target/modules python3 client.py
+```
+
+Try `goo_bpe.encode("ababab", vocab)`. The checker expects `bytes`
+and reports the mistake before you run the client. The same stub
+works with `goo build packages/bpe -t extension -o target/modules/goo_bpe.so`.
+
+`goo check -t pyi` validates declarations without writing a file.
+`goo build -t pyi` writes `build/<package>.pyi` by default, replacing
+hyphens with underscores. Choose `--out-dir` for a different directory
+or `-o` for a custom name, including a wheel's import name. The
+generator only replaces files with its own first-line header. Rebuild
+the stub whenever you change the public API.
+
+Goo uses the Python argument names, positional-only prefix and
+[exported defaults](#offer-defaults-to-python-callers). A
+[checked error export](#return-a-checked-error-to-python) shows the
+successful return type. A [method](#move-one-method-from-a-python-class)
+includes the first argument for class assignment. See
+[RFC 0288](../rfcs/0288-python-stub-output.md#guide) for an example.
+
+- Dynamic inputs and results use `Any`. A named Python view exposes
+  its underlying class. A view of `dict` can describe individual reads
+  even when some fields are missing, so its declaration uses
+  `dict[Any, Any]`. A Python `TypedDict` keeps its imported name.
+- An argument whose name is a Python keyword gets a positional
+  placeholder. A public function or constant needs a spellable name.
+  The declarations cannot express every runtime restriction, such as
+  exact built-in types or integer wrapping.
+- Kernel inputs and results use `Any`. The optional `out` argument
+  describes the native extension's extra calling convention. Use the
+  scalar form for bytecode.
+
+Other targets leave stubs alone. Single-module wheels retain their
+existing layout. For an installed module, point the type checker at a
+[local stub directory](https://mypy.readthedocs.io/en/stable/stubs.html).
+Another Goo package can [read these declarations](#read-python-type-information)
+from its `stubs/` directory.
+
 ## Install a compiled module
 
 To migrate a whole training loop, the [epoch package](../workloads/causal_epoch/README.md)

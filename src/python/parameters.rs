@@ -1,4 +1,4 @@
-//! Public Python parameter names shared by bytecode and extension wrappers.
+//! Python parameter names shared by the wrappers and generated stubs.
 use crate::ir::Function;
 use std::collections::BTreeSet;
 
@@ -22,28 +22,36 @@ pub(crate) struct Parameters {
 
 impl Parameters {
   pub fn new(function: &Function) -> Self {
-    let labels = &function.parameter_labels;
-    let positional_only = function.python_positional_only();
-    if labels.is_empty() {
+    if function.parameter_labels.is_empty() {
       return Self {
         names: vec![],
-        positional_only,
+        positional_only: function.params.len(),
         required: function.params.len(),
       };
     }
-    debug_assert_eq!(labels.len(), function.params.len());
+    Self::with_labels(function, |_| true)
+  }
+
+  // Source declarations cannot spell every label accepted through **kwargs.
+  // Substitute the same collision-free name as for a discarded parameter.
+  pub(super) fn with_labels(function: &Function, keep: impl Fn(&str) -> bool) -> Self {
+    let labels = &function.parameter_labels;
+    debug_assert!(labels.is_empty() || labels.len() == function.params.len());
+    let mut positional_only = function.python_positional_only();
     let used: BTreeSet<_> = labels.iter().flatten().map(String::as_str).collect();
-    let names = labels
-      .iter()
-      .enumerate()
-      .map(|(i, label)| {
-        label.clone().unwrap_or_else(|| {
-          let mut name = format!("_arg{i}");
-          while used.contains(name.as_str()) {
-            name.push('_');
+    let names = (0..function.params.len())
+      .map(|i| {
+        if let Some(Some(name)) = labels.get(i) {
+          if keep(name) {
+            return name.clone();
           }
-          name
-        })
+          positional_only = positional_only.max(i + 1);
+        }
+        let mut name = format!("_arg{i}");
+        while used.contains(name.as_str()) {
+          name.push('_');
+        }
+        name
       })
       .collect();
     Self {

@@ -1,6 +1,6 @@
 # RFC 0288 · Generate Python stubs from Goo exports
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python wheels](0176-python-wheels.md), [Argument names](0183-python-keyword-arguments.md), [Defaults](0184-python-default-arguments.md), [Checked errors](0187-python-result-errors.md), [Reading stubs](0259-python-type-sources.md), [Instance methods](0286-python-instance-methods.md)
 
@@ -85,8 +85,11 @@ directory can use `--out-dir stubs`.
   iterables and mappings. Reference Python classes by import path.
   A Goo view exposes its underlying class. Preserve named Python
   `TypedDict` types. Use `Any` for dynamic positions or opaque internal
-  representations. Kernel exports can accept buffers and tensors in
-  addition to scalars. Avoid promising a single concrete result.
+  representations. A unit callback accepts any Python return value,
+  which the adapter discards. Show its result as `object`. Kernel
+  arguments and results use `Any`, with positional inputs and the
+  native extension's optional `out` keyword. Only the native extension
+  supports the additional tensor and output forms.
 - Keep valid Unicode names. A label that cannot be spelled safely in
   Python source gets a positional placeholder. Extend the prefix through
   that slot. Reject a public symbol that cannot be represented, such
@@ -132,7 +135,19 @@ and richer types for accelerated kernels are separate decisions.
 
 ## Decision and evidence
 
-In the original probe, both module formats had the same missing
-import. With a trial declaration, mypy 2.4 inferred `int` for `shift`
-and a bound `apply`, rejected incorrect arguments and suggested
-`step` for the misspelling `steps`.
+The initial probe had the same missing import with both module formats.
+A [separate generator](../src/python/stubs.rs) keeps the public names,
+positional prefix and defaults in sync with the wrappers. During
+review, strict checking exposed a bare `dict` for a named Python
+view. Its individual reads can be checked even when fields are absent,
+so the generator uses `dict[Any, Any]` for the underlying class.
+
+The [client checks](../tests/cli/python_stubs.rs) exercise the guide,
+[tokenizer](../docs/python.md#generate-type-declarations-for-python-callers),
+reordered modules and another Goo caller. With the generated stub,
+mypy 2.4 inferred `int` for `shift` and a bound `apply` and rejected
+bad argument types, labels, optionality and constant assignment.
+CPython 3.12–3.14 parsed the declarations of 90 functions from the
+eight packages `bpe`, `datasets`, `tensors`, `byte_lm`, `byte_predictor`,
+`causal_epoch`, `rotary_lm` and `train_ops`. All eight files passed
+strict mypy checking with the installed PyTorch types.

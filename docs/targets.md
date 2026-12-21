@@ -9,6 +9,10 @@ goo build examples/checkout -t python --python-version 3.13 -o receipt.pyc
 goo build examples/numbers --out-dir build/libs
 ```
 
+Use [`goo build -t pyi`](python.md#generate-type-declarations-for-python-callers)
+to write the package's Python type declarations separately. The
+same stub can describe a bytecode module or native extension.
+
 `goo run` and `goo test` use temporary files. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to Wasm and CPython. Use `-t wasm`, `-t python` or `-t native` to select one.
 
 ## Process inputs

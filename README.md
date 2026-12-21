@@ -45,9 +45,11 @@ assert goo_bpe.decode(ids, vocab) == data
 print(ids)
 ```
 
-This prints `[257, 256]`. The [Python guide](docs/python.md) also shows
-how to call Python from Goo, use type annotations from installed packages
-and distribute a Goo module as a wheel.
+This prints `[257, 256]`. To check a Python caller, [generate a type
+stub](docs/python.md#generate-type-declarations-for-python-callers)
+with `goo build packages/bpe -t pyi -o target/goo_bpe.pyi`. The
+[Python guide](docs/python.md) also shows how to call Python from Goo,
+use annotations from installed packages and distribute a wheel.
 
 ## Write Goo
 

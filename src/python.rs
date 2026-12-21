@@ -6,8 +6,10 @@ mod emit;
 mod inputs;
 mod marshal;
 mod parameters;
+mod stubs;
 pub(crate) use parameters::Parameters;
 pub use parameters::is_keyword;
+pub use stubs::{STUB_HEADER, emit_stub};
 mod version;
 pub use version::Version;
 

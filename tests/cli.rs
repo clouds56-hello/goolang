@@ -60,6 +60,8 @@ mod python_raises;
 mod python_sequences;
 #[path = "cli/python_slices.rs"]
 mod python_slices;
+#[path = "cli/python_stubs.rs"]
+mod python_stubs;
 #[path = "cli/python_temporaries.rs"]
 mod python_temporaries;
 #[path = "cli/python_types.rs"]

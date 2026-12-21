@@ -1,0 +1,45 @@
+use python::PyObject;
+use python::pathlib::Path;
+use python::collections::abc::{Mapping, Iterable, Iterator};
+use python::builtins as py;
+
+#[pyi]
+type Report: py::dict { "loss": float; }
+
+pub const LIMIT: i32 = 8;
+pub const _typing: bool = true;
+
+pub fn run(visit: (int, str) => bool, value: int) -> bool { visit(value, "test") }
+
+type Hook = (int) => ();
+#[python(defaults)]
+pub fn notify(hook: Hook | None = None) {
+  if hook is not None { hook(7n); }
+}
+
+pub fn paths(items: [Path]) -> [Path] { items }
+pub fn live(data: Mapping<str, PyObject>) -> Mapping<str, PyObject> { data }
+pub fn rows(items: Iterable<int>) -> Iterable<int> { items }
+pub fn next_items(source: Iterator<bytes>) -> Iterator<bytes> { source }
+pub fn reveal(data: Report) -> Report { data }
+
+pub fn _pathlib(value: i32) -> i32 { value }
+pub fn keyword(class: str, _arg0: bytes, 城市: bool) -> str { class }
+pub fn pair(first: int, _: str, (a, b): (int, int), y: int) -> (int, int) {
+  (first + a, b + y)
+}
+pub fn scalar(x: float, y: complex, z: bytearray) -> (float, complex, bytearray) { (x, y, z) }
+pub fn optional(value: str | None) -> str | None { value }
+pub fn nested(items: dict<str, [int]>) -> dict<str, [int]> { items }
+pub fn ordinary(x: i32 = 4) -> i32 { x }
+pub fn echo(obj) { obj }
+
+#[python(defaults)]
+#[python(raises)]
+pub fn positive(value: int = 1n) -> Result<int, str> {
+  if value > 0n { return Result::Ok(value); }
+  Result::Err("not positive")
+}
+
+fn hidden() -> int { 5n }
+fn main() {}

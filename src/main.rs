@@ -4,7 +4,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use goolang::{Package, ir::Program, native, package::valid_package_name, python, wasm};
 use std::{
   env, fs,
-  io::{self, Write},
+  io::{self, Read, Write},
   path::{Path, PathBuf},
   process::{Command, ExitCode},
 };
@@ -97,6 +97,8 @@ enum BuildTarget {
   Both,
   Extension,
   Ptx,
+  /// Generate Python type declarations for the exported API.
+  Pyi,
   Native,
   Wasm,
   #[value(alias = "pyc")]
@@ -114,6 +116,7 @@ enum Target {
 impl BuildTarget {
   fn targets(self) -> Result<&'static [Target], String> {
     Ok(match self {
+      Self::Pyi => return Err("Python stubs are declarations. Use `goo build -t pyi` and run tests with a program target.".into()),
       Self::Ptx => return Err("PTX is device code. Use `goo build -t ptx` and run tests with a program target.".into()),
       Self::Extension => return Err("a Python extension is loaded with `import`. Use `goo build -t extension` and run tests with a program target.".into()),
       Self::Both => &[Target::Wasm, Target::Python],
@@ -125,6 +128,7 @@ impl BuildTarget {
 
   fn check(self, program: &Program) -> Result<(), String> {
     match self {
+      Self::Pyi => python::emit_stub(program).map(drop),
       Self::Ptx => native::check_ptx(program),
       Self::Extension => native::check_extension(program),
       Self::Native => native::check_target(program),
@@ -213,6 +217,16 @@ fn build(
   if cuda && !matches!(target, BuildTarget::Extension) {
     return Err("use --cuda with --target extension to embed GPU kernels".into());
   }
+  if matches!(target, BuildTarget::Pyi) {
+    let name = pkg.name.replace('-', "_");
+    let path = output.unwrap_or_else(|| dir.join(format!("{name}.pyi")));
+    validate_stub_output(&path)?;
+    return install(vec![(
+      path,
+      python::emit_stub(program)?.into_bytes(),
+      false,
+    )]);
+  }
   if matches!(target, BuildTarget::Ptx) {
     let path = output.unwrap_or_else(|| dir.join(format!("{}.ptx", pkg.name)));
     validate_output(&path)?;
@@ -237,7 +251,7 @@ fn build(
   let targets = target.targets()?;
   if targets.len() > 1 && output.is_some() {
     return Err(
-      "use -o with --target wasm, --target python, --target native, --target extension or --target ptx, or use --out-dir for both"
+      "use -o with --target wasm, --target python, --target native, --target extension, --target pyi or --target ptx, or use --out-dir for both"
         .into(),
     );
   }
@@ -269,6 +283,31 @@ fn validate_output(path: &Path) -> Result<(), String> {
     ));
   }
   Ok(())
+}
+
+// A project's own stubs may share a directory with generated files.
+// Inspect only the header and never follow a link to a different file.
+fn validate_stub_output(path: &Path) -> Result<(), String> {
+  validate_output(path)?;
+  let failed = |e| format!("cannot inspect {}: {e}", path.display());
+  let metadata = match fs::symlink_metadata(path) {
+    Ok(metadata) => metadata,
+    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+    Err(e) => return Err(failed(e)),
+  };
+  if metadata.is_file() && metadata.len() >= python::STUB_HEADER.len() as u64 {
+    let mut header = [0; python::STUB_HEADER.len()];
+    fs::File::open(path)
+      .and_then(|mut file| file.read_exact(&mut header))
+      .map_err(failed)?;
+    if header == python::STUB_HEADER.as_bytes() {
+      return Ok(());
+    }
+  }
+  Err(format!(
+    "refusing to replace {} without the generated stub header. Use -o to choose another path.",
+    path.display()
+  ))
 }
 
 // Generate every artifact before replacing any previous successful build.
