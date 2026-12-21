@@ -66,6 +66,15 @@ impl OperatorMethod {
     arg: &Value,
   ) -> Result<Value> {
     debug_assert_eq!(arg.ty, self.operand);
+    if let Some(facts) = &mut builder.generated.inspection {
+      facts.target(
+        self.span,
+        self.id,
+        &self.types,
+        builder.env,
+        builder.generics,
+      );
+    }
     let mut tables = vec![];
     builder.call_keys(self.id, &self.types, self.span, &mut tables)?;
     let op = builder.call_with_tables(self.id, &tables, vec![receiver.reg, arg.reg]);

@@ -34,6 +34,11 @@ impl Builder<'_, '_> {
         }
       };
       if !python {
+        if let Some(facts) = &mut self.generated.inspection
+          && let Some(var) = self.vars.get(name.local_key().as_ref())
+        {
+          facts.access(access, base, &var.value.ty, self.generics);
+        }
         return self.assign(name, target, rhs, span);
       }
     }

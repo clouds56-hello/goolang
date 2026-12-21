@@ -12,6 +12,7 @@ mod data;
 mod display;
 mod equality;
 mod generated;
+mod inspect;
 mod kernels;
 mod list_ops;
 mod loops;
@@ -63,6 +64,15 @@ impl Package {
     check(&self.parse()?)
   }
 
+  /// Inspect source types and the linked program from the same check.
+  pub fn check_with_hir(&self) -> Result<(Program, crate::hir::Program)> {
+    let module = self.parse()?;
+    let mut hir = crate::hir::Program::default();
+    let program = lower(resolve(&module)?, &module, Some((self, &mut hir)))
+      .map_err(|e| module.trace_macro(e))?;
+    Ok((program, hir))
+  }
+
   pub fn test_suite(&self, filter: &str) -> Result<TestSuite> {
     let module = self.parse()?;
     let mut env = resolve(&module)?;
@@ -72,21 +82,28 @@ impl Package {
       sig.public = sig.test && sig.name.value.contains(filter);
     }
     Ok(TestSuite {
-      program: lower(env, &module).map_err(|e| module.trace_macro(e))?,
+      program: lower(env, &module, None).map_err(|e| module.trace_macro(e))?,
     })
   }
 }
 
 pub fn check(module: &Module) -> Result<Program> {
-  lower(resolve(module)?, module).map_err(|e| module.trace_macro(e))
+  lower(resolve(module)?, module, None).map_err(|e| module.trace_macro(e))
+}
+
+struct Declarations {
+  functions: Vec<Function>,
+  inference: Option<requirements::Inference>,
+  inspection: Option<Box<inspect::Facts>>,
 }
 
 fn declarations(
   env: &Environment<'_>,
   helpers: Option<requirements::HelperKeys>,
-) -> Result<(Vec<Function>, Option<requirements::Inference>)> {
+  inspect: bool,
+) -> Result<Declarations> {
   let mut functions = Vec::new();
-  let mut generated = Generated::with_defaults(env, helpers)?;
+  let mut generated = Generated::with_defaults(env, helpers, inspect)?;
   for (id, sig) in env.functions.iter().enumerate() {
     generated.source(id);
     let result = if sig.implicit_python_result {
@@ -136,14 +153,24 @@ fn declarations(
   }
   generated.finish(env)?;
   functions.extend(generated.functions);
-  Ok((functions, generated.inference))
+  Ok(Declarations {
+    functions,
+    inference: generated.inference,
+    inspection: generated.inspection,
+  })
 }
 
-fn lower(mut env: Environment<'_>, module: &Module) -> Result<Program> {
-  let (mut functions, inference) = declarations(&env, None)?;
-  if let Some(helpers) = inference.unwrap().solve(&mut env)? {
-    functions = declarations(&env, Some(helpers))?.0;
+fn lower(
+  mut env: Environment<'_>,
+  module: &Module,
+  output: Option<(&Package, &mut crate::hir::Program)>,
+) -> Result<Program> {
+  let mut pass = declarations(&env, None, output.is_some())?;
+  if let Some(helpers) = pass.inference.take().unwrap().solve(&mut env)? {
+    drop(pass);
+    pass = declarations(&env, Some(helpers), output.is_some())?;
   }
+  let mut functions = pass.functions;
   let env = &env;
   // The call-site distinction has no runtime representation. Include
   // generated default initializers and wrappers in the same lowering.
@@ -169,7 +196,14 @@ fn lower(mut env: Environment<'_>, module: &Module) -> Result<Program> {
       .map(|&name| (name.to_owned(), env.constants[name].clone()))
       .collect(),
   };
-  Ok(crate::link::link(program, env))
+  let hir = output.map(|(pkg, hir)| {
+    *hir = pass
+      .inspection
+      .unwrap()
+      .program(pkg, env, &program.type_requirements);
+    hir
+  });
+  Ok(crate::link::link(program, env, hir))
 }
 
 #[derive(Clone, Debug)]
@@ -540,7 +574,11 @@ impl<'p, 'a> Builder<'p, 'a> {
     };
     let value = self.lower_expr(expr, hint, tail)?;
     self.require_type(&value.ty, expr.span)?;
-    self.coerce(value, expected.known(), expr.span)
+    let value = self.coerce(value, expected.known(), expr.span)?;
+    if let Some(facts) = &mut self.generated.inspection {
+      facts.coercion(expr, &value.ty, self.generics);
+    }
+    Ok(value)
   }
 
   // Integer hints choose a literal width. Enforce the target type only at
@@ -563,6 +601,9 @@ impl<'p, 'a> Builder<'p, 'a> {
       _ => self.non_call(expr, hint, tail),
     }?;
     TypeSize::default().include(&value.ty, expr.span)?;
+    if let Some(facts) = &mut self.generated.inspection {
+      facts.expression(expr, &value, self.generics, self.code.last());
+    }
     Ok(value)
   }
 

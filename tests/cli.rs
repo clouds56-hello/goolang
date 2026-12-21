@@ -14,6 +14,8 @@ mod contexts;
 mod dependencies;
 #[path = "cli/files.rs"]
 mod files;
+#[path = "cli/hir.rs"]
+mod hir;
 #[path = "cli/interfaces.rs"]
 mod interfaces;
 #[path = "cli/json.rs"]

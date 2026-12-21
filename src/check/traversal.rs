@@ -454,6 +454,12 @@ impl Builder<'_, '_> {
     if let Input::Value(value) = &result {
       TypeSize::default().include(&value.ty, expr.span)?;
     }
+    if let Some(facts) = &mut self.generated.inspection {
+      match &result {
+        Input::Value(value) => facts.expression(expr, value, self.generics, self.code.last()),
+        Input::Rows(rows) => facts.typed(expr, &Ty::list(rows.elem.clone()), self.generics),
+      }
+    }
     Ok(result)
   }
 

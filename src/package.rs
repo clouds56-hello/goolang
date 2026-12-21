@@ -267,7 +267,7 @@ impl Package {
       .chain(self.graph.sources.iter().map(|(unit, s)| (*unit, s)))
   }
 
-  fn source(&self, file: usize) -> &Source {
+  pub(crate) fn source(&self, file: usize) -> &Source {
     if let Some(source) = self.sources.get(file) {
       return source;
     }

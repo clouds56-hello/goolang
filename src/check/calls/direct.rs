@@ -160,6 +160,12 @@ struct Candidate<'a> {
   bound: Substitution,
 }
 
+struct CheckedArguments<'e> {
+  inputs: Vec<&'e Expr>,
+  values: Vec<Value>,
+  implicit: usize,
+}
+
 impl Candidate<'_> {
   fn better_than(&self, other: &Self) -> bool {
     let a = &self.layout.formal;
@@ -241,7 +247,12 @@ impl Builder<'_, '_> {
     } else {
       self.overloaded_arguments(&inputs, args.first, &candidates, &targets.initial)?
     };
-    self.finish_call(name, &targets, candidates, values, implicit, span)
+    let checked = CheckedArguments {
+      inputs,
+      values,
+      implicit,
+    };
+    self.finish_call(name, &targets, candidates, checked, span)
   }
 
   // Argument evaluation can nest many calls. Only build the temporary
@@ -251,10 +262,14 @@ impl Builder<'_, '_> {
     name: &Ident,
     targets: &Targets<'_>,
     candidates: Vec<Layout<'_>>,
-    values: Vec<Value>,
-    implicit: usize,
+    checked: CheckedArguments<'_>,
     span: Span,
   ) -> Result<Value> {
+    let CheckedArguments {
+      inputs,
+      values,
+      implicit,
+    } = checked;
     let argc = values.len();
     let choices = &targets.choices;
     let infer_args = targets.infer;
@@ -397,7 +412,11 @@ impl Builder<'_, '_> {
     }
     let mut regs = vec![0; argc + selected.layout.omitted.len()];
     for (index, (value, ty)) in values.into_iter().zip(&selected.params).enumerate() {
-      regs[selected.layout.slot(index)] = self.coerce(value, Some(ty), span)?.reg;
+      let argument = self.coerce(value, Some(ty), span)?;
+      if let Some(facts) = &mut self.generated.inspection {
+        facts.coercion(inputs[index], &argument.ty, self.generics);
+      }
+      regs[selected.layout.slot(index)] = argument.reg;
     }
     let id = selected.layout.id;
     let requirements = bounds::specialize(selected.layout.bounds, &selected.bound, name.span)?;
@@ -415,6 +434,9 @@ impl Builder<'_, '_> {
       } else {
         self.default_value(id, slot, &regs, &tables)
       };
+    }
+    if let Some(facts) = &mut self.generated.inspection {
+      facts.target(span, id, &types, self.env, self.generics);
     }
     let id = self.bound_call(id, &mut regs);
     let op = self.call_with_tables(id, &tables, regs);

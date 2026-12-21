@@ -81,6 +81,8 @@ enum Action {
     #[arg(long)]
     list: bool,
   },
+  /// Show the checked source tree with expression types and resolved calls.
+  Hir(Input),
   /// Show the checked program as JSON, before target-specific emission.
   Ir(Input),
 }
@@ -567,6 +569,13 @@ fn execute(cli: Cli) -> Result<(), String> {
       filter,
       list,
     } => test(input, target, cli.python_version, filter, list),
+    Action::Hir(input) => {
+      let package = Package::load(&input.path)?;
+      let (_, hir) = package.check_with_hir().map_err(|e| package.render(&e))?;
+      serde_json::to_writer_pretty(io::stdout().lock(), &hir).map_err(|e| e.to_string())?;
+      println!();
+      Ok(())
+    }
     Action::Ir(input) => {
       let (_, program) = input.check()?;
       serde_json::to_writer_pretty(io::stdout().lock(), &program).map_err(|e| e.to_string())?;

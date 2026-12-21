@@ -5,3 +5,7 @@ pub fn add(a, b) {
 pub fn add_integers(a: int, b: int) -> int {
   a + b
 }
+
+pub fn add_i32(a: i32, b: i32) -> i32 {
+  a + b
+}

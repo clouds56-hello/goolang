@@ -23,6 +23,7 @@ struct Adapter {
 
 #[derive(Default)]
 pub(super) struct Generated {
+  pub(super) inspection: Option<Box<inspect::Facts>>,
   pub(super) inference: Option<requirements::Inference>,
   helper_keys: requirements::HelperKeys,
   pub(super) functions: Vec<Function>,

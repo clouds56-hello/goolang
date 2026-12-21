@@ -84,8 +84,10 @@ impl Generated {
   pub(in crate::check) fn with_defaults(
     env: &Environment<'_>,
     helpers: Option<requirements::HelperKeys>,
+    inspect: bool,
   ) -> Result<Self> {
     let mut generated = Self {
+      inspection: inspect.then(Box::default),
       inference: helpers.is_none().then(|| requirements::Inference::new(env)),
       helper_keys: helpers.unwrap_or_default(),
       ..Self::default()

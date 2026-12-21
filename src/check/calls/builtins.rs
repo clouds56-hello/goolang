@@ -332,6 +332,11 @@ impl Builder<'_, '_> {
               .unknown_constant(name, |key| self.env.constants.contains_key(key)),
           )
         })?;
+        if let Some(facts) = &mut self.generated.inspection
+          && let Some(spec) = rest.first()
+        {
+          facts.typed(spec, &Ty::Str, self.generics);
+        }
         match format {
           Some(options) => Ok(self.value(Ty::Str, Op::Format(options, value.reg))),
           None => self.convert_display(value, Operation::ToStr, span),

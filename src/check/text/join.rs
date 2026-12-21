@@ -53,6 +53,9 @@ impl Builder<'_, '_> {
     };
     for (value, item) in values.into_iter().zip(items) {
       let part = self.coerce(value, Some(&elem), item.span)?;
+      if let Some(facts) = &mut self.generated.inspection {
+        facts.coercion(item, &part.ty, self.generics);
+      }
       self.emit(Inst::Push(list, part.reg));
     }
     Ok(Input::Value(Value {
@@ -65,7 +68,13 @@ impl Builder<'_, '_> {
     if let ExprKind::List(items) = &arg.value
       && !items.is_empty()
     {
-      return self.literal_parts(items, separator);
+      let input = self.literal_parts(items, separator)?;
+      if let Some(facts) = &mut self.generated.inspection
+        && let Input::Value(value) = &input
+      {
+        facts.typed(arg, &value.ty, self.generics);
+      }
+      return Ok(input);
     }
     let unicode = *separator == Ty::Str;
     let item = if unicode { Ty::Str } else { Ty::Bytes };

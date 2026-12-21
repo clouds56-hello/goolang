@@ -182,12 +182,21 @@ pub(crate) fn full_arity(program: &Program) -> std::borrow::Cow<'_, Program> {
   Cow::Owned(select(program, order, live.len()).0)
 }
 
-pub(crate) fn link(mut program: Program, env: &Environment<'_>) -> Program {
+pub(crate) fn link(
+  mut program: Program,
+  env: &Environment<'_>,
+  hir: Option<&mut crate::hir::Program>,
+) -> Program {
   let declared = env.functions.len();
   let (live, order) = reachable(&mut program);
   // Keep source declarations in signature order, followed by helpers
   // in order of discovery. Only linked IDs belong in their debug names.
   let mut selected = names::declarations(&mut program, env, &live);
+  if let Some(hir) = hir {
+    for (linked, &source) in selected.iter().enumerate() {
+      hir.functions[source].linked_function = Some(linked);
+    }
+  }
   selected.extend(order.into_iter().filter(|&id| id >= declared));
   let (mut linked, references) = select(program, selected, declared);
   rows::lower(&mut linked, &references);

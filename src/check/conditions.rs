@@ -49,6 +49,9 @@ impl Builder<'_, '_> {
     path: &mut Vec<Projection<'a>>,
   ) -> Result<(Reg, Facts<'a>)> {
     use ExprKind as E;
+    if let Some(facts) = &mut self.generated.inspection {
+      facts.typed(expr, &Ty::Bool, self.generics);
+    }
     match &expr.value {
       E::Is(input, target, negated) => self.is_test(input, target, *negated, path),
       E::Unary(Unary::Not, inner) => {

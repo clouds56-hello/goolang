@@ -320,6 +320,17 @@ impl Builder<'_, '_> {
         .help("Empty parentheses are unit. Use a list when the result may be empty.")),
       Some(n) => n,
     };
+    if load.is_none()
+      && let Some(facts) = &mut self.generated.inspection
+    {
+      let ty = match &times.value {
+        ExprKind::Var(name) => Ty::from(self.env.constant(name).unwrap().kind()),
+        ExprKind::Literal(value) => Ty::from(value.kind()),
+        ExprKind::Int(n) => Ty::from(integer(*n, None, times.span)?.kind()),
+        _ => unreachable!("positive static tuple count"),
+      };
+      facts.typed(times, &ty, self.generics);
+    }
     // A literal or a constant has exactly one pure load. If the type
     // was discovered by checking both operands, discard that load now.
     if let Some((index, reg)) = load

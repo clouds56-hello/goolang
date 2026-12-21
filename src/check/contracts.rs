@@ -22,7 +22,7 @@ fn visibility(public: bool) -> &'static str {
   if public { "pub " } else { "" }
 }
 
-fn function(sig: &Signature<'_>) -> String {
+pub(super) fn function(sig: &Signature<'_>) -> String {
   let mut signature = format!(
     "{}fn {}{}(",
     visibility(sig.source.public),

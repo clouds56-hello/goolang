@@ -105,6 +105,43 @@ The last command uses the examples and debug compiler from another checkout. Bui
 
 The script compares Wasm and all three CPython formats byte for byte in a temporary directory. It runs the matching application files on Bun, Node.js and each supplied Python interpreter and compares raw output. It also validates library modules, checks that Python libraries start quietly, compares the two test lists and runs every registered suite with both compilers. Add `--native` to compare machine code and check the native application output and test reports. The first difference reports the example and byte offset. Files in existing build directories stay in place.
 
+## Inspect typed expressions
+
+Run `goo hir site/examples/add.goo` to see how the checker interprets the
+same `a + b` in three functions. Each addition has a `Binary` node labeled
+`Add`, with its two operands in source order.
+
+| Function | Expression type | Dispatch | Meaning |
+| --- | --- | --- | --- |
+| `add` | `PyObject` | `python` | Dispatch through the operands' Python operators |
+| `add_integers` | `int` | `primitive` | Add with arbitrary precision |
+| `add_i32` | `i32` | `wrapping_i32` | Keep the signed low 32 bits of the sum |
+
+The [high-level intermediate representation](../src/hir.rs) describes
+expanded source. A node's `ty` is the value it produces. An implicit
+conversion adds `coerced_to`. A resolved Goo call points to its declaration
+in `functions` through `target.declaration` and records its type arguments.
+The parameter type `dynamic` marks an omitted annotation. Inside that
+function the parameter is a Python object. A missing result annotation that
+implicitly returns a Python object sets `implicit_python_result`.
+
+The `files` map translates a span's file index to a source path. Offsets
+are UTF-8 bytes with an exclusive end. A macro can reuse the same span
+in different expressions. The inspector records each occurrence separately.
+The `type_requirements` entries refer to the original declarations and
+separate written requirements from inferred ones.
+
+Use `goo ir` to follow a function past lowering and linking. Its index
+in that listing is `linked_function` in HIR. A null index means the linker
+removed the body. Generated helpers appear only in IR. The CPython
+bytecode view shows target choices such as the automatic call to
+[the wrapping addition helper](python.md#accelerate-wrapping-addition).
+
+Rust callers can request both views with `Package::check_with_hir()`.
+The [inspector](../src/check/inspect.rs) records decisions from the last
+checker pass, including any second pass for generic requirements. Ordinary
+builds skip this recording. See [RFC 0296](../rfcs/0296-typed-hir.md).
+
 ## Compilation path
 
 1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. The [binder](../src/package/imports.rs) resolves the package's imports before [macro expansion](../src/macros.rs) replaces applications with ordinary syntax.
@@ -149,8 +186,8 @@ The [template walk](../src/macros/walk.rs) gives each invocation a fresh
 context for its local bindings. A substituted argument or function body
 retains its original context. This lets a template define `value` even
 when the caller passes a variable named `value`. Diagnostics follow the
-invocation locations back to the caller. The expansion numbers stay out
-of serialized artifacts.
+invocation locations back to the caller. HIR reports expansion contexts
+on generated syntax. Linked IR and executable artifacts omit them.
 
 For a [Python call or attribute read](python.md#read-python-type-information),
 the [signature resolver](../src/resolve/pyi.rs) looks for a member

@@ -46,6 +46,9 @@ impl Builder<'_, '_> {
       self.coerce(unit, expected.known(), block.span)?
     };
     self.vars = saved;
+    if let Some(facts) = &mut self.generated.inspection {
+      facts.block(block, &result.ty, self.generics);
+    }
     Ok(result)
   }
 
