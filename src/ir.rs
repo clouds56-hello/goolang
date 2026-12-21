@@ -4,6 +4,7 @@
 //! closure environment, followed by the declared arguments and temporaries.
 //! Aggregate fields have fixed offsets. Lists additionally carry a length.
 
+pub(crate) mod callables;
 use crate::{
   Span,
   syntax::{Binary, Host, Unary},
@@ -36,18 +37,11 @@ impl Program {
     })
   }
 
-  /// Collect linked adapter IDs, including those created inside nested
-  /// branches. A dead callback requests no Python helpers.
-  pub(crate) fn python_callbacks(&self) -> std::collections::BTreeSet<usize> {
-    use std::collections::BTreeSet;
-    fn collect(code: &[Inst], ids: &mut BTreeSet<usize>) {
+  pub(crate) fn visit_ops(&self, mut visit: impl FnMut(&Op)) {
+    fn collect(code: &[Inst], visit: &mut impl FnMut(&Op)) {
       for inst in code {
         match inst {
-          Inst::Set(_, Op::Python(op)) => {
-            if let PythonOp::Callback { adapter, .. } = **op {
-              ids.insert(adapter);
-            }
-          }
+          Inst::Set(_, op) => visit(op),
           Inst::If(_, a, b)
           | Inst::Finally(a, b)
           | Inst::TryPython {
@@ -55,19 +49,31 @@ impl Program {
             handler: b,
             ..
           } => {
-            collect(a, ids);
-            collect(b, ids);
+            collect(a, visit);
+            collect(b, visit);
           }
-          Inst::Loop(body) | Inst::With(_, _, body) => collect(body, ids),
+          Inst::Loop(body) | Inst::With(_, _, body) => collect(body, visit),
           _ => {}
         }
       }
     }
-    let mut ids = BTreeSet::new();
+    for f in &self.functions {
+      collect(&f.body, &mut visit);
+    }
+  }
+
+  /// Collect linked adapter IDs, including those created inside nested
+  /// branches. A dead callback requests no Python helpers.
+  pub(crate) fn python_callbacks(&self) -> std::collections::BTreeSet<usize> {
+    let mut ids = std::collections::BTreeSet::new();
     if self.python_imports.is_some() {
-      for f in &self.functions {
-        collect(&f.body, &mut ids);
-      }
+      self.visit_ops(|op| {
+        if let Op::Python(op) = op
+          && let PythonOp::Callback { adapter, .. } = **op
+        {
+          ids.insert(adapter);
+        }
+      });
     }
     ids
   }

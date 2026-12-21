@@ -55,9 +55,11 @@ else:
   raise AssertionError("missing Goo failure")
 ```
 
-A declaration like `pub fn run(f: (i32) => i32) -> i32 { f(1) }` has
-no mapping for the Goo closure environment. Supply an adapter taking
-a `PyObject` to call a Python function instead.
+[RFC 0278](0278-python-callable-parameters.md) extends this interface
+to direct function parameters. For example, Python can now pass
+`abs` to `pub fn run(f: (i32) => i32) -> i32 { f(1) }`. Returning
+a Goo closure from an extension still requires an explicit
+[callback adapter](0167-python-callbacks.md).
 
 ## Rules
 

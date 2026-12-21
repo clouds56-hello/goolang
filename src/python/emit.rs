@@ -256,6 +256,16 @@ impl Builder {
     self.asm.op(BuildTuple, width);
   }
 
+  pub(super) fn require_callable(&mut self, value: Reg) {
+    self.global("$callable", true);
+    self.load(value);
+    self.asm.op(Call, 1);
+    let valid = self.asm.label();
+    self.asm.jump(PopJumpIfTrue, valid);
+    self.raise("$TypeError", "expected a callable Python object");
+    self.asm.mark(valid);
+  }
+
   fn python_op(&mut self, op: &PythonOp) {
     match op {
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
@@ -454,13 +464,7 @@ impl Builder {
         }
       }
       PythonOp::RequireCallable(value) => {
-        self.global("$callable", true);
-        self.load(*value);
-        self.asm.op(Call, 1);
-        let valid = self.asm.label();
-        self.asm.jump(PopJumpIfTrue, valid);
-        self.raise("$TypeError", "expected a callable Python object");
-        self.asm.mark(valid);
+        self.require_callable(*value);
         self.load(*value);
       }
       PythonOp::Checked { value, ty, message } => self.python_result(*value, ty, message),

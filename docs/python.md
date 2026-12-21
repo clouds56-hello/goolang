@@ -1337,6 +1337,42 @@ can read `model.embedding.weight` and call `model(**batch)` without
 repeating any declarations. The caller gets the original parameter
 and can still backpropagate through the logits.
 
+## Accept a Python callback
+
+Give a public parameter a Goo function type. Python can supply a
+function, a bound method or an object with `__call__`. The module
+checks callability before running defaults or entering the body.
+An ordinary Goo caller passes a function or a closure directly.
+
+```rust
+pub fn transform(rows: [int], step: (int) => int) -> [int] {
+  rows.map(step)
+}
+```
+
+Build the module as `client` on either Python host.
+
+```python
+import client
+
+assert client.transform([-2, 3], step=abs) == [2, 3]
+assert client.transform([1, 2], lambda n: n * 2) == [2, 4]
+```
+
+Goo passes the callback arguments positionally. It checks every
+result with the [saved callable rules](#save-a-checked-python-callable).
+For example, returning `True` from `step` raises `TypeError` because
+`int` requires an exact Python integer. A callback returning `()`
+discards a successful Python result. Python exceptions propagate
+to the caller.
+
+The [mixed batch reader](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+uses `type Report = (str, Tensor | None, Tensor) => bool;`.
+The callback gets the original tensors and can stop the loop
+by returning `False`. [RFC 0278](../rfcs/0278-python-callable-parameters.md)
+covers direct function parameters. For the reverse direction,
+[expose a Goo callback to Python](#pass-a-goo-callback-to-python).
+
 ## Save a checked Python callable
 
 Attach a Goo function type to a Python method or other callable
@@ -2237,6 +2273,7 @@ NVIDIA GPUs.
 | `None`, `()` | `None` |
 | `[T]`, tuple | Built-in list or tuple with recursively checked contents |
 | `dict<str, T>` | Built-in dictionary with exact string keys and recursively checked values |
+| `(A, B) => R` as a direct parameter | A [Python callable](#accept-a-python-callback) taking two positional arguments |
 | `PyObject` | Any object, preserving identity |
 
 Results also support dictionaries, sets, frozen sets, ranges and

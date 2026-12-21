@@ -1,7 +1,7 @@
 //! Python calls, class references and checks at the host boundary.
 
 use super::*;
-use crate::ir::PythonArg;
+use crate::ir::{PythonArg, callables};
 use crate::resolve::pyi::{Callable, Input, Selection, argument, checked_value, supplies_iterable};
 use goo_runtime::Kind;
 use std::sync::Arc;
@@ -553,18 +553,10 @@ impl Builder<'_, '_> {
   }
 
   fn python_return(&mut self, value: Value, ty: &Ty, name: &str) -> Value {
-    let message = match ty {
-      Ty::Unit => return self.unit(),
-      Ty::PyObject => return value,
-      Ty::I32 => format!("{name} must return an exact Python int for Goo i32"),
-      Ty::NoneType => format!("{name} must return None"),
-      ty if ty.is_python() => format!("{name} must return {ty}"),
-      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => {
-        format!("{name} must return {ty}")
-      }
-      _ => format!("{name} must return an exact Python {ty}"),
-    };
-    self.check_python_result(value.reg, ty, message)
+    match callables::result_op(value.reg, ty, name) {
+      Some(op) => self.value(ty.clone(), op),
+      None => value,
+    }
   }
 
   pub(super) fn python_value(&mut self, op: PythonOp) -> Value {
@@ -606,43 +598,9 @@ impl Builder<'_, '_> {
     result: &Ty,
     span: Span,
   ) -> Result<Value> {
-    let mut args = Vec::with_capacity(params.len());
-    for (index, ty) in params.iter().enumerate() {
-      argument(ty, span)?;
-      args.push(PythonArg {
-        reg: index as Reg + 1,
-        ty: ty.clone(),
-      });
-    }
-    if *result != Ty::Unit && !checked_value(result) {
-      return Err(span.error(format!("unsupported Python callable result `{result}`")));
-    }
-
+    callables::validate(params, result, span)?;
     let callable = self.python_value(PythonOp::RequireCallable(value));
-    let mut body = Builder::new(self.env, self.generated, &[], None);
-    body.next += params.len() as Reg;
-    let function = body.op(Op::Field(0, 1));
-    let returned = body.python_value(PythonOp::Call {
-      function,
-      args,
-      keywords: Vec::new(),
-    });
-    let checked = body.python_return(returned, result, "Python callable");
-    body.emit(Inst::Return(checked.reg));
-    let adapter = Function {
-      name: "$python_callable".into(),
-      span,
-      public: false,
-      kernel: false,
-      kernel_options: Default::default(),
-      parameter_labels: Vec::new(),
-      python_defaults: Default::default(),
-      python_raises: false,
-      params: params.to_vec(),
-      result: result.clone(),
-      locals: body.next,
-      body: body.code,
-    };
+    let adapter = callables::adapter(params, result, span);
     let ty = Ty::function(params.to_vec(), result.clone());
     let index = self.generated.prelude_adapter(ty.clone(), adapter);
     let closure = Op::Closure(self.env.functions.len() + index, vec![callable.reg]);

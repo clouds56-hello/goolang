@@ -162,7 +162,7 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0141](0141-python-imports.md) | Calling Python from Goo | Implemented, extended by [0143](0143-native-python.md) |
 | [0142](0142-native-aot.md) | Native ahead-of-time compilation | Implemented |
 | [0143](0143-native-python.md) | Opting in to Python from a native application | Implemented, extended by [0144](0144-python-extensions.md) |
-| [0144](0144-python-extensions.md) | Importable native Python extensions | Implemented, extended by [0145](0145-numerical-kernels.md) |
+| [0144](0144-python-extensions.md) | Importable native Python extensions | Implemented, extended by [0145](0145-numerical-kernels.md) and [0278](0278-python-callable-parameters.md) |
 | [0145](0145-numerical-kernels.md) | Elementwise CPU and CUDA kernels | Implemented, extended by [0146](0146-kernel-gradients.md) |
 | [0146](0146-kernel-gradients.md) | Differentiable elementwise kernels | Implemented, extended by [0147](0147-kernel-sums.md) |
 | [0147](0147-kernel-sums.md) | Last-axis kernel sums | Implemented |
@@ -296,4 +296,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0275](0275-python-enumerate-zip.md) | Preserve Python items through enumerate and zip | Implemented |
 | [0276](0276-causal-epoch-parameters.md) | Keep PyTorch parameters and optional gradients typed during an epoch | Implemented |
 | [0277](0277-python-metaclass-stubs.md) | Resolve inherited Python members through plain metaclass stubs and scalar re-exports | Implemented |
-| [0278](0278-python-callable-parameters.md) | Accept Python callables in exported Goo function parameters | Proposed |
+| [0278](0278-python-callable-parameters.md) | Accept Python callables in exported Goo function parameters | Implemented |

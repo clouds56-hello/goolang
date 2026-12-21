@@ -45,7 +45,7 @@ fn check_without_python(root: &Path) -> Output {
     .unwrap()
 }
 
-fn hosts() -> impl Iterator<Item = &'static str> {
+pub(super) fn hosts() -> impl Iterator<Item = &'static str> {
   ["python", "extension"]
     .into_iter()
     .filter(|&target| target == "python" || goolang::native::check_host().is_ok())

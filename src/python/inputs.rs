@@ -1,10 +1,12 @@
 //! Validate only at a Python entry point. A container helper returns the
 //! original object unless a contained i32 really needs narrowing.
 use super::*;
+mod callables;
 
 #[derive(Default)]
 pub(super) struct Inputs {
   sequences: BTreeMap<Ty, String>,
+  callables: BTreeMap<Ty, String>,
 }
 
 fn expected(ty: &Ty) -> Option<&'static str> {
@@ -91,6 +93,17 @@ const ITEM: u32 = 4;
 const NEW: u32 = 5;
 
 impl Inputs {
+  pub(super) fn new(
+    module: &mut Builder,
+    program: &Program,
+    adapters: crate::ir::callables::Inputs,
+  ) -> Result<Self> {
+    Ok(Self {
+      callables: callables::prepare(module, program, adapters)?,
+      ..Self::default()
+    })
+  }
+
   pub(super) fn prepare(&mut self, module: &mut Builder, types: &[Ty]) -> Result<()> {
     for ty in types {
       if self.sequences.contains_key(ty) {
@@ -177,7 +190,8 @@ impl Inputs {
   }
 
   pub(super) fn parameter(&self, f: &mut Builder, ty: &Ty, slot: u32, optional: bool) {
-    if !checked(ty) {
+    let adapter = self.callables.get(ty);
+    if adapter.is_none() && !checked(ty) {
       return;
     }
     let checked = f.asm.label();
@@ -187,7 +201,14 @@ impl Inputs {
       f.asm.op(IsOp, 0);
       f.asm.jump(PopJumpIfTrue, checked);
     }
-    self.check(f, ty, slot);
+    if let Some(name) = adapter {
+      f.global(name, true);
+      f.load(slot);
+      f.asm.op(Call, 1);
+      f.asm.op(StoreFast, slot);
+    } else {
+      self.check(f, ty, slot);
+    }
     f.asm.mark(checked);
   }
 

@@ -190,6 +190,8 @@ fn torch_loader_keeps_live_batches_and_tensor_gradients() {
   let source = loader_example("rust");
   let example = loader_example("python");
   let probe = r#"
+use python::PyObject;
+
 multi fn kind(value: Tensor) -> int { 1n }
 multi fn kind(value: Batch) -> int { 2n }
 multi fn kind(value: PyObject) -> int { 3n }
@@ -276,6 +278,11 @@ fn mixed_loader_infers_each_field_before_running_python() {
   fails(&client, &["check", "-t", "wasm"], "Python import");
   for (from, to, message) in [
     (
+      "report(source, labels, logits)",
+      "report(labels, source, logits)",
+      "expected str, found None | torch.Tensor",
+    ),
+    (
       "let source =",
       "let source: int =",
       "expected int, found str",
@@ -305,6 +312,7 @@ fn mixed_loader_infers_each_field_before_running_python() {
 #[ignore = "requires installed PyTorch"]
 fn torch_mixed_loader_keeps_labels_and_autograd() {
   let probe = r#"
+use python::PyObject;
 use python::builtins as py;
 use python::collections::abc::Iterator;
 

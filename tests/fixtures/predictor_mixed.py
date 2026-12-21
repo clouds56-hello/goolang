@@ -117,6 +117,14 @@ events = []
 handle = model.register_forward_pre_hook(lambda *_: events.append("called"))
 try:
   valid = prepare(samples[:2])
+  untouched = iter([valid])
+  try:
+    client.visit_mixed(model, untouched, report=None)
+  except TypeError as error:
+    assert "callable" in str(error)
+    assert next(untouched) is valid and not events
+  else:
+    raise AssertionError("accepted a missing reporter")
   assert client.first_mixed([], "labels") is None
   for batch, error in [(False, TypeError), ({}, KeyError), ({**valid, "labels": False}, TypeError)]:
     cursor = iter([batch, valid])
@@ -145,5 +153,25 @@ try:
     else:
       raise AssertionError(("unexpected field", key))
     assert not events
+  failure = RuntimeError("report interrupted")
+
+  def interrupted(source, labels, logits):
+    assert source == valid["source"] and labels is valid["labels"]
+    raise failure
+
+  for reporter, expected in [(interrupted, RuntimeError), (lambda *_: 1, TypeError)]:
+    stream = iter([valid, valid])
+    events.clear()
+    try:
+      client.visit_mixed(model, stream, report=reporter)
+    except expected as error:
+      if expected is RuntimeError:
+        assert error is failure
+      else:
+        assert "bool" in str(error)
+    else:
+      raise AssertionError("expected reporter failure")
+    assert events == ["called"] and next(stream) is valid
+    assert next(stream, None) is None
 finally:
   handle.remove()

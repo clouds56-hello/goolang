@@ -1,6 +1,6 @@
 # RFC 0278 · Accept Python callables in exported Goo function parameters
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Extension modules](0144-python-extensions.md), [Goo callbacks](0167-python-callbacks.md), [Default arguments](0184-python-default-arguments.md), [Saved Python callables](0258-python-callable-ascription.md)
 
@@ -122,4 +122,19 @@ separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented. A direct function parameter exposes the same checked
+call as a [saved Python callable](0258-python-callable-ascription.md).
+The [shared adapter](../src/ir/callables.rs) is added at emission
+for the [extension](../src/native/extension.rs) and
+[bytecode](../src/python/inputs/callables.rs) hosts. Review found
+that bytecode already accepted closures returned by Goo itself.
+The adapter preserves that path by checking compiled function
+identity and capture count first.
+
+The [guide tests](../tests/cli/python_callable.rs) run the examples,
+reject a bad argument and exercise the portable program. The
+[host tests](../tests/fixtures/callable_inputs.py) cover defaults,
+escaping captures, GC, reentry and exceptions. The
+[mixed loader comparison](../tests/fixtures/predictor_mixed.py)
+checks the same PyTorch tensors, gradients and AdamW updates
+across Python and both Goo hosts, including early termination.

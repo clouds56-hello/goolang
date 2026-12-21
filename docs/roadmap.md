@@ -8,11 +8,10 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
-accepts its reporting callback as `PyObject` and checks the
-function type inside the loop's entry point. Let Python callers
-supply this function directly to a typed Goo parameter on both
-hosts. Keep early exit, exceptions and the original tensors intact.
+Support the Python convention of an optional reporting callback.
+Let a caller omit the function, pass `None` or supply a checked
+callable. Exercise this on the [live gradient reader](python.md#read-a-live-tensor-gradient).
+Keep distributed validation inside coordinated setup.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -922,6 +921,16 @@ recognizes plain metaclass stubs and built-in scalar re-exports.
 [Tests](../tests/cli/python_metaclasses.rs) check tied, frozen and
 unused weights, replacement and clearing. [Chunked loss](../workloads/causal_epoch/src/chunked.goo)
 now keeps one gradient read from the absence check through the copy.
+
+### 100. Pass Python reporters to typed Goo parameters
+
+The [loader](../workloads/byte_predictor/README.md#consume-a-pytorch-dataloader)
+and [mixed batch client](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
+declare their [callback parameters](python.md#accept-a-python-callback)
+directly. [Python callers](../tests/fixtures/callable_inputs.py) can
+pass a bound method or function to either host. A non-callable
+fails before consuming an input. A callback exception stops the
+current batch and preserves the rest of the stream.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

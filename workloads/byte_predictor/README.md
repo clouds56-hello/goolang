@@ -96,7 +96,6 @@ in a directory next to `workloads/`. Save this as `src/main.goo`.
 ```rust
 use predictor::batches::collate;
 use predictor::model::{BytePredictor, make_model};
-use python::PyObject;
 use python::builtins::dict as BatchDict;
 use python::collections::abc::Iterator;
 use python::torch::Tensor;
@@ -122,15 +121,16 @@ pub fn prepare(rows: [Tensor]) -> dict<str, Tensor> {
   collate(rows)
 }
 
-pub fn visit(model: BytePredictor, loader: Batches, on_batch: PyObject) -> int {
-  let accept = on_batch$((Tensor, Tensor, Tensor) => bool);
+type OnBatch = (Tensor, Tensor, Tensor) => bool;
+
+pub fn visit(model: BytePredictor, loader: Batches, on_batch: OnBatch) -> int {
   let mut count = 0n;
   for batch in loader {
     let ids = batch["input_ids"];
     let mask = batch["attention_mask"];
     let logits = model(**batch)["logits"];
     count += 1n;
-    if !accept(ids, mask, logits) { break; }
+    if !on_batch(ids, mask, logits) { break; }
   }
   count
 }
@@ -169,7 +169,9 @@ The first batch contains five bytes and one padding position.
 The zero in the first row counts as a real byte. The final batch
 contains just one row. `receive` can return `False` to stop after
 the current batch. Goo makes no further request. A loader using
-workers may have prefetched more rows.
+workers may have prefetched more rows. The [callback parameter](../../docs/python.md#accept-a-python-callback)
+checks callability before creating the iterator. Each call must
+return a Python `bool`.
 
 This view fits the two tensor fields returned by `prepare`.
 `model(**batch)` forwards every key to PyTorch. If the loader adds
@@ -221,10 +223,10 @@ use predictor::model::BytePredictor;
 use python::batches::Batch as MixedBatch;
 use python::collections::abc::Iterable;
 use python::torch::Tensor;
-use python::PyObject;
 
-pub fn visit_mixed(model: BytePredictor, loader: Iterable<MixedBatch>, report: PyObject) -> int {
-  let accept = report$((str, Tensor | None, Tensor) => bool);
+type Report = (str, Tensor | None, Tensor) => bool;
+
+pub fn visit_mixed(model: BytePredictor, loader: Iterable<MixedBatch>, report: Report) -> int {
   let mut count = 0n;
   for batch in loader {
     let source = batch["source"];
@@ -234,7 +236,7 @@ pub fn visit_mixed(model: BytePredictor, loader: Iterable<MixedBatch>, report: P
       attention_mask: batch["attention_mask"]
     )["logits"];
     count += 1n;
-    if !accept(source, labels, logits) { break; }
+    if !report(source, labels, logits) { break; }
   }
   count
 }
@@ -267,7 +269,7 @@ def report(source, labels, logits):
 
 
 loader = DataLoader(rows, batch_size=2, collate_fn=prepare)
-assert client.visit_mixed(client.make_predictor(), loader, report) == 2
+assert client.visit_mixed(client.make_predictor(), loader, report=report) == 2
 ```
 
 ```text

@@ -190,7 +190,11 @@ assert "test_api" not in sys.modules
     "refusing to overwrite",
   );
   fail(&["test", "-t", "extension", "sample.goo"], "import");
-  fs::write(&source, "pub fn run(f: (i32) => i32) -> i32 { f(1) }").unwrap();
+  fs::write(
+    &source,
+    "struct Data { n: i32 } pub fn run(f: (i32) => Data) -> i32 { f(1).n }",
+  )
+  .unwrap();
   fail(
     &["check", "-t", "extension", "sample.goo"],
     "cannot expose parameter 1",

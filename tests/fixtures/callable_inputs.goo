@@ -1,0 +1,50 @@
+use python::PyObject;
+use python::pathlib::Path;
+
+type Step = (int) => int;
+type Paths = dict<str, [(int, Path)]>;
+
+pub fn invoke(step: Step, n: int) -> int { step(n) }
+pub fn transform(xs: [int], step: Step) -> [int] { xs.map(step) }
+pub fn unused(step: Step) -> bool { true }
+pub fn apply(first: Step, second: Step) -> (int, int, int) {
+  (first(1), second(2), first(3))
+}
+pub fn save(step: Step, offset: int) -> PyObject {
+  PyObject::callback((n: int) => step(n + offset))
+}
+pub fn recover(step: Step) -> int { PyObject::attempt(() => step(1)).unwrap_or(-1n) }
+pub fn exact(f: () => bool) -> bool { f() }
+pub fn wrap(f: (i32) => i32, n: i32) -> i32 { f(n) }
+pub fn call(f: (PyObject) => PyObject, x: PyObject) -> PyObject { f(x) }
+pub fn optional(f: (Path | None) => Path | None, x: Path | None) -> Path | None { f(x) }
+pub fn snapshot(f: () => Paths) -> Paths { f() }
+pub fn discard(f: () => ()) { f(); }
+pub fn local(n: int) -> int {
+  let k = 2n;
+  invoke(x => x * k, n)
+}
+
+#[python(defaults)]
+pub fn prepare(
+  before: () => int, n: int = before(), step: Step = x => x + 1n, m: int = step(n),
+) -> int {
+  m
+}
+
+#[python(defaults)]
+pub fn compute(step: Step, (n, inc): (int, int), result: int = step(n) + inc) -> int {
+  result
+}
+
+#[python(defaults)]
+pub fn consume(
+  (head, tail): PyObject,
+  step: (PyObject) => PyObject,
+  result: PyObject = step(head),
+) -> (PyObject, PyObject) {
+  (result, tail)
+}
+
+// The public name must not replace the built-in used by host validation.
+pub fn callable() -> bool { false }

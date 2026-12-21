@@ -418,6 +418,12 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
       _ => false,
     })
   }
+  let (program, callables) = if matches!(mode, Mode::Extension { .. }) {
+    crate::ir::callables::prepare(program)
+  } else {
+    (std::borrow::Cow::Borrowed(program), Default::default())
+  };
+  let program = program.as_ref();
   let hosted = program.python_imports.is_some() || matches!(mode, Mode::Extension { .. });
   let callbacks = program.python_callbacks();
   let contexts = hosted && program.functions.iter().any(|f| has_contexts(&f.body));
@@ -538,7 +544,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     }
   }
   if let Mode::Extension { module, .. } = mode {
-    extension::generate(&mut out, &mut conversions, program, module);
+    extension::generate(&mut out, &mut conversions, program, module, callables);
   } else if matches!(mode, Mode::Tests) {
     out.push_str(
       "int main(int argc, char **argv) {\n  require(argc == 2, \"missing test name\");\n",

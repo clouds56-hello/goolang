@@ -28,6 +28,16 @@ static void expect_type(int ok, const char *type, PyObject *arg) {
   }
 }
 
+// Root the Python reference while allocating its Goo closure.
+static W input_callable(W adapter, PyObject *arg) {
+  W *slots = gc_enter(2);
+  slots[0] = adapter;
+  slots[1] = py_callable(arg);
+  W closure = pack(slots, 2);
+  gc_leave();
+  return closure;
+}
+
 static int module_traverse(PyObject *module, visitproc visit, void *arg) {
   ModuleState *state = PyModule_GetState(module);
   Py_VISIT(state->bindings);

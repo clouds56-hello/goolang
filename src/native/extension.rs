@@ -1,7 +1,7 @@
 //! CPython modules share the native implementation of every Goo function.
 //! Only the public call boundary converts values and translates failures.
 use super::*;
-use crate::ir::PythonDefaults;
+use crate::ir::{PythonDefaults, callables};
 use ops::{constant, escape};
 use std::collections::BTreeMap;
 
@@ -23,7 +23,9 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
   check_host()?;
   for f in program.functions.iter().filter(|f| f.public) {
     for (i, ty) in f.params.iter().enumerate() {
-      if !supported(ty, false) {
+      let callable = matches!(ty, Ty::Function(params, result)
+        if !f.kernel && callables::validate(params, result, f.span).is_ok());
+      if !callable && !supported(ty, false) {
         return Err(format!(
           "cannot expose parameter {} of `{}` with type {ty} through a native Python extension. Use a supported value or a PyObject wrapper.",
           i + 1,
@@ -42,9 +44,9 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
   Ok(())
 }
 
-#[derive(Default)]
 struct Inputs {
   converters: BTreeMap<Ty, usize>,
+  callables: callables::Inputs,
 }
 
 impl Inputs {
@@ -67,6 +69,10 @@ impl Inputs {
     self.converters.insert(ty.clone(), id);
     let name = format!("input_{id}");
     writeln!(out, "static W {name}(PyObject *arg) {{").unwrap();
+    if let Some(adapter) = self.callables.get(ty) {
+      writeln!(out, "  return input_callable({adapter}, arg);\n}}").unwrap();
+      return name;
+    }
     if let Some(path) = ty.python_class() {
       let check = python::instance("arg", path, &format!("expected {ty}"));
       writeln!(out, "  return {check};\n}}").unwrap();
@@ -117,8 +123,12 @@ pub(super) fn generate(
   conversions: &mut python::Conversions,
   program: &Program,
   module: &str,
+  callables: callables::Inputs,
 ) {
-  let mut inputs = Inputs::default();
+  let mut inputs = Inputs {
+    converters: BTreeMap::new(),
+    callables,
+  };
   let mut methods = String::from("static PyMethodDef methods[] = {\n");
   for (id, f) in program
     .functions

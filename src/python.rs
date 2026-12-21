@@ -47,6 +47,8 @@ fn emit_module(
   version: Version,
   tests: Option<&crate::TestSuite>,
 ) -> Result<Vec<u8>> {
+  let (prepared, callables) = crate::ir::callables::prepare(program);
+  let program = prepared.as_ref();
   let mut module = Builder::new(version, "<module>", 0, 0, true);
   for builtin in [
     "abs",
@@ -144,7 +146,7 @@ fn emit_module(
     module.scalar(value);
     module.store_name(name);
   }
-  let mut inputs = inputs::Inputs::default();
+  let mut inputs = inputs::Inputs::new(&mut module, program, callables)?;
   for (id, function) in program.functions.iter().enumerate() {
     let internal = format!("$f{id}");
     let mut f = Builder::new(
