@@ -80,11 +80,34 @@ impl Ty {
     self.python_class() == Some(&*DICT)
   }
 
+  /// The type seen after a direct call has supplied the argument.
+  pub(crate) fn into_parameter_value(self) -> Self {
+    match self {
+      Self::PythonDynamic => Self::PyObject,
+      ty => ty,
+    }
+  }
+
+  /// Higher-order calls receive already-checked values. A written
+  /// PyObject input needs no boxing when the callback omitted its type.
+  pub(crate) fn callback_inputs(
+    params: &[Self],
+    inputs: &[impl std::borrow::Borrow<Self>],
+  ) -> bool {
+    params.len() == inputs.len()
+      && params.iter().zip(inputs).all(|(param, input)| {
+        let input = input.borrow();
+        param == input || (*param == Self::PythonDynamic && *input == Self::PyObject)
+      })
+  }
+
   // Dropping a view preserves the Python reference. The reverse needs
   // a checked boundary, because more than one view can use the class.
   pub(crate) fn widens_python_to(&self, target: &Self) -> bool {
     match target {
       Self::PyObject => self.python_class().is_some(),
+      Self::Function(inputs, result) => matches!(self, Self::Function(params, output)
+        if output == result && Self::callback_inputs(params, inputs)),
       Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
       Self::PythonIterable(item) => matches!(self, Self::PythonIterator(t) if t == item),
       _ => false,

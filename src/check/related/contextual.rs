@@ -161,6 +161,6 @@ impl Preview<'_, '_, '_> {
       return None;
     };
     self.charge(&result)?;
-    (actual == inputs && usable_hint(&result)).then_some(*result)
+    (Ty::callback_inputs(&actual, &inputs) && usable_hint(&result)).then_some(*result)
   }
 }

@@ -871,7 +871,9 @@ stacking attributes.
 
 ## Functions, blocks and local mutation
 
-Declare parameter types and write `-> T` for a result. A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. A field or function parameter cannot be reassigned. A [single indexed update](#indexed-updates) rebinds its local.
+For portable functions, declare parameter types and write `-> T` for a result. An ordinary function or method can also [accept Python values](python.md#start-without-annotations) by leaving a simple parameter unannotated. In `fn repeat(value, count: int) { value * count }`, `value` and the result are Python objects. A method's `self` alone never selects this behavior. Overloads, kernels, protocol methods, bindings and destructuring parameters require types.
+
+A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. A field or function parameter cannot be reassigned. A [single indexed update](#indexed-updates) rebinds its local.
 
 ```rust
 fn main() {

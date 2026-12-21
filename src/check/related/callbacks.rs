@@ -263,7 +263,7 @@ impl Preview<'_, '_, '_> {
     let Ty::Function(mut args, _) = self.expr(arg, Some(scope))? else {
       return None;
     };
-    (args.len() == arity).then(|| args.swap_remove(index))
+    (args.len() == arity).then(|| args.swap_remove(index).into_parameter_value())
   }
 
   // An annotation is independent of local value bindings. Follow only

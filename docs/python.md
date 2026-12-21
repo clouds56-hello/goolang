@@ -50,11 +50,75 @@ been installed, put its source directory on `PYTHONPATH`.
 GOO_PYTHON=.venv/bin/python PYTHONPATH=src goo run app.goo -t python
 ```
 
-On the bytecode target a program with Python imports runs with `-P`
+On the bytecode target a program with Python imports or unannotated
+function parameters runs with `-P`
 under `goo run` and `goo test`.
 The generated file's temporary directory stays off the default search
 path. Installed packages and the interpreter's configured paths are
 available. Only load modules you trust. Portable programs keep `-I -S`.
+
+## Start without annotations
+
+Suppose a Python project uses the same `add` function for numbers,
+lists and tensors. Move the body to `ops.goo` and keep the Python
+callers. A simple parameter name without a type accepts a live Python
+object. Write a type on an individual parameter when you know its
+contract, as `repeat` does for `count`.
+
+```rust
+pub fn add(a, b) { a + b }
+
+#[python(defaults)]
+pub fn repeat(value, count: int = 2n) { value * count }
+```
+
+Run `goo build ops.goo -t python -o ops.pyc`, then try the following
+in a matching Python interpreter in the same directory.
+
+```python
+import ops
+
+assert ops.add(20, 22) == 42
+assert ops.add(b=[2], a=[1]) == [1, 2]
+assert ops.repeat("go") == "gogo"
+assert ops.repeat("go", count=3) == "gogogo"
+```
+
+Python chooses the operator on each call, including a class's
+`__add__` or `__radd__`. Passing `True` as `count` raises `TypeError`
+because Goo `int` requires an exact Python integer. The default
+expression alone never fixes a parameter's type.
+
+With at least one unannotated parameter, omitting `-> T` gives a
+Python result. A trailing expression or `return value;` supplies it.
+A bare `return;` or falling off the end gives Python `None`.
+Inside Goo, `add(20, 22)` has type `PyObject`. Use `add(20, 22)$int`
+to [check the result](#check-a-single-result). Writing `-> int`
+requires the body to produce a Goo integer. When every input has a
+type, leaving out `-> T` still means `()`.
+
+Python lists, dictionaries, tensors and other objects keep their
+identity when passed through these parameters. For example,
+`fn record(d, key, value) { d[key] = value; }` updates the caller's
+Python dictionary. At an omitted parameter or result, both hosts
+copy mutable Goo collections, including nested ones, and keep any live
+Python objects inside. This prevents a Python write from breaking a
+Goo element type. A written `PyObject` still requires a Python reference
+from a Goo caller. To spell that type, import `python::PyObject`.
+
+Saving `let op = add;` preserves the omitted input types, so `op(1, 2)`
+works. A callback with a written `PyObject` input can use an unannotated
+function directly. For example, `fn echo(x) { x }` works with
+`objects.map(echo)` on a Goo list of Python objects. For a list of
+Goo integers use `numbers.map(n => echo(n))` so each call passes an
+integer to Python.
+
+This syntax works on ordinary functions and methods. A package with
+such a parameter needs CPython even if no module is imported. Use a
+[native extension](#compile-a-python-extension) to call it from Python
+or `-t native` to run an application. For portable integer addition,
+write `fn add(a: int, b: int) -> int { a + b }` and check the package
+with `goo check -t wasm`. See [RFC 0284](../rfcs/0284-unannotated-python-functions.md).
 
 ## Imports and values
 
@@ -113,7 +177,8 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 
 The entire package graph, including tests and local dependencies, shares
 a target. `goo check` checks the Goo code without executing Python.
-`goo check -t wasm` rejects Python imports, including unused bindings.
+`goo check -t wasm` rejects Python imports and unannotated function
+parameters, including those in unused declarations.
 Keep reusable preprocessing in a separate portable package and depend on
 it from the program that imports Python.
 

@@ -1,0 +1,123 @@
+use python::PyObject;
+
+pub fn forwarded(value) { later(value) }
+fn later(item) { item }
+
+pub fn saved(value) {
+  let op = add;
+  op(2, value)
+}
+
+pub fn again(value, n: i32) {
+  if n == 0 { return value; }
+  again(value + 1, n - 1)
+}
+
+pub fn choose(value, flag: bool) {
+  if flag { value } else { 7 }
+}
+
+pub fn select(value) {
+  match value is None {
+    true => "missing",
+    false => value,
+  }
+}
+
+pub fn exit_loop(value, flag: bool) {
+  loop {
+    if flag { break value; }
+    break 3;
+  }
+}
+
+fn first<T>(items: [T]) -> T { items[0] }
+pub fn generic(value) {
+  let items = [5, 6];
+  first(items)
+}
+
+pub fn typed_reference(value) {
+  let echo: (PyObject) => PyObject = later;
+  echo(value)
+}
+
+fn apply<T>(f: (T) => T, value: T) -> T { f(value) }
+fn supplied<T, U>(item: T, using later: (T) => U) -> U { later(item) }
+
+pub fn callbacks(value) {
+  let saved = later;
+  let items = [value];
+  let typed = [1, 2];
+  (apply(later, value), supplied(value), items.map(saved), items.map(later),
+    typed.map(x => later(x)))
+}
+
+pub fn early(value, flag: bool) {
+  if flag { return; }
+  return value;
+}
+
+pub fn append(items, value) {
+  items.append(value);
+}
+
+pub fn put(values, key, value) {
+  values[key] = value;
+  values
+}
+
+#[python(defaults)]
+pub fn increment(value, by = 1) { add(value, by) }
+
+#[python(defaults)]
+pub fn earlier(value, other = value) { other }
+
+pub fn defaults(value) { (earlier(value), increment(2)) }
+
+struct Scale { n: int }
+impl Scale {
+  fn apply(self, value) { repeat(value, self.n) }
+}
+
+pub fn method(value) {
+  let scale = Scale { n: 2n };
+  let apply = scale.apply;
+  (scale.apply(value), apply(value))
+}
+
+pub fn as_callback() -> PyObject { PyObject::callback(add) }
+
+pub fn named(by) { PyObject::named_callback(add, b: by) }
+
+pub fn owned_default() -> PyObject {
+  let rows = [1, 2];
+  let callback = PyObject::named_callback(later, item: rows);
+  callback().append("three");
+  assert(rows.len() == 2);
+  callback
+}
+
+pub fn mixed() -> PyObject { PyObject::callback(repeat) }
+
+pub fn source_order(record) { add(b: record(2), a: record(1)) }
+
+pub fn snapshot(value, edit) {
+  let rows = {"values": [value]};
+  let nums = set([1, 2]);
+  let data: bytearray = b"abc";
+  let view = data.memoryview()[1..];
+  let raw = b"abc".memoryview()[1..];
+  let maybe: [i32] | None = [3, 4];
+  let group = (rows, nums, data, view, raw, maybe);
+  edit(later(group));
+  group
+}
+
+pub fn boxed(value) {
+  (value, None, true, -2, 1.25, complex(3, 2), "茶", b"bytes",
+    range(7, -1, -2), frozenset([3, 4]), int("9876543210987654321098765432109876543210"))
+}
+
+pub fn add(a, b) { a + b }
+pub fn repeat(value, count: int) { value * count }

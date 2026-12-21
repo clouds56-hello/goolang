@@ -1,6 +1,6 @@
 # RFC 0284 · Unannotated parameters in Python functions
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Python imports](0141-python-imports.md), [Python arguments by name](0183-python-keyword-arguments.md), [Export defaults](0184-python-default-arguments.md), [Class checks](0256-python-class-types.md)
 
@@ -69,13 +69,19 @@ fully typed function for portable arithmetic.
   to accept an incompatible value. Calls retain Goo arity, names,
   lexical scope and declaration order independence. Python callers
   get default arguments through the existing `#[python(defaults)]`.
+- A saved function keeps its omitted inputs. A caller may narrow such
+  an input to `PyObject` in a written function type. Calls through
+  that reference then require an existing Python object. A callback
+  exported with `PyObject::callback` or `PyObject::named_callback`
+  accepts arbitrary Python values in the omitted positions.
 - At an omitted input or result, keep live Python references unchanged,
   including Python containers, subclasses and tensors. Pass supported
   Goo scalars and tuples in their Python representation. Snapshot Goo
   mutable collections at this boundary so mutations cannot violate a
   Goo value's declared element types. Preserve live Python objects
-  inside them. Reject types without a Python representation. Keep
-  Python exceptions and reflected operator dispatch intact.
+  inside them. A Goo unit value becomes `None`. Reject types without
+  a Python representation. Keep Python exceptions and reflected
+  operator dispatch intact.
 - Omission requests a Python host without binding a name, reading
   Python code or importing a module. Even an unused declaration makes
   the package graph depend on Python, like a type-only Python import.
@@ -120,4 +126,21 @@ Goo dictionary semantics are independent decisions.
 
 ## Decision and evidence
 
-Proposed for local review as an incremental Python migration feature.
+Implemented for incremental migration. Leaving out a type requests
+Python behavior for that position. During local review a result hint
+incorrectly reached a generic call and changed its inferred arguments.
+The checker now converts each completed result after the expression
+has inferred its own types. A generic callback also infers `PyObject`
+for an omitted input, keeping the permission to box Goo values local
+to direct calls and saved unannotated functions.
+
+The [CLI tests](../tests/cli/python_dynamic.rs) run the guide on
+bytecode and native extensions, check explicit contracts, and exercise
+package visibility and target diagnostics. The guide also passed as
+installed bytecode and extension wheels on CPython 3.12, 3.13 and
+3.14. The [Python client](../tests/fixtures/python_dynamic.py)
+checks reflected operators, exception identity, callback defaults,
+live objects and snapshots of nested collections. A CPU PyTorch test
+compares gradients and verifies dictionary lookups and model hooks.
+An experiment with the [training loop](../workloads/causal_epoch/src/training.goo)
+combined these parameters with checked options and a typed epoch report.

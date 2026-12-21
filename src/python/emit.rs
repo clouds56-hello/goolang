@@ -268,6 +268,7 @@ impl Builder {
 
   fn python_op(&mut self, op: &PythonOp) {
     match op {
+      PythonOp::BoxValue(arg) => self.box_python_value(arg),
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
       PythonOp::Callback {
         adapter,

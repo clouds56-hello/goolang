@@ -263,6 +263,8 @@ pub enum Capture {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
+  /// A parameter without a type, or the implicit result of such a function.
+  ImplicitPython,
   /// A type slot substituted during template expansion.
   Capture(usize),
   Named(String, Vec<Type>),

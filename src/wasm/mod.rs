@@ -337,6 +337,13 @@ impl ModuleBuilder {
 
 pub fn check_target(program: &Program) -> Result<(), String> {
   if let Some(imports) = &program.python_imports {
+    if imports.is_empty()
+      && let Some(name) = &program.unannotated_function
+    {
+      return Err(format!(
+        "WebAssembly cannot compile `{name}` with unannotated parameters. Use --target python or give each parameter a portable type."
+      ));
+    }
     let reason = imports.first().map_or("PyObject", String::as_str);
     return Err(format!(
       "WebAssembly cannot load Python import `{reason}`. Use --target python or move the Python integration to a separate package."

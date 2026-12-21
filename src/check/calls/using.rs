@@ -11,7 +11,7 @@ impl Builder<'_, '_> {
       unreachable!("a contextual callback has a function type")
     };
     let value = self.callback_value(&name, inputs.first(), Hint::Value(Some(ty)))?;
-    if value.ty != *ty {
+    if value.ty != *ty && !value.ty.widens_python_to(ty) {
       return Err(
         span
           .error(format!(
@@ -72,7 +72,7 @@ impl Builder<'_, '_> {
     let expected = inputs.into_iter().flatten().collect::<Vec<_>>();
     let label = &name.value;
     if let Ty::Function(actual, result) = &value.ty
-      && actual == &expected
+      && Ty::callback_inputs(actual, &expected)
     {
       let mut probe = bound.clone();
       if !crate::types::infer(output, result, &mut probe) {

@@ -294,8 +294,7 @@ impl Package {
     }
     scopes.qualify(&mut module)?;
     module.scopes = scopes;
-    crate::macros::expand(&mut module)?;
-    Ok(module)
+    parser::finish(module)
   }
 
   fn parse_files<'s>(

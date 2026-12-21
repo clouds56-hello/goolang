@@ -1,4 +1,4 @@
-//! Snapshot containers at typed binding and callback boundaries.
+//! Snapshot containers at Python boundaries.
 //! Only the field types that occur in linked code need converters.
 use super::*;
 
@@ -14,7 +14,7 @@ impl Transfer {
     match self {
       Self::FromPython => *ty != Ty::PyObject,
       Self::ToPython => match ty {
-        Ty::List(_) | Ty::Dict(..) | Ty::ByteArray => true,
+        Ty::List(_) | Ty::Dict(..) | Ty::Set(_, false) | Ty::ByteArray | Ty::MemoryView => true,
         Ty::Union(_) => ty.checked_python_value(),
         Ty::Tuple(fields) => fields.iter().any(|field| self.needs_conversion(field)),
         _ => false,
@@ -66,6 +66,14 @@ impl Builder {
     }
   }
 
+  pub(super) fn box_python_value(&mut self, arg: &crate::ir::PythonArg) {
+    if Transfer::ToPython.needs_conversion(&arg.ty) {
+      self.snapshot(arg.reg, &arg.ty);
+    } else {
+      self.load(arg.reg);
+    }
+  }
+
   fn snapshot(&mut self, value: Reg, ty: &Ty) {
     if let Ty::Union(members) = ty {
       let done = self.asm.label();
@@ -89,8 +97,32 @@ impl Builder {
       }
       self.field(value, 1);
       self.asm.mark(done);
-    } else if *ty == Ty::ByteArray {
+    } else if *ty == Ty::MemoryView {
+      // A view may expose a mutable Goo buffer. Copy only its visible
+      // bytes, preserving writability as in the native converter.
+      self.global("$memoryview", true);
+      self.load(value);
+      self.attr("readonly");
+      let writable = self.asm.label();
+      let copy = self.asm.label();
+      self.asm.jump(PopJumpIfFalse, writable);
+      self.global("$bytes", true);
+      self.asm.jump(JumpForward, copy);
+      self.asm.mark(writable);
       self.global("$bytearray", true);
+      self.asm.mark(copy);
+      self.load(value);
+      self.asm.op(Call, 1);
+      self.asm.op(Call, 1);
+    } else if matches!(ty, Ty::ByteArray | Ty::Set(_, false)) {
+      self.global(
+        if *ty == Ty::ByteArray {
+          "$bytearray"
+        } else {
+          "$set"
+        },
+        true,
+      );
       self.load(value);
       self.asm.op(Call, 1);
     } else {

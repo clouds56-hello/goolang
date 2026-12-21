@@ -42,6 +42,11 @@ pub fn check_host() -> Result<(), String> {
 pub fn check_target(program: &Program) -> Result<(), String> {
   check_host()?;
   if program.python_imports.is_some() && program.entry.is_none() {
+    if let Some(name) = &program.unannotated_function {
+      return Err(format!(
+        "The unannotated parameters of `{name}` require Python. Use --target extension for a native Python module or add portable types for a C library."
+      ));
+    }
     return Err(
       "a native C library cannot import Python. Use --target extension or --target python for a Python library, or supply a main function.".into(),
     );

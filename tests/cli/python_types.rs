@@ -6,6 +6,8 @@ mod attributes;
 mod constructors;
 #[path = "python_cursor_calls.rs"]
 mod cursor_calls;
+#[path = "python_dynamic.rs"]
+mod dynamic;
 #[path = "python_enumerate_zip.rs"]
 mod enumerate_zip;
 #[path = "python_epoch.rs"]

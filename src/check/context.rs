@@ -231,6 +231,14 @@ pub(super) fn result_match(
 
 pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&'a Ty> {
   use ExprKind as E;
+  // Box each possible result separately. The omitted type must never
+  // bind a generic parameter or constrain a container's element type.
+  if expected == Some(&Ty::PythonDynamic) {
+    return match expr {
+      E::Block(_) | E::If(..) | E::Match(..) | E::Loop(..) => expected,
+      _ => None,
+    };
+  }
   enum Form {
     Tuple(usize),
     Lambda(usize),

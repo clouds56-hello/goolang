@@ -335,7 +335,7 @@ impl Builder<'_, '_> {
         let value = self.expr(source, Some(ty))?;
         PythonArg {
           reg: value.reg,
-          ty: value.ty,
+          ty: value.ty.into_parameter_value(),
         }
       };
       if arg.ty == Ty::Never {
@@ -399,30 +399,29 @@ impl Builder<'_, '_> {
     let mut args = Vec::with_capacity(params.len());
     for (i, ty) in params.iter().enumerate() {
       let position = i + 1;
+      if matches!(ty, Ty::PyObject | Ty::PythonDynamic) {
+        args.push(position as Reg);
+        continue;
+      }
       if !checked_value(ty) {
         return Err(expr.span.error(format!(
           "unsupported Python callback parameter {position} of type `{ty}`"
         )));
       }
-      let input = position as Reg;
-      args.push(if *ty == Ty::PyObject {
-        input
-      } else {
-        body.op(Op::Python(Box::new(PythonOp::Checked {
-          value: input,
-          ty: ty.clone(),
-          message: format!(
-            "Python callback argument {position} must be {}",
-            match ty {
-              Ty::I32 => "an exact Python int for Goo i32".to_owned(),
-              Ty::NoneType => "None".to_owned(),
-              ty if ty.is_python() => ty.to_string(),
-              Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => ty.to_string(),
-              _ => format!("an exact Python {ty}"),
-            }
-          ),
-        })))
-      });
+      args.push(body.op(Op::Python(Box::new(PythonOp::Checked {
+        value: position as Reg,
+        ty: ty.clone(),
+        message: format!(
+          "Python callback argument {position} must be {}",
+          match ty {
+            Ty::I32 => "an exact Python int for Goo i32".to_owned(),
+            Ty::NoneType => "None".to_owned(),
+            ty if ty.is_python() => ty.to_string(),
+            Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => ty.to_string(),
+            _ => format!("an exact Python {ty}"),
+          }
+        ),
+      }))));
     }
     let output = body.op(Op::Invoke(0, args));
     body.emit(Inst::Return(output));
@@ -625,6 +624,26 @@ impl Builder<'_, '_> {
 
   pub(super) fn python_argument(&mut self, expr: &Expr) -> Result<PythonArg> {
     self.python_actual(expr, None, |error| error)
+  }
+
+  pub(super) fn dynamic_python_value(&mut self, value: Value, span: Span) -> Result<Value> {
+    if value.ty.is_python() {
+      return Ok(Value {
+        ty: Ty::PythonDynamic,
+        ..value
+      });
+    }
+    if value.ty != Ty::Unit {
+      argument(&value.ty, span)?;
+    }
+    let arg = PythonArg {
+      reg: value.reg,
+      ty: value.ty,
+    };
+    Ok(self.value(
+      Ty::PythonDynamic,
+      Op::Python(Box::new(PythonOp::BoxValue(arg))),
+    ))
   }
 
   fn python_actual(

@@ -473,7 +473,7 @@ impl Builder<'_, '_> {
       self.expr_at(expr, Hint::Callback(&inputs, None), false)?
     };
     if let Ty::Function(args, result) = &value.ty
-      && args == params
+      && Ty::callback_inputs(args, params)
       && ret.as_ref().is_none_or(|ty| ty == result.as_ref())
     {
       return Ok((value.reg, (**result).clone()));

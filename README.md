@@ -1,9 +1,15 @@
 # Goolang
 
-Goolang (Goo) is a statically typed language for Python projects.
-You can move one module at a time into Goo while keeping your Python
-callers, libraries and tests. For example, [write a training loop in Goo](workloads/causal_epoch/README.md)
-and keep your PyTorch model, data loader and optimizer.
+Goolang (Goo) compiles a whole package to CPython bytecode, WebAssembly
+or native machine code. Our [current priority](docs/roadmap.md) is
+helping you move one module at a time into Goo while keeping your Python
+callers, libraries and tests.
+
+Start with [`fn add(a, b) { a + b }`](docs/python.md#start-without-annotations)
+to use Python operators, then add types where you want Goo to check a
+contract. For example, the [training loop](workloads/causal_epoch/README.md)
+accepts your PyTorch model, data loader and optimizer and checks the
+type of the gradient accumulation count.
 
 ## Try it
 

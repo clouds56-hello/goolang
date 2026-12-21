@@ -45,6 +45,7 @@ pub struct Signature<'a> {
   pub bindings: Vec<(usize, &'a Ident)>,
   pub defaults: &'a [ParameterDefault],
   pub result: Ty,
+  pub(crate) implicit_python_result: bool,
   pub body: &'a Block,
 }
 
@@ -175,6 +176,7 @@ impl TypeResolver<'_> {
 
   fn part(&mut self, ty: &Type) -> Result<Ty> {
     Ok(match &ty.value {
+      TypeKind::ImplicitPython => Ty::PythonDynamic,
       TypeKind::Capture(_) => return Err(ty.span.error("unexpanded macro type")),
       TypeKind::Named(name, params) => {
         let generic = if ty.span.expansion == 0 {
@@ -519,6 +521,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           }
           let bindings = Parameters::Function.bindings(&env, params)?;
           env.check_generics(generics)?;
+          let implicit_python_result = matches!(result.value, TypeKind::ImplicitPython);
           let signature = Signature {
             name: &item.name,
             public: root && exported,
@@ -538,7 +541,12 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             patterns: params.iter().map(|(pattern, _)| pattern).collect(),
             bindings,
             defaults,
-            result: env.ty(result, generics)?,
+            result: if implicit_python_result {
+              Ty::PyObject
+            } else {
+              env.ty(result, generics)?
+            },
+            implicit_python_result,
             body,
           };
           if *python_defaults {

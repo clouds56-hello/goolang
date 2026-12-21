@@ -37,6 +37,9 @@ pub enum Ty {
   Param(usize),
   /// A reference to an object managed by the CPython host.
   PyObject,
+  /// An omitted input accepts values representable in Python. The body
+  /// and the host see an ordinary PyObject after argument checking.
+  PythonDynamic,
   /// A Python reference with a checked, fully qualified class path.
   PythonClass(TypeName),
   /// A distinct Goo view of an existing Python object. Runtime checks
@@ -298,6 +301,7 @@ impl Display for Ty {
       Self::ByteArray => write!(f, "bytearray"),
       Self::MemoryView => write!(f, "memoryview"),
       Self::PyObject => write!(f, "PyObject"),
+      Self::PythonDynamic => write!(f, "dynamic Python value"),
       Self::PythonClass(path) | Self::PythonTypedDict(path) => write!(f, "{path}"),
       Self::PythonView { name, .. } => write!(f, "{name}"),
       Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{item}>"),
@@ -453,6 +457,9 @@ fn infer_union(members: &[Ty], actual: &Ty, bindings: &mut Substitution) -> bool
 
 pub(crate) fn infer(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
   match (formal, actual) {
+    // Matching a callback against (T) => T must infer the type seen
+    // by its body. Implicit boxing belongs to the original call site.
+    (Ty::Param(_) | Ty::PyObject, Ty::PythonDynamic) => infer(formal, &Ty::PyObject, bindings),
     (Ty::Union(ts), actual) if formal.has_param() => {
       // An alias can have several parameterized members even when
       // every argument is already fixed. Compare the canonical type

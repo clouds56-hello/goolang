@@ -59,6 +59,9 @@ impl<'a> Callback<'a> {
       if bound.len() == target.slots {
         break;
       }
+      if *formal == Ty::PythonDynamic && **actual == Ty::PyObject {
+        continue;
+      }
       if !infer(formal, actual, &mut bound) {
         return None;
       }
@@ -76,7 +79,7 @@ impl<'a> Callback<'a> {
   // resolve an open union in an alias, changing its canonical members.
   fn accepts(&self, ty: &Ty) -> bool {
     matches!(ty, Ty::Function(args, result)
-      if args.iter().eq(self.inputs.iter().copied())
+      if Ty::callback_inputs(args, &self.inputs)
         && self.result.is_none_or(|expected| expected == result.as_ref()))
   }
 

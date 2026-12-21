@@ -1,4 +1,4 @@
-//! Generate CPython C API calls only for programs with explicit imports.
+//! Generate CPython C API calls only for programs that require a Python host.
 //! Each checked argument type has one converter, shared across call sites.
 use super::*;
 use crate::{
@@ -485,6 +485,13 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
 
   pub fn expression(&mut self, op: &PythonOp) -> String {
     match op {
+      PythonOp::BoxValue(arg) => {
+        format!(
+          "py_hold(transfer({}(r[{}])))",
+          self.converter(&arg.ty),
+          arg.reg
+        )
+      }
       PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
       PythonOp::Iter(source) => format!("py_hold(PyObject_GetIter(py_get(r[{source}])))"),
       PythonOp::Unpack(source, width) => format!("py_unpack(r[{source}], {width}, 0, 0)"),

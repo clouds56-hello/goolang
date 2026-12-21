@@ -25,8 +25,9 @@ The default `goo build` and `goo test` targets remain Wasm and CPython.
 
 ## Host Python in a native executable
 
-An application or test suite with [Python imports](python.md) opts in to
-CPython. Goo functions, loops and scalar kernels still compile to machine
+An application or test suite with [Python imports](python.md) or
+[unannotated function parameters](python.md#start-without-annotations)
+uses CPython. Goo functions, loops and scalar kernels still compile to machine
 code. The program uses the [CPython C API](https://docs.python.org/3/extending/embedding.html)
 to call Python libraries. Python development files for CPython 3.12,
 3.13 or 3.14 must match the runtime installation. Build the

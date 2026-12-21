@@ -15,7 +15,23 @@ type Arguments = (Vec<Expr>, Vec<(Ident, Expr)>);
 
 /// Parse a single source. Package compilation parses each file independently.
 pub fn parse(source: &str) -> Result<Module> {
-  let mut module = parse_file(SourceTokens::new(source, 0)?, &Scopes::default())?;
+  finish(parse_file(
+    SourceTokens::new(source, 0)?,
+    &Scopes::default(),
+  )?)
+}
+
+pub(crate) fn finish(mut module: Module) -> Result<Module> {
+  // Omitted types require a Python host, but introduce no lexical name or
+  // runtime module import. Include private items and local dependencies.
+  if module.items.iter().any(|item| match &item.kind {
+    ItemKind::Function { params, .. } => params
+      .iter()
+      .any(|(_, ty)| matches!(ty.value, TypeKind::ImplicitPython)),
+    _ => false,
+  }) {
+    module.scopes.python_imports.get_or_insert_default();
+  }
   crate::macros::expand(&mut module)?;
   Ok(module)
 }
@@ -405,6 +421,10 @@ impl<'s> Parser<'s> {
     }
     if self.text() != "self" || matches!(next, Some(":" | "@")) {
       let pattern = self.parameter_pattern()?;
+      if matches!(self.text(), "," | ")" | "=") && matches!(pattern.value, PatternKind::Bind(..)) {
+        let ty = pattern.span.at(TypeKind::ImplicitPython);
+        return Ok((pattern, ty));
+      }
       self.expect(":")?;
       return Ok((pattern, self.ty()?));
     }
@@ -727,11 +747,31 @@ impl<'s> Parser<'s> {
         }
         Ok((pattern, ty))
       })?;
+      let implicit = params
+        .iter()
+        .find(|(_, ty)| matches!(ty.value, TypeKind::ImplicitPython));
       let result = if self.eat("->") {
         self.ty()?
+      } else if implicit.is_some() {
+        name.span.at(TypeKind::ImplicitPython)
       } else {
         name.span.at(TypeKind::Tuple(vec![]))
       };
+      if let Some((parameter, _)) = implicit
+        && (multi
+          || kernel.is_some()
+          || self.text() == "="
+          || implementation
+            .as_ref()
+            .is_some_and(|i| i.protocol.is_some()))
+      {
+        return Err(
+          parameter
+            .span
+            .error("this declaration requires explicit parameter types")
+            .help("Omit a parameter type only on an ordinary Goo function or method with a body."),
+        );
+      }
       let (binding, body) = if self.eat("=") {
         let attributed = test
           || kernel.is_some()

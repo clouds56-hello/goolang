@@ -83,7 +83,12 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
   let mut functions = Vec::new();
   let mut generated = Generated::with_defaults(env)?;
   for (id, sig) in env.functions.iter().enumerate() {
-    let mut b = Builder::new(env, &mut generated, sig.generics, Some(sig.result.clone()));
+    let result = if sig.implicit_python_result {
+      &Ty::PythonDynamic
+    } else {
+      &sig.result
+    };
+    let mut b = Builder::new(env, &mut generated, sig.generics, Some(result.clone()));
     b.bind_inputs(id, sig)?;
     let value = match sig.binding {
       Some(FunctionBinding::Host(host)) => {
@@ -91,7 +96,7 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
         b.value(sig.result.clone(), Op::Host(*host, args))
       }
       Some(FunctionBinding::Python(target)) => b.python_binding(target, sig)?,
-      None => b.block(sig.body, Hint::Value(Some(&sig.result)), true)?,
+      None => b.block(sig.body, Hint::Value(Some(result)), true)?,
     };
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
@@ -119,11 +124,23 @@ fn lower(env: &Environment<'_>) -> Result<Program> {
     functions.push(function);
   }
   functions.extend(generated.finish(env)?);
+  // The call-site distinction has no runtime representation. Include
+  // generated default initializers and wrappers in the same lowering.
+  let mut unannotated_function = None;
+  for function in &mut functions {
+    for ty in function.params.iter_mut().chain([&mut function.result]) {
+      if *ty == Ty::PythonDynamic {
+        unannotated_function.get_or_insert_with(|| function.name.clone());
+        *ty = Ty::PyObject;
+      }
+    }
+  }
   kernels::validate(&functions)?;
   let program = Program {
     functions,
     entry: env.entry,
     python_imports: env.scopes.python_imports.clone(),
+    unannotated_function,
     constants: env
       .public_constants
       .iter()
@@ -218,7 +235,8 @@ impl<'p, 'a> Builder<'p, 'a> {
     self.value(Ty::Unit, Op::Unit)
   }
 
-  fn bind(&mut self, name: &Ident, value: Value, mutable: bool) {
+  fn bind(&mut self, name: &Ident, mut value: Value, mutable: bool) {
+    value.ty = value.ty.into_parameter_value();
     if name.value != "_" {
       self.vars.insert(
         name.local_key().into_owned(),
@@ -282,6 +300,9 @@ impl<'p, 'a> Builder<'p, 'a> {
     };
     if value.ty == *target || value.ty == Ty::Never {
       return Ok(value);
+    }
+    if *target == Ty::PythonDynamic {
+      return self.dynamic_python_value(value, span);
     }
     if value.ty.widens_python_to(target) {
       return Ok(Value {

@@ -20,10 +20,14 @@ pub struct Program {
   pub entry: Option<usize>,
   /// Only public constants need a runtime binding. All uses are folded.
   pub constants: std::collections::BTreeMap<String, crate::resolve::Constant>,
-  /// Present when any unit uses the CPython interface. A type-only
-  /// import requests the host without importing an external module.
+  /// A type-only import or an unannotated parameter can request a
+  /// CPython host without importing any external modules.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub python_imports: Option<std::collections::BTreeSet<String>>,
+  /// Retain a source declaration for target diagnostics even if it
+  /// becomes unreachable during linking.
+  #[serde(skip)]
+  pub(crate) unannotated_function: Option<String>,
 }
 
 impl Program {
@@ -88,6 +92,8 @@ pub struct PythonArg {
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum PythonOp {
+  /// Adapt a Goo value at an unannotated Python parameter or result.
+  BoxValue(PythonArg),
   Imported(String),
   Attribute(Reg, String),
   Index(Reg, PythonArg),
