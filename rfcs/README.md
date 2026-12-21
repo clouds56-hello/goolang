@@ -293,3 +293,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0272](0272-python-typed-dict-get.md) | Infer TypedDict.get results | Implemented |
 | [0273](0273-python-iterable-items.md) | Accept Python iterables of known items | Implemented |
 | [0274](0274-python-cursor-calls.md) | Keep Python item types through iter and next | Implemented |
+| [0275](0275-python-enumerate-zip.md) | Preserve Python items through enumerate and zip | Proposed |
