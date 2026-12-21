@@ -1,6 +1,7 @@
 //! Resolve Python declarations after Goo aliases and ordinary imports.
 //! Two files can describe different subsets of a library's interface.
 
+mod iteration;
 mod overloads;
 mod reader;
 mod sources;
@@ -166,7 +167,7 @@ impl Interfaces {
     &self,
     scopes: &Scopes,
     name: &Ident,
-    arguments: impl FnOnce() -> Option<(Ty, Option<Ty>)>,
+    inferred_result: impl FnOnce(&str) -> Option<Ty>,
   ) -> Option<Arc<Callable>> {
     let path = scopes.python_member_path(&name.value, name.span)?;
     let file = self.files.get(&name.span.file);
@@ -191,26 +192,7 @@ impl Interfaces {
       (Some(constructor), _) => Some(constructor.clone()),
       (None, Some(sig)) => Some(sig),
       (None, None) => {
-        // Ask for evidence only for calls whose result depends on it.
-        let result = match path.as_str() {
-          "builtins.iter" => {
-            let (source, None) = arguments()? else {
-              return None;
-            };
-            let item = self.iteration_item(scopes, &source, name.span)?;
-            Ty::PythonIterator(Box::new(item))
-          }
-          "builtins.next" => {
-            let (Ty::PythonIterator(item), default) = arguments()? else {
-              return None;
-            };
-            match default {
-              None => *item,
-              Some(default) => item.with_python_default(default),
-            }
-          }
-          _ => return None,
-        };
+        let result = inferred_result(&path)?;
         Callable::live_result(path, result, None)
       }
     }
@@ -294,26 +276,6 @@ impl Interfaces {
       return self.sources(scopes, span)?.dict_item(path, key);
     }
     self.protocol(scopes, ty, span, "__getitem__", |m| m.getitem.as_ref())
-  }
-
-  // The iterator and subscript protocols are independent. In particular,
-  // Python mappings normally yield keys while indexing returns values.
-  pub fn loop_item(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Ty {
-    self
-      .iteration_item(scopes, ty, span)
-      .unwrap_or(Ty::PyObject)
-  }
-
-  fn iteration_item(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Ty> {
-    if let Some(item) = ty.python_item() {
-      return Some(item.clone());
-    }
-    let signature = self.protocol(scopes, ty, span, "__iter__", |m| m.iter.as_ref())?;
-    let selected = signature.select(0, &[], span, &[], |_, _| false).ok()?;
-    match selected.result {
-      Ty::PythonIterator(item) => Some(item.as_ref().clone()),
-      _ => None,
-    }
   }
 
   fn protocol(

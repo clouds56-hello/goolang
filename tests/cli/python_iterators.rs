@@ -157,12 +157,19 @@ fn live_iterators_obey_views_local_declarations_and_annotations() {
 }
 
 const PARAMETERS: &str = r#"
-use python::torch::nn::parameter::Parameter;
 use python::PyObject;
 
 multi fn known(p: Parameter) -> bool { true }
 multi fn known(p: TransformerEncoderLayer) -> bool { true }
+multi fn known(p: Tensor) -> bool { true }
 multi fn known(p: PyObject) -> bool { false }
+
+pub fn numbered(model: Encoder) -> [(int, TransformerEncoderLayer)] {
+  [(i, layer) for (i, layer) in py::enumerate(model.layers) if known(layer)]
+}
+pub fn checked(model: Encoder, gradients: Iterable<Tensor>) -> [bool] {
+  [known(p) && known(g) for ((_, p), g) in py::zip(model.named_parameters(), gradients)]
+}
 
 pub fn first(model: Encoder) -> TransformerEncoderLayer | None {
   for block in model.layers {
@@ -190,6 +197,10 @@ fn torch_encoder_loop_and_named_parameters_preserve_autograd() {
     .split_once("### Keep Python iterator items typed")
     .unwrap();
   let encoder = rfc_sample(guide, "rust");
+  let (_, pairs) = guide
+    .split_once("### Pair named parameters with gradients")
+    .unwrap();
+  let gradients = rfc_sample(pairs, "rust");
   let installed = torch_type_path();
   for discover in [false, true] {
     let paths = if discover { vec![&installed] } else { vec![] };
@@ -198,7 +209,12 @@ fn torch_encoder_loop_and_named_parameters_preserve_autograd() {
       "Goo.toml",
       &format!("[package]\nname='client'\n[python]\ntype_paths={paths:?}"),
     );
-    write(root, "src/main.goo", encoder);
+    let (source, script) = if discover {
+      (format!("{encoder}{gradients}"), rfc_sample(pairs, "python"))
+    } else {
+      (encoder.to_owned(), "")
+    };
+    write(root, "src/main.goo", &source);
     for host in hosts() {
       run_python_client(
         root,
@@ -206,7 +222,7 @@ fn torch_encoder_loop_and_named_parameters_preserve_autograd() {
         "blocks",
         ".",
         &format!(
-          "import sys\nsys.path.insert(0, '.')\n{}",
+          "import sys\nsys.path.insert(0, '.')\n{}\n{script}",
           rfc_sample(guide, "python")
         ),
       );
@@ -224,7 +240,7 @@ fn torch_encoder_loop_and_named_parameters_preserve_autograd() {
     write(
       root,
       "src/main.goo",
-      &format!("{encoder}{PARAMETERS}{declared}"),
+      &format!("{encoder}{gradients}{PARAMETERS}{declared}"),
     );
     let result = check_without_python(root);
     assert!(

@@ -8,11 +8,11 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-The [encoder comparison](../tests/fixtures/torch_iterators.py) reads
-PyTorch's named parameters and gradients. Pair them in a Goo loop
-with Python's `enumerate` and `zip`. Keep the names, parameters
-and gradient tensors typed while letting Python handle iteration,
-early exits and unequal input lengths.
+The [causal epoch](../workloads/causal_epoch/README.md) still passes
+its own lists of PyTorch parameters between Goo functions as
+`PyObject`. Give these internal lists and their gradient reads
+precise types. Preserve the public Python API, optimizer ordering,
+cleanup on failure and collective order across workers.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -892,6 +892,16 @@ with a `None` default. The [mixed client](../tests/cli/python_predictor.rs)
 returns the live first batch and its remaining cursor. Consuming
 both gives the same AdamW updates as a single loop. A missing
 field in the first batch leaves the next one available.
+
+### 97. Connect named parameters to the original gradients
+
+The [encoder client](python.md#pair-named-parameters-with-gradients)
+uses Python's `enumerate` and `zip` to match parameters to the
+output of `torch.autograd.grad`. The [comparison](../tests/fixtures/torch_iterators.py)
+checks each index, name, parameter and gradient after replacing a
+transformer block. [Protocol tests](../tests/fixtures/enumerate_zip.py)
+compare the remaining inputs with direct Python calls, including
+when unequal lengths cause a strict zip to raise.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -1,0 +1,65 @@
+use python::{PyObject, builtins as py};
+use python::builtins::{enumerate as indexed, zip as pair};
+use python::collections::abc::{Iterable, Iterator};
+use python::iterable_api::Batch;
+
+type Names = Iterable<str>;
+type Numbers = Iterable<int>;
+type Pairs = Iterator<(str, int)>;
+type Positions = Iterator<(int, str)>;
+
+multi fn kind(x: int) -> str { "int" }
+multi fn kind(x: str) -> str { "str" }
+multi fn kind(x: Batch) -> str { "batch" }
+multi fn kind(x: Pairs) -> str { "pairs" }
+multi fn kind(x: Positions) -> str { "positions" }
+multi fn kind(x: PyObject) -> str { "dynamic" }
+
+pub fn number(xs: Names, start: PyObject) -> Positions { indexed(xs, start) }
+pub fn positions(xs: Names, start: PyObject) -> [(int, str)] {
+  [(i, x.upper()) for (i, x) in indexed(xs, start: start)]
+}
+pub fn from_keywords(start: PyObject, source: PyObject) -> Positions {
+  py::enumerate(start: start(), iterable: source()$Names)
+}
+pub fn from_source(xs: Names) -> [(int, str)] {
+  [(i + 1n, x.upper()) for (i, x) in indexed(iterable: xs)]
+}
+pub fn first(a: Names, b: Numbers) -> (int, str, int) | None {
+  for (i, (name, value)) in indexed(pair(a, b, strict: true), start: -2) {
+    return (i, name.upper(), value + 1n);
+  }
+  None
+}
+pub fn delayed(a: PyObject, b: PyObject, strict: PyObject) -> Pairs {
+  py::zip(a()$Names, b()$Numbers, strict: strict())
+}
+pub fn joined(a: Names, b: Numbers, strict: bool) -> [(str, int)] {
+  [(name.upper(), n + 1n) for (name, n) in pair(a, b, strict: strict)]
+}
+pub fn short(a: Names, b: Numbers) -> [(str, int)] {
+  [item for item in pair(a, b)]
+}
+pub fn guarded(a: Names, b: Numbers, guard: PyObject) -> [int] {
+  [n for (key, n) in pair(a, b) if bool(guard(key))]
+}
+pub fn single(xs: Numbers) -> [(int,)] { [(n + 1n,) for (n,) in pair(xs)] }
+pub fn nested(a: Names, b: Numbers) -> (int, (str, int)) | None {
+  py::next(indexed(py::zip(a, b)), None)
+}
+pub fn matrix(a: Names, b: Iterable<Batch>, c: Numbers) -> [(str, Batch, int)] {
+  [(x.upper(), y, z + y["count"]) for (x, y, z) in pair(a, b, c, strict: true)]
+}
+pub fn mixed(xs: PyObject, rows: Iterable<Batch>) -> [(PyObject, Batch)] {
+  [(x, row) for (x, row) in pair(xs, rows) if kind(x) == "dynamic" && kind(row) == "batch"]
+}
+pub fn types(xs: Names, ns: Numbers, dyn: PyObject) -> [str] {
+  let saved = pair;
+  [kind(pair(xs, ns)), kind(indexed(xs)), kind(pair(xs)), kind(indexed(dyn)),
+    kind(pair(dyn, dyn)), kind(pair()), kind(saved(xs, ns)), kind(py::zip(*dyn)),
+    kind(py::enumerate(*dyn))]
+}
+pub fn shadow(xs: Names, indexed: PyObject) -> PyObject { indexed(xs) }
+pub fn unexpected(xs: Names) -> PyObject { indexed(xs, iterable: xs) }
+pub fn extra(xs: Names) -> PyObject { pair(xs, other: true) }
+pub fn forward(xs: Names, ns: Numbers) -> PyObject { pair(xs, ns, strict: true) }

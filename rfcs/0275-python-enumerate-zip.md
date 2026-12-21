@@ -1,6 +1,6 @@
 # RFC 0275 · Preserve Python items through enumerate and zip
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Goo enumerate and zip](0030-enumerate-zip.md), [Python iterators](0270-python-iterator-items.md), [Iterable items](0273-python-iterable-items.md), [Cursor calls](0274-python-cursor-calls.md)
 
@@ -102,4 +102,18 @@ arguments and supporting further adapters are separate decisions.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented after local discussion and Codex self-review.
+The [shared item lookup](../src/resolve/pyi/iteration.rs) handles
+loops, cursor calls and each source of an adapter. The checker
+leaves the actual calls to Python and requests type evidence only
+for arguments affecting the result.
+
+[Guide and client tests](../tests/cli/python_enumerate_zip.rs)
+check nested patterns, singleton tuples, aliases, dynamic columns,
+stored functions and explicit signatures. The [trace comparison](../tests/fixtures/enumerate_zip.py)
+matches CPython's call order, huge indices, strict errors and
+remaining inputs. Both hosts ran the [encoder client](../docs/python.md#pair-named-parameters-with-gradients)
+with installed PyTorch metadata and the [comparison](../tests/fixtures/torch_iterators.py)
+with both discovered and local signatures. All 36 parameter
+names, parameter identities and gradient identities matched in
+FP32 and FP64 on CPU before and after layer replacement.

@@ -39,6 +39,9 @@ def check(dtype):
     for handle in handles:
       handle.remove()
   assert torch.equal(actual, expected)
+  numbered = client.numbered(model)
+  assert [i for i, _ in numbered] == list(range(len(model.layers)))
+  assert all(layer is model.layers[i] for i, layer in numbered)
   names = list(model.named_parameters())
   assert len(names) == 36
   for (a, p), (b, q) in zip(client.named(model), names, strict=True):
@@ -49,6 +52,21 @@ def check(dtype):
   left = torch.autograd.grad(actual, [x, *weights], seed)
   right = torch.autograd.grad(expected, [x, *weights], seed)
   assert all(torch.equal(a, b) for a, b in zip(left, right, strict=True))
+  gradients = left[1:]
+  assert client.checked(model, gradients) == [True] * len(names)
+  rows = client.named_gradients(model, iter(gradients))
+  for i, (row, (name, p)) in enumerate(zip(rows, names, strict=True)):
+    index, label, weight, gradient = row
+    assert i == index and name == label
+    assert weight is p is model.get_parameter(label)
+    assert gradient is gradients[i]
+  for bad, error in [(gradients[:-1], ValueError), (gradients + (x,), ValueError), ([None], TypeError)]:
+    try:
+      client.named_gradients(model, bad)
+    except error:
+      pass
+    else:
+      raise AssertionError(("expected gradient mismatch", error))
 
 
 for dtype in [torch.float32, torch.float64]:

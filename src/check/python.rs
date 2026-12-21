@@ -40,23 +40,25 @@ impl related::Preview<'_, '_, '_> {
     {
       return env.python.invoke(env.scopes, function, name.span);
     }
-    env.python.function(env.scopes, name, || {
-      if !named.is_empty() || expanded(positional, named) {
+    env.python.function(env.scopes, name, |path| {
+      if expanded(positional, named) {
         return None;
       }
-      let (source, rest) = match first {
-        Some(ty) => (ty.clone(), positional),
-        None => {
-          let (arg, rest) = positional.split_first()?;
-          (self.expr(arg, locals).filter(related::usable_hint)?, rest)
-        }
-      };
-      let default = match rest {
-        [] => None,
-        [value] => Some(self.expr(value, locals).filter(related::usable_hint)?),
-        _ => return None,
-      };
-      Some((source, default))
+      let prefix = usize::from(first.is_some());
+      let count = prefix + positional.len();
+      env
+        .python
+        .iteration_result(env.scopes, name.span, path, count, named, |index| {
+          if index < prefix {
+            return first.cloned();
+          }
+          let expr = if index < count {
+            &positional[index - prefix]
+          } else {
+            &named[index - count].1
+          };
+          self.expr(expr, locals).filter(related::usable_hint)
+        })
     })
   }
 }

@@ -827,6 +827,50 @@ argument list keeps dynamic behavior. The
 reading the first [mixed batch](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict)
 preserves the tensors and leaves the same remaining batches.
 
+### Pair named parameters with gradients
+
+Use Python's `zip` when your project already supplies several
+iterators. In the [encoder example](#keep-python-iterator-items-typed),
+`named_parameters()` yields `(str, Parameter)`. Pair it with the
+gradient stream and number the results. Add this function to the
+same file with the [PyTorch sources](#use-an-installed-library)
+on the type path.
+
+```rust
+use python::builtins as py;
+use python::collections::abc::Iterable;
+use python::torch::nn::parameter::Parameter;
+
+pub fn named_gradients(
+  model: Encoder, gradients: Iterable<Tensor>
+) -> [(int, str, Parameter, Tensor)] {
+  let rows = py::zip(model.named_parameters(), gradients, strict: true);
+  [(i, name, p, g) for (i, ((name, p), g)) in py::enumerate(rows)]
+}
+```
+
+After rebuilding `blocks`, use the same `model` and `x` in Python.
+
+```python
+weights = tuple(model.parameters())
+loss = blocks.encode(model, x).square().sum()
+grads = torch.autograd.grad(loss, weights)
+rows = blocks.named_gradients(model, grads)
+for i, name, p, g in rows:
+  assert p is weights[i] is model.get_parameter(name)
+  assert g is grads[i]
+```
+
+`py::enumerate` preserves the item and adds an `int` index. Use
+`start: 1` for one-based numbering. A `py::zip` row has one field
+per input. Unknown columns stay `PyObject` alongside typed ones.
+The calls are lazy. The comprehension above collects the rows.
+Python stops at the shorter input by default. With `strict: true`
+it raises `ValueError` when it discovers unequal lengths. See
+[RFC 0275](../rfcs/0275-python-enumerate-zip.md) for call forms
+and [the gradient comparison](../tests/fixtures/torch_iterators.py)
+for checks after layer replacement.
+
 ## Unpack Python iterables
 
 Name each field when you know how many items to expect. This also
