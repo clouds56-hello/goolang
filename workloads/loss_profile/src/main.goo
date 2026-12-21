@@ -61,8 +61,8 @@ impl Step {
       self.model, self.optimizer, self.batches, loss_chunk_size: self.chunk,
       project_targets_only: self.project_targets_only,
     )?;
-    assert(int(result["tokens"]) == self.count && int(result["updates"]) == 1);
-    Result::Ok(float(result["loss"]))
+    assert(result["tokens"] == self.count && result["updates"] == 1);
+    Result::Ok(result["loss"])
   }
 
   fn measure(self, gpu: bool) -> Result<(), str> {

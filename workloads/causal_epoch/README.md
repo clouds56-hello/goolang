@@ -253,6 +253,38 @@ before cleanup. Resume at a complete optimizer step and give
 `advance` the remaining batches. The [rotary command](../rotary_train/README.md#stop-at-an-optimizer-update)
 also saves the model, optimizer, sampler position and random states.
 
+## Read epoch reports in Goo
+
+`train_epoch`, `train_parallel_epoch`, `evaluate` and `Progress.report()`
+return an [`EpochReport`](src/metrics.goo) on success. Import
+`causal_epoch::metrics::EpochReport` to name it in another package.
+Goo can also infer the type from a call such as
+`let report = evaluate(model, batches)?;`.
+
+| Read | Goo type | Meaning |
+| --- | --- | --- |
+| `report["batches"]`, `report["rows"]` | `int` | Batches and rows consumed |
+| `report["tokens"]`, `report["correct"]` | `int` | Scored targets and correct predictions |
+| `report["loss"]`, `report["accuracy"]` | `float` | Mean cross-entropy and fraction correct over scored targets |
+| `report["updates"]` | `int` | Optimizer steps, zero for validation |
+
+The [view](../../docs/python.md#declare-python-keys-in-goo) keeps
+the Python dictionary live. Reading `report["tokens"]` returns the
+current integer. If Python deletes the key or replaces it with a
+string, the next read raises `KeyError` or `TypeError` respectively.
+`report.get("tokens")` returns `int | None`.
+
+If a Goo wrapper returned `progress.report()` directly as
+`Result<PyObject, str>`, change its return type to
+`Result<EpochReport, str>`. To keep a dynamic wrapper, widen the
+successful value with `let report: PyObject = progress.report()?;`
+and return `Result::Ok(report)`. Python callers need no changes.
+
+The [runnable client](../../rfcs/0282-causal-epoch-reports.md#guide)
+evaluates the byte predictor. The [rotary command](../rotary_train/src/experiment.goo)
+checks the number of validation targets and prints the loss and
+correct count directly.
+
 ## Keep tensors typed inside the loop
 
 Keep the model, optimizer, data loader and callbacks in Python.
@@ -297,7 +329,7 @@ shows when to inspect a parameter's gradient.
 
 | Entry point | Python call | Checked Goo function type |
 | --- | --- | --- |
-| `train_epoch` and `train_parallel_epoch` | `on_update(report)` | `(py::dict) => ()` |
+| `train_epoch` and `train_parallel_epoch` | `on_update(report)` | `(EpochReport) => ()` |
 | `evaluate` | `on_batch(scores, targets)` | `(Tensor, Tensor) => ()` |
 | `score_completions` | `on_batch(records)` | `(py::list) => ()` |
 
@@ -318,10 +350,10 @@ function during setup so a bad reporter on one worker reaches the
   clipping. After the optimizer step, Goo calls `scheduler.step()`
   and then `on_update(report)` if supplied. The callback can inspect
   the normalized gradients or perform validation.
-- Both functions return a dictionary with `batches`, `rows`,
-  `tokens`, `correct`, `loss`, `accuracy` and `updates`. Loss and
-  accuracy use all scored tokens in the call. The callback receives
-  the statistics for its own group and the one-based update number.
+- Training and validation return a fresh [epoch report](#read-epoch-reports-in-goo)
+  with statistics over all scored tokens in the call. Each update
+  callback receives a separate dictionary for its own group and
+  the one-based update number.
 - [Validation](src/evaluation.goo) runs under `torch.no_grad()`
   and restores every module's training flag, including on failure.
   An optional `on_batch(scores, targets)` receives detached, shifted

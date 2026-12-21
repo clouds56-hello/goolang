@@ -24,13 +24,14 @@ fn check_epoch_parameter_types_without_python() {
 use python::builtins as py;
 use python::torch::Tensor;
 use evaluation::OnBatch;
+use metrics::EpochReport;
 use optimizer::{ModelParameter, OnUpdate, Updates};
 use parallel_plan::{Plan, Settings};
 use scoring::OnScores;
 
 fn setup(settings: Settings) -> Result<(Plan, Updates), str> { settings.prepare() }
 
-fn inspect(plan: Plan, steps: Updates, data: py::dict) {
+fn inspect(plan: Plan, steps: Updates, data: EpochReport) {
   for p in plan.weights { let trainable: bool = p.requires_grad; }
   for (index, p) in py::enumerate(plan.parameters, 4) {
     let slot: int = index;
@@ -78,7 +79,7 @@ fn complete(observer: OnScores, rows: py::list) {
     (
       "report(data)",
       r#"report("invalid")"#,
-      "expected builtins.dict, found str",
+      "expected EpochReport, found str",
     ),
     (
       "batch(scores, labels)",
@@ -97,6 +98,76 @@ fn complete(observer: OnScores, rows: py::list) {
     assert!(
       !output.status.success() && diagnostic.contains(message),
       "{diagnostic}"
+    );
+  }
+}
+
+const REPORT_GUIDE: &str = include_str!("../../rfcs/0282-causal-epoch-reports.md");
+const REPORT_CLIENT: &str = include_str!("../fixtures/epoch_reports.goo");
+
+fn report_project(root: &Path) {
+  let workloads = Path::new(env!("CARGO_MANIFEST_DIR")).join("workloads");
+  let manifest =
+    rfc_sample(REPORT_GUIDE, "toml").replace("../workloads", &workloads.to_string_lossy());
+  write(root, "Goo.toml", &manifest);
+  write(root, "src/main.goo", rfc_sample(REPORT_GUIDE, "rust"));
+}
+
+#[test]
+fn epoch_report_types_cross_a_package_boundary_without_python() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  report_project(root);
+  write(root, "src/client.goo", REPORT_CLIENT);
+  let output = check_without_python(root);
+  assert!(
+    output.status.success(),
+    "{}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  fails(root, &["check", "-t", "wasm"], "Python import");
+  for (expression, error) in [
+    (r#"report["loss"]"#, "expected int, found float"),
+    (r#"report["accuracy"]"#, "expected int, found float"),
+    (r#"report["missing"]"#, "expected int, found PyObject"),
+    (r#"report.get("tokens")"#, "expected int, found int | None"),
+    ("report[key]", "expected int, found PyObject"),
+  ] {
+    write(
+      root,
+      "src/invalid.goo",
+      &format!(
+        "use causal_epoch::metrics::EpochReport;\nfn read(report: EpochReport, key: str) -> int {{ {expression} }}"
+      ),
+    );
+    let output = check_without_python(root);
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+      !output.status.success() && message.contains(error),
+      "{message}"
+    );
+  }
+}
+
+#[test]
+#[ignore = "requires installed PyTorch"]
+fn torch_epoch_reports_keep_live_dictionaries_in_goo_clients() {
+  for host in hosts() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    report_project(root);
+    let target = if host == "extension" { "native" } else { host };
+    assert_eq!(
+      success(root, &["run", "-t", target, "."]),
+      rfc_sample(REPORT_GUIDE, "text")
+    );
+    write(root, "src/main.goo", REPORT_CLIENT);
+    run_python_client(
+      root,
+      host,
+      "client",
+      ".",
+      include_str!("../fixtures/epoch_reports.py"),
     );
   }
 }

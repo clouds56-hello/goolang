@@ -3,6 +3,7 @@ use python::builtins as py;
 use adapters::prepare;
 use initial::Start;
 use python::torch::optim::AdamW;
+use causal_epoch::metrics::EpochReport;
 use causal_epoch::training::Progress;
 use checkpoint::{Cursor, periodic};
 use causal_epoch::evaluation::evaluate;
@@ -102,15 +103,15 @@ impl Experiment {
     Result::Ok(progress)
   }
 
-  fn assess(self, epoch: int) -> Result<PyObject, str> {
+  fn assess(self, epoch: int) -> Result<EpochReport, str> {
     let report = evaluate(
       self.model, self.validation.loader(epoch), loss_chunk_size: self.options.loss_chunk_size,
       project_targets_only: self.options.project_targets_only,
     )?;
-    let targets = int(report["tokens"]);
+    let targets = report["tokens"];
     if targets != self.validation.targets { return Result::Err("incomplete evaluation"); }
-    let loss = float(report["loss"]);
-    let correct = int(report["correct"]);
+    let loss = report["loss"];
+    let correct = report["correct"];
     println(f"epoch {epoch}  loss {loss:.6f}  correct {correct}/{targets}");
     Result::Ok(report)
   }

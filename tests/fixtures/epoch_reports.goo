@@ -1,0 +1,30 @@
+use python::PyObject;
+use causal_epoch::training::{Progress, train_epoch};
+use causal_epoch::evaluation::evaluate;
+use causal_epoch::parallel::train_parallel_epoch;
+use causal_epoch::metrics::EpochReport;
+
+fn accumulated(progress: Progress) -> Result<EpochReport, str> { progress.report() }
+
+fn distributed(model: PyObject, optimizer: PyObject, batches: PyObject)
+  -> Result<EpochReport, PyObject> {
+  train_parallel_epoch(model, optimizer, batches)
+}
+
+#[python(raises)]
+pub fn cycle(model: PyObject, optimizer: PyObject, batches: PyObject, observer: PyObject)
+  -> Result<(EpochReport, EpochReport), str> {
+  let training = train_epoch(model, optimizer, batches, on_update: observer)?;
+  let validation = evaluate(model, batches)?;
+  Result::Ok((training, validation))
+}
+
+pub fn retain(report: EpochReport) -> EpochReport { report }
+
+pub fn counts(report: EpochReport) -> (int, int, int, int, int) {
+  return (report["batches"], report["rows"], report["tokens"], report["correct"], report["updates"]);
+}
+
+pub fn means(report: EpochReport) -> (float, float) {
+  return (report["loss"], report["accuracy"]);
+}

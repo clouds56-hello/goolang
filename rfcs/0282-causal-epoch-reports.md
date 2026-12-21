@@ -1,6 +1,6 @@
 # RFC 0282 · Carry typed epoch reports into rotary training
 
-**Status** Proposed
+**Status** Implemented
 **Opened** 2026-12-21
 **Related work** [Goo predictor client](0267-byte-predictor-view.md), [Epoch reporters](0280-causal-epoch-reporters.md), [Literal Python keys](0281-python-literal-key-signatures.md)
 
@@ -107,7 +107,9 @@ keys that have yet to be read.
 
 A Goo caller can infer the result, name `EpochReport` or widen a
 successful value to `PyObject`. Update explicit result types that
-previously wrapped `PyObject`. Python callers can still retain and
+previously wrapped `PyObject`, as shown in the
+[migration guide](../workloads/causal_epoch/README.md#read-epoch-reports-in-goo).
+Python callers can still retain and
 mutate a report. Later Goo reads see those changes and can raise
 `KeyError` or `TypeError`. A different report is produced for each
 completed group or epoch.
@@ -129,4 +131,27 @@ Those reports can be considered separately.
 
 ## Decision and evidence
 
-Awaiting implementation and review.
+Implemented. The [producer](../workloads/causal_epoch/src/metrics.goo)
+creates the dictionary once. The [update hook](../workloads/causal_epoch/src/optimizer.goo),
+[assessment](../workloads/rotary_train/src/experiment.goo) and
+[checkpoint writer](../workloads/rotary_train/src/checkpoint.goo)
+share the view. The [checkpoint reader](../workloads/rotary_train/src/validation.goo)
+keeps its exact dictionary check and handles missing or mistyped
+values within the existing progress check. Partial progress still
+uses raw sums.
+
+The [package tests](../tests/cli/python_epoch.rs) check the four
+entry points without Python and run the guide on both hosts.
+A [Goo client](../tests/fixtures/epoch_reports.goo) and a
+[Python model and optimizer](../tests/fixtures/epoch_reports.py)
+exercise report identity, independent group and epoch statistics,
+mutation and invalid values. The [worker tests](../tests/parallel_epoch.py)
+passed with the bytecode and extension ranks exchanged.
+
+On CPU the [four-epoch restart](../workloads/rotary_train/README.md#try-a-restart)
+matched the previous build at epochs two and four, including every
+saved tensor and scalar. In both directions the two hosts resumed
+the other build's epoch-two checkpoint and reached loss `2.878458`
+with 1,264 correct predictions out of 4,868. The [command tests](../tests/rotary_training.py)
+compare the reports with Python and check rejection of malformed
+reports without overwriting a good checkpoint.

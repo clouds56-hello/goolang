@@ -4,7 +4,7 @@ use python::{PyObject, torch, types};
 use python::builtins as py;
 use python::torch::distributed as dist;
 use batch::Batch;
-use metrics::Metrics;
+use metrics::{EpochReport, Metrics};
 use training::backward;
 use optimizer::Parameters;
 use parallel_plan::{Plan, Settings};
@@ -62,7 +62,7 @@ pub fn train_parallel_epoch(
   max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
   on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
   project_targets_only: bool = false,
-) -> Result<PyObject, PyObject> {
+) -> Result<EpochReport, PyObject> {
   if !bool(dist::is_available()) || !bool(dist::is_initialized()) ||
     str(dist::get_backend()) != "gloo" {
     return Result::Err(py::ValueError("parallel epochs need an initialized CPU Gloo process group"));

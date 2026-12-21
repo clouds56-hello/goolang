@@ -1,7 +1,17 @@
 // Only additive quantities cross batch boundaries. Compute means once
 // per report, weighted by the number of targets that were actually scored.
-use python::PyObject;
 use python::builtins as py;
+
+#[pyi]
+pub type EpochReport: py::dict {
+  "batches": int;
+  "rows": int;
+  "tokens": int;
+  "correct": int;
+  "loss": float;
+  "accuracy": float;
+  "updates": int;
+}
 
 pub struct Metrics {
   batches: int,
@@ -24,11 +34,11 @@ impl Metrics {
     }
   }
 
-  fn report(self, updates: int) -> Result<PyObject, str> {
+  fn report(self, updates: int) -> Result<EpochReport, str> {
     if self.tokens == 0 { return Result::Err("expected at least one scored target"); }
     Result::Ok(py::dict(
       batches: self.batches, rows: self.rows, tokens: self.tokens, correct: self.correct,
       loss: self.total / self.tokens, accuracy: self.correct / self.tokens, updates: updates,
-    ))
+    )$EpochReport)
   }
 }

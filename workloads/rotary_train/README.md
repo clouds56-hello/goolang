@@ -44,6 +44,12 @@ are short. This exercise checks a training pipeline and restart
 behavior. It gives little information about language quality on a
 larger corpus.
 
+The [experiment](src/experiment.goo) reads `report["tokens"]` and
+`report["correct"]` as integers and `report["loss"]` as a float.
+The [epoch package](../causal_epoch/README.md#read-epoch-reports-in-goo)
+declares the keys once. The command checks the target count before
+printing and saves the same Python dictionary in the checkpoint.
+
 ## Stream a collection of files
 
 For two long byte files, set `GOO_SAMPLER=stream`. The loader
@@ -844,7 +850,12 @@ include the CUDA generator state, and strict CUDA runs record the
 cuBLAS workspace setting. Use trusted files only.
 
 `goo.rotary_train` version 1 records a complete epoch with its
-training and validation reports. Version 2 records a partial epoch.
+training and validation reports. The [reader](src/validation.goo)
+checks the types and counts in both dictionaries, requires a finite
+nonnegative loss and verifies accuracy against the correct count.
+Missing or mistyped fields give `invalid checkpoint progress`.
+
+Version 2 records a partial epoch.
 Its `epoch` is the count of already validated training epochs.
 Its `partial` dictionary keeps the current epoch's update, batch,
 row, target and correct counts plus the unrounded loss sum. The

@@ -7,6 +7,7 @@ use python::torch::cuda;
 use experiment::Experiment;
 use adapters::{ADAPTED, adapted, snapshot};
 use validation::{canonical, check_state, count};
+use causal_epoch::metrics::EpochReport;
 use causal_epoch::training::Progress;
 
 const FORMAT: str = "goo.rotary_train";
@@ -112,7 +113,7 @@ fn write_state(job: Experiment, state: PyObject) {
   replace_file(job.options.save, (file: PyObject) => { torch::save(state, file); });
 }
 
-fn publish(job: Experiment, epoch: int, training: PyObject, validation: PyObject) {
+fn publish(job: Experiment, epoch: int, training: EpochReport, validation: EpochReport) {
   if job.options.save == "" { return; }
   write_state(job, py::dict(
     version: COMPLETE, epoch: epoch, updates: epoch * job.steps,

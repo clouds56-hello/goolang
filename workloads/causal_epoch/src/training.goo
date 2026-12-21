@@ -1,7 +1,7 @@
 use python::{PyObject, torch, types};
 use batch::Batch;
 use chunked::{Chunks, check_chunks};
-use metrics::Metrics;
+use metrics::{EpochReport, Metrics};
 use optimizer::Updates;
 
 fn backward(model: PyObject, batch: Batch, size: int, project_targets_only: bool) -> Result<Metrics, str> {
@@ -22,7 +22,7 @@ pub struct Progress {
 impl Progress {
   pub fn start() -> Self { Self { metrics: Metrics::zero(), updates: 0n } }
 
-  pub fn report(self) -> Result<PyObject, str> { self.metrics.report(self.updates) }
+  pub fn report(self) -> Result<EpochReport, str> { self.metrics.report(self.updates) }
 
   pub fn advance(
     self, model: PyObject, optimizer: PyObject, batches: PyObject,
@@ -73,7 +73,7 @@ pub fn train_epoch(
   max_grad_norm: float = 0.0, scheduler: PyObject = types::NoneType(),
   on_update: PyObject = types::NoneType(), loss_chunk_size: int = 0n,
   project_targets_only: bool = false,
-) -> Result<PyObject, str> {
+) -> Result<EpochReport, str> {
   Progress::start().advance(
     model, optimizer, batches, accumulate, max_grad_norm, scheduler, on_update,
     loss_chunk_size: loss_chunk_size, project_targets_only: project_targets_only,

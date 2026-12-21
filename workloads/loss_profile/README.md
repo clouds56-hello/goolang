@@ -3,7 +3,9 @@
 Choose a projection size for the [rotary trainer](../rotary_train/README.md#bound-output-memory).
 The [profile](src/main.goo) times a complete training step through
 the same [Goo loop](../causal_epoch/README.md#score-token-positions-in-chunks)
-on one fixed batch. Each position sees every vocabulary entry.
+on one fixed batch. It reads the [epoch report](../causal_epoch/README.md#read-epoch-reports-in-goo)
+to check the target count, one optimizer update and the loss on
+every repetition. Each position sees every vocabulary entry.
 A chunk of 64 at vocabulary 65,536 creates a 16 MiB FP32 score
 matrix. Scoring all 1,024 targets at once takes 256 MiB just for
 the shifted scores.

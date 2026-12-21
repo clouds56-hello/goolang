@@ -2,7 +2,7 @@ use python::{PyObject, torch};
 use python::builtins as py;
 use python::collections::abc::Iterable;
 use python::torch::{Tensor, nn};
-use metrics::Metrics;
+use metrics::{EpochReport, Metrics};
 
 // The optimizer retains the same objects, but backward and zero_grad
 // can replace the gradient between any two updates.
@@ -13,7 +13,7 @@ type ModelParameter: Tensor {
 }
 
 type Parameters = Iterable<ModelParameter>;
-type OnUpdate = (py::dict) => ();
+type OnUpdate = (EpochReport) => ();
 
 struct Updates {
   optimizer: PyObject,
@@ -107,8 +107,7 @@ impl Updates {
     if self.scheduler is not None { self.scheduler.step(); }
     let on_update = self.on_update;
     if on_update is not None {
-      let report = group.report(number)?;
-      on_update(report$py::dict);
+      on_update(group.report(number)?);
     }
     self.optimizer.zero_grad(set_to_none: true);
     Result::Ok(())

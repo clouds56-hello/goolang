@@ -1,6 +1,7 @@
 """Compare the Goo command with an ordinary DataLoader and Python update loop."""
 
 import argparse
+from collections import OrderedDict
 from contextlib import redirect_stdout
 from copy import deepcopy
 from functools import partial
@@ -368,13 +369,37 @@ def failures(folder, train, valid):
 
   bad = folder / "bad.pt"
   damaged = dict(resume, GOO_RESUME=str(bad))
+  invalid = "invalid checkpoint progress"
+  for name in ("training", "validation"):
+    report = load(target)[name]
+    for key in ("batches", "rows", "tokens", "correct", "loss", "accuracy", "updates"):
+      state = load(target)
+      del state[name][key]
+      torch.save(state, bad)
+      run(damaged, train, valid, error=invalid)
+      if executable.is_file() and name == "validation" and key == "loss":
+        run(damaged, train, valid, native=True, error=invalid)
+    state = load(target)
+    state[name] = OrderedDict(report)
+    torch.save(state, bad)
+    run(damaged, train, valid, error=invalid)
+  validation = load(target)["validation"]
   for keys, value, message in [
     (("format",), "other", "version 1"),
     (("version",), True, "version 1"),
     (("epoch",), True, "progress"),
     (("updates",), 7, "progress"),
-    (("training", "tokens"), 1, "progress"),
-    (("validation", "accuracy"), 2.0, "progress"),
+    (("training", "tokens"), 1, invalid),
+    (("training", "correct"), -1, invalid),
+    (("training", "loss"), 1, invalid),
+    (("training", "loss"), -0.5, invalid),
+    (("training", "loss"), float("inf"), invalid),
+    (("validation", "loss"), float("nan"), invalid),
+    (("validation", "tokens"), str(validation["tokens"]), invalid),
+    (("validation", "rows"), float(validation["rows"]), invalid),
+    (("validation", "correct"), validation["tokens"] + 1, invalid),
+    (("validation", "accuracy"), 2.0, invalid),
+    (("validation", "updates"), False, invalid),
     (("settings", "deterministic"), 1, changed),
     (("cpu_rng",), torch.zeros(3, dtype=torch.uint8), "random state"),
     (("model", "tokens.weight"), torch.zeros(3), "weights"),
@@ -391,6 +416,8 @@ def failures(folder, train, valid):
     parent[keys[-1]] = value
     torch.save(state, bad)
     run(damaged, train, valid, error=message)
+    if executable.is_file() and keys == ("validation", "updates"):
+      run(damaged, train, valid, native=True, error=message)
   assert target.read_bytes() == original
 
   files = set(folder.iterdir())

@@ -8,10 +8,10 @@ tensor storage, autograd and the default optimizer.
 
 ## What comes next
 
-Follow an epoch report into the [rotary experiment](../workloads/rotary_train/src/experiment.goo).
-Check how Goo consumers can read `tokens`, `loss` and `correct`
-with their original types while Python keeps the same live dictionary.
-Compare the resulting reports and validation decisions with Python.
+Follow `group["params"]` from a PyTorch optimizer into the
+[epoch setup](../workloads/causal_epoch/src/optimizer.goo).
+Check which types Goo can keep while preserving parameter identity,
+group order, custom optimizers and the existing validation errors.
 The new trainer checkpoint and file-split experiment remain on hold.
 
 The [CUDA checks](../workloads/byte_lm/README.md#check-attention-on-cuda)
@@ -959,6 +959,16 @@ gives each read its own result type. A public view carries those
 types to the package consuming a live dictionary. The
 [interface tests](../tests/cli/python_literal_keys.rs) check that
 subscripts and `get` see changes made through other Python references.
+
+### 104. Read typed epoch reports in the rotary experiment
+
+The [epoch loop](../workloads/causal_epoch/README.md#read-epoch-reports-in-goo)
+exports one `EpochReport` for training, validation and update hooks.
+The [experiment](../workloads/rotary_train/src/experiment.goo) and
+[profiler](../workloads/loss_profile/src/main.goo) read the counts
+and loss directly. [Restart tests](../tests/rotary_training.py)
+compare the saved reports with Python and reject missing or
+mistyped fields before resuming.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

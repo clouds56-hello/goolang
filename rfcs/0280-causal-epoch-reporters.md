@@ -122,6 +122,9 @@ a new public reporting API would require separate design choices.
 
 ## Decision and evidence
 
+[RFC 0282](0282-causal-epoch-reports.md) gives the update dictionary
+the `EpochReport` view while retaining the Python calling convention.
+
 Implemented. The [optimizer](../workloads/causal_epoch/src/optimizer.goo)
 retains an optional function after validating the Python object.
 [Setup](../workloads/causal_epoch/src/parallel_plan.goo) returns the

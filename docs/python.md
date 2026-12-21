@@ -503,8 +503,9 @@ A value of the wrong type raises `TypeError` when read.
   class check cannot distinguish them in a union.
 
 See [RFC 0281](../rfcs/0281-python-literal-key-signatures.md#guide)
-for a function returning the view. If a Python library already
-describes its keys, use its `TypedDict` directly.
+for a function returning the view. The [epoch package](../workloads/causal_epoch/README.md#read-epoch-reports-in-goo)
+uses the same approach for PyTorch training and validation reports.
+If a Python library already describes its keys, use its `TypedDict` directly.
 
 ## Read a Python TypedDict
 
