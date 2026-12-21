@@ -5,7 +5,7 @@ mod convert;
 pub use convert::text_escapes;
 mod format;
 pub use format::FieldFormat;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 pub use format::FormatSpec;
 mod integer_bytes;
 pub use integer_bytes::IntegerFormat;
@@ -28,7 +28,7 @@ pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 macro_rules! opcodes {
   ($name:ident { $($field:ident),+ $(,)? }) => {
     #[repr(u8)]
-    #[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+    #[cfg_attr(compiler_host, derive(serde::Serialize))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum $name { $($field),+ }
 
@@ -176,7 +176,7 @@ impl Kind {
 }
 
 /// Operand representations for the three-argument form of pow.
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModularPower {
   pub base: Kind,
@@ -211,7 +211,7 @@ impl ModularPower {
 
 /// The two components have the same type. Preserve both input kinds
 /// so Wasm can use i32 operands directly without allocating boxes.
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Divmod {
   pub lhs: Kind,
@@ -243,7 +243,7 @@ impl Divmod {
   }
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Primitive {
   pub op: Operation,
@@ -372,11 +372,11 @@ impl Primitive {
 
 // Float bits distinguish the signs of zero and allow deterministic constant
 // interning. Language equality is implemented by compare, separately.
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scalar {
   I32(i32),
-  Int(#[cfg_attr(not(target_arch = "wasm32"), serde(serialize_with = "decimal"))] BigInt),
+  Int(#[cfg_attr(compiler_host, serde(serialize_with = "decimal"))] BigInt),
   Float(u64),
   Complex(u64, u64),
   Bool(bool),
@@ -385,7 +385,7 @@ pub enum Scalar {
   None,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 fn decimal<S: serde::Serializer>(
   n: &BigInt,
   serializer: S,
@@ -549,7 +549,7 @@ opcodes!(Access {
   Index
 });
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Table {
   pub form: Collection,
@@ -733,7 +733,7 @@ opcodes!(HexOutput {
   ByteArray
 });
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hex {
   pub source: TextSource,
@@ -770,7 +770,7 @@ impl crate::character::CharacterTest {
   }
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextPattern {
   Sequence,
@@ -782,7 +782,7 @@ pub enum TextPattern {
   Mixed,
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Text {
   pub method: TextMethod,

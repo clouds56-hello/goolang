@@ -11,7 +11,7 @@ use flags::*;
 #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
 const CHANGES: &[u32] = include!(concat!(env!("OUT_DIR"), "/properties.rs"));
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CharacterTest {
   pub op: Operation,
@@ -104,7 +104,7 @@ impl CharacterTest {
 
   /// Intervals for CPython's string and byte matchers. For title
   /// checks this gives the valid first element of a cased run.
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(compiler_host)]
   pub fn ranges(self, unicode: bool) -> Vec<(char, char)> {
     if unicode {
       debug_assert!(self.needs_table());
@@ -116,7 +116,7 @@ impl CharacterTest {
   }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 pub fn cased_ranges(unicode: bool) -> Vec<(char, char)> {
   if unicode {
     ranges(CASED)
@@ -125,12 +125,12 @@ pub fn cased_ranges(unicode: bool) -> Vec<(char, char)> {
   }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 pub fn identifier_continuations() -> Vec<(char, char)> {
   ranges(IDENT_CONTINUE)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 fn ranges(mask: u16) -> Vec<(char, char)> {
   intervals(
     CHANGES
@@ -139,7 +139,7 @@ fn ranges(mask: u16) -> Vec<(char, char)> {
   )
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 fn intervals(changes: impl Iterator<Item = (u32, bool)>) -> Vec<(char, char)> {
   let mut result = Vec::new();
   let mut start = None;

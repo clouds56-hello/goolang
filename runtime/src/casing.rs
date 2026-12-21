@@ -17,7 +17,7 @@ pub struct Mapping {
 include!(concat!(env!("OUT_DIR"), "/casing.rs"));
 
 impl Mapping {
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(compiler_host)]
   pub fn simple(&self) -> impl Iterator<Item = (char, char)> + '_ {
     self.runs.iter().flat_map(|&(start, end, step, delta)| {
       (start..=end).step_by(step as usize).map(move |n| {

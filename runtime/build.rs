@@ -9,6 +9,14 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 fn main() {
+  // A browser can host the compiler itself. Its embedded runtime
+  // variants still omit the compiler's formatting and IR metadata.
+  println!("cargo:rustc-check-cfg=cfg(compiler_host)");
+  if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32")
+    || env::var_os("CARGO_FEATURE_COMPILER").is_some()
+  {
+    println!("cargo:rustc-cfg=compiler_host");
+  }
   println!("cargo:rerun-if-changed=build.rs");
   println!("cargo:rerun-if-changed=src/character/flags.rs");
   println!("cargo:rerun-if-changed=data/DerivedNumericType-16.0.0.txt");

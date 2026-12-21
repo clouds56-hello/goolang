@@ -419,7 +419,16 @@ impl Assembler {
     out
   }
 
-  pub fn finish(mut self) -> Result<(Vec<u8>, u32, Vec<u8>)> {
+  pub fn finish(self) -> Result<(Vec<u8>, u32, Vec<u8>)> {
+    self.finish_with(|_, _, _| {})
+  }
+
+  // Observe the final word offsets, after resolving variable-width jumps.
+  // Caches take up space but are never executed as separate instructions.
+  pub fn finish_with(
+    mut self,
+    mut visit: impl FnMut(usize, Byte, u32),
+  ) -> Result<(Vec<u8>, u32, Vec<u8>)> {
     self.protect(None, 0);
     let offsets = self.resolve()?;
     let stack_size = self.stack_size()?;
@@ -427,11 +436,13 @@ impl Assembler {
     let mut bytes = Vec::new();
     for inst in self.instructions {
       for prefix in (1..=inst.prefixes()).rev() {
+        visit(bytes.len(), Byte::ExtendedArg, inst.arg >> (prefix * 8));
         bytes.extend([
           Byte::ExtendedArg.id(self.version),
           (inst.arg >> (prefix * 8)) as u8,
         ]);
       }
+      visit(bytes.len(), inst.op, inst.arg);
       bytes.extend([inst.op.id(self.version), inst.arg as u8]);
       bytes.resize(bytes.len() + 2 * inst.op.caches(self.version) as usize, 0);
     }

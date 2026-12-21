@@ -3,7 +3,7 @@
 
 #![deny(unsafe_code)]
 
-#[cfg(any(target_arch = "wasm32", feature = "native"))]
+#[cfg(any(not(compiler_host), feature = "native"))]
 mod heap;
 
 /// Public host functions provided by every WebAssembly module.
@@ -18,10 +18,7 @@ pub const HOST_FUNCTIONS: &[&str] = &[
 #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
 pub mod casing;
 pub mod character;
-#[cfg(any(
-  all(target_arch = "wasm32", feature = "primitives"),
-  feature = "native"
-))]
+#[cfg(any(all(not(compiler_host), feature = "primitives"), feature = "native"))]
 mod evaluate;
 pub mod hex;
 mod scalar;
@@ -30,7 +27,7 @@ pub mod translation;
 /// First code point of every Unicode 16.0 decimal digit group.
 pub const DECIMAL_ZEROES: &[u32] = include!(concat!(env!("OUT_DIR"), "/decimal.rs"));
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 pub use scalar::FormatSpec;
 pub use scalar::{
   Access, Collection, Divmod, FieldFormat, Hex, HexOutput, IntegerBytes, IntegerFormat, Kind,

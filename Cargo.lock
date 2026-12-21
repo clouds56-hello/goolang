@@ -286,6 +286,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "goo-site-compiler"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "goolang",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "goolang"
 version = "0.1.0"
 dependencies = [

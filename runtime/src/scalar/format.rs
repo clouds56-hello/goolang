@@ -17,12 +17,12 @@ fn real_style(style: char) -> bool {
   )
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 mod spec;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(compiler_host)]
 pub use spec::FormatSpec;
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Align {
   Left,
@@ -31,7 +31,7 @@ enum Align {
   AfterSign,
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), derive(serde::Serialize))]
+#[cfg_attr(compiler_host, derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldFormat {
   pub kind: Kind,

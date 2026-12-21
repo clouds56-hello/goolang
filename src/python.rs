@@ -4,9 +4,11 @@
 mod assembler;
 mod emit;
 mod inputs;
+mod listing;
 mod marshal;
 mod parameters;
 mod stubs;
+pub use listing::{FunctionListing, inspect};
 pub(crate) use parameters::Parameters;
 pub use parameters::is_keyword;
 pub use stubs::{STUB_HEADER, emit_stub};
@@ -35,19 +37,20 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
 }
 
 pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
-  emit_module(program, version, None)
+  emit_module(program, version, None, None)
 }
 
 /// Assemble all selected tests once. Each invocation supplies a test name
 /// in `argv[1]` so an exception cannot stop later tests from being run.
 pub fn emit_tests(suite: &crate::TestSuite, version: Version) -> Result<Vec<u8>> {
-  emit_module(&suite.program, version, Some(suite))
+  emit_module(&suite.program, version, Some(suite), None)
 }
 
 fn emit_module(
   program: &Program,
   version: Version,
   tests: Option<&crate::TestSuite>,
+  mut listing: Option<&mut Vec<FunctionListing>>,
 ) -> Result<Vec<u8>> {
   let (prepared, callables) = crate::ir::callables::prepare(program);
   let program = prepared.as_ref();
@@ -196,7 +199,7 @@ fn emit_module(
     module.link_tab_checks(&f)?;
     module.link_translations(&f)?;
     module.link_hex_checks(&f)?;
-    module.define(&internal, f.finish()?);
+    module.define(&internal, f.finish_recording(listing.as_deref_mut())?);
     if function.public || program.entry == Some(id) {
       inputs.prepare(&mut module, &function.params)?;
       let public = wrapper(function, &internal, version, &inputs);
@@ -588,12 +591,30 @@ impl Builder {
     self.asm.op(RaiseVarargs, 1);
   }
 
-  fn finish(mut self) -> Result<Code> {
+  fn finish(self) -> Result<Code> {
+    self.finish_recording(None)
+  }
+
+  fn finish_recording(mut self, listing: Option<&mut Vec<FunctionListing>>) -> Result<Code> {
     // A concrete final instruction also gives unreachable forward jumps a
     // valid destination after the last return in a structured branch.
     self.literal(Literal::None);
     self.asm.op(ReturnValue, 0);
-    (self.code.bytecode, self.code.stack, self.code.exceptions) = self.asm.finish()?;
+    (self.code.bytecode, self.code.stack, self.code.exceptions) = match listing {
+      None => self.asm.finish()?,
+      Some(output) => {
+        let mut body = String::new();
+        let assembled = self.asm.finish_with(|offset, op, arg| {
+          listing::instruction(&mut body, &self.code, offset, op, arg);
+        })?;
+        output.push(FunctionListing {
+          name: self.code.name.clone(),
+          bytes: assembled.0.len(),
+          body,
+        });
+        assembled
+      }
+    };
     Ok(self.code)
   }
 }

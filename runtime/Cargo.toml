@@ -9,6 +9,7 @@ description = "Goolang shared value semantics and embedded wasm32 runtime"
 primitives = []
 unicode = ["primitives"]
 native = ["unicode"]
+compiler = ["unicode", "dep:serde"]
 
 [dependencies]
 memchr = { version = "2", default-features = false }
@@ -25,3 +26,6 @@ unicode-general-category = "=1.1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
