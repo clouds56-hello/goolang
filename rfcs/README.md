@@ -295,3 +295,4 @@ Use an RFC for changes to syntax, type rules, observable behavior, package bound
 | [0274](0274-python-cursor-calls.md) | Keep Python item types through iter and next | Implemented |
 | [0275](0275-python-enumerate-zip.md) | Preserve Python items through enumerate and zip | Implemented |
 | [0276](0276-causal-epoch-parameters.md) | Keep PyTorch parameters and optional gradients typed during an epoch | Implemented |
+| [0277](0277-python-metaclass-stubs.md) | Resolve inherited Python members through plain metaclass stubs and scalar re-exports | Proposed |
