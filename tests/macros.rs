@@ -50,41 +50,43 @@ fn invalid_macros_are_rejected_before_runtime() {
       "compile-time macro",
     ),
     ("macro _() {}", "macro needs a name"),
-    ("fn f() { @m(); }", "unknown macro `m`"),
-    ("@m fn f() {}", "invokes an expression macro"),
+    ("fn f() { #m(); }", "unknown macro `m`"),
+    ("#m fn f() {}", "expected `[` after `#`"),
+    ("@m fn f() {}", "expected an attribute"),
+    ("macro m() { 1 } fn f() { @m(); }", "use `#name(...)`"),
     ("macro m() {} #[m] fn f() {}", "is an expression macro"),
     (
-      "macro m($f: FunctionDecl) { $f.body } fn f() { @m(); }",
+      "macro m($f: FunctionDecl) { $f.body } fn f() { #m(); }",
       "is a declaration macro",
     ),
     (
-      "macro m($x) { $x } fn f() { @m(); }",
+      "macro m($x) { $x } fn f() { #m(); }",
       "missing argument `x`",
     ),
     (
-      "macro m($x) { $x } fn f() { @m(1, 2); }",
+      "macro m($x) { $x } fn f() { #m(1, 2); }",
       "too many arguments",
     ),
     (
-      "macro m($x) { $x } fn f() { @m(z: 2); }",
+      "macro m($x) { $x } fn f() { #m(z: 2); }",
       "unknown macro argument",
     ),
     (
-      "macro m($x) { $x } fn f() { @m(1, x: 2); }",
+      "macro m($x) { $x } fn f() { #m(1, x: 2); }",
       "duplicate macro argument",
     ),
     (
-      "macro m($x) { $x } fn f() { @m(...(1,)); }",
+      "macro m($x) { $x } fn f() { #m(...(1,)); }",
       "cannot use tuple spread",
     ),
     (
-      "macro m($x, $y) { $x } fn f() { @m(y: 1, 2); }",
+      "macro m($x, $y) { $x } fn f() { #m(y: 1, 2); }",
       "must precede named",
     ),
-    ("macro m($x) { $x } fn f() { @m; }", "expected `(`"),
-    ("macro m() { @m() } fn f() { @m(); }", "recursive expansion"),
+    ("macro m($x) { $x } fn f() { #m; }", "expected `(`"),
+    ("macro m() { #m() } fn f() { #m(); }", "recursive expansion"),
     (
-      "macro a() { @b() } macro b() { @a() } fn f() { @a(); }",
+      "macro a() { #b() } macro b() { #a() } fn f() { #a(); }",
       "recursive expansion",
     ),
     (
@@ -92,19 +94,19 @@ fn invalid_macros_are_rejected_before_runtime() {
       "missing argument `n`",
     ),
     (
-      "macro m() { let y: T = 3; } fn f<T>() { @m(); }",
+      "macro m() { let y: T = 3; } fn f<T>() { #m(); }",
       "unknown type `T`",
     ),
     (
-      "macro m() { let x = 1; x } fn f() { @m(); x; }",
+      "macro m() { let x = 1; x } fn f() { #m(); x; }",
       "unknown name `x`",
     ),
     (
-      "macro m() { x = 1; } fn f() { let mut x = 2; @m(); }",
+      "macro m() { x = 1; } fn f() { let mut x = 2; #m(); }",
       "unknown local `x`",
     ),
     (
-      "macro m() { println(1); } #[kernel] pub fn f(x: float) -> float { @m(); x }",
+      "macro m() { println(1); } #[kernel] pub fn f(x: float) -> float { #m(); x }",
       "unsupported operation",
     ),
     ("#[kernel] #[test] fn f() {}", "both a test and a kernel"),
@@ -116,19 +118,19 @@ fn invalid_macros_are_rejected_before_runtime() {
 
 #[test]
 fn limits_apply_to_expanded_syntax_and_repeated_arguments() {
-  let double = format!("{}1{}", "@double(".repeat(30), ")".repeat(30));
+  let double = format!("{}1{}", "#double(".repeat(30), ")".repeat(30));
   reject(
     &format!("macro double($x) {{ $x + $x }} fn f() {{ {double}; }}"),
     "size limit",
   );
-  let tall = format!("{}1{}", "@next(".repeat(30), ")".repeat(30));
+  let tall = format!("{}1{}", "#next(".repeat(30), ")".repeat(30));
   reject(
     &format!("macro next($x) {{ $x + 1 + 1 + 1 }} fn f() {{ {tall}; }}"),
     "nesting limit",
   );
-  let mut chain = "fn f() { @step_0(); }".to_owned();
+  let mut chain = "fn f() { #step_0(); }".to_owned();
   for n in 0..50 {
-    chain.push_str(&format!("macro step_{n}() {{ @step_{}() }}", n + 1));
+    chain.push_str(&format!("macro step_{n}() {{ #step_{}() }}", n + 1));
   }
   reject(&chain, "expansion limit");
   let stack = "#[wrap] ".repeat(1000);
@@ -138,7 +140,7 @@ fn limits_apply_to_expanded_syntax_and_repeated_arguments() {
     ),
     "nesting limit",
   );
-  let calls = "@zero(); ".repeat(4200);
+  let calls = "#zero(); ".repeat(4200);
   reject(
     &format!("macro zero() {{ 0 }} fn f() {{ {calls} }}"),
     "expansion limit",
@@ -148,22 +150,22 @@ fn limits_apply_to_expanded_syntax_and_repeated_arguments() {
 #[test]
 fn diagnostics_follow_the_origin_of_spliced_expressions() {
   for (source, sites) in [
-    ("macro id($x) { $x } fn f() { @id(missing); }", vec![]),
+    ("macro id($x) { $x } fn f() { #id(missing); }", vec![]),
     (
       "macro wrap($f: FunctionDecl) { $f.body } #[wrap] fn f() { missing; }",
       vec![],
     ),
     (
-      "macro id($x) { $x } macro bad() { missing } fn f() { @id(@bad()); }",
+      "macro id($x) { $x } macro bad() { missing } fn f() { #id(#bad()); }",
       vec!["bad"],
     ),
     (
-      "macro fail() { missing } const N: i32 = @fail();",
+      "macro fail() { missing } const N: i32 = #fail();",
       vec!["fail"],
     ),
-    ("macro bad() { @bad() } fn f() { @bad(); }", vec!["bad"]),
+    ("macro bad() { #bad() } fn f() { #bad(); }", vec!["bad"]),
     (
-      "macro bad() { @id(typo: 1) } macro id($x) { $x } fn f() { @bad(); }",
+      "macro bad() { #id(typo: 1) } macro id($x) { $x } fn f() { #bad(); }",
       vec!["bad"],
     ),
   ] {
@@ -185,12 +187,12 @@ fn nested_expressions_and_statement_blocks_share_the_expansion_depth_limit() {
     ("int(", ")"),
     ("match 1 { _ => ", " }"),
   ] {
-    let mut source = "fn main() { @step_0(); }".to_owned();
+    let mut source = "fn main() { #step_0(); }".to_owned();
     let open = prefix.repeat(55);
     let close = suffix.repeat(55);
     for n in 0..31 {
       source.push_str(&format!(
-        "macro step_{n}() {{ {open}@step_{}(){close} }}",
+        "macro step_{n}() {{ {open}#step_{}(){close} }}",
         n + 1
       ));
     }
@@ -202,7 +204,7 @@ fn nested_expressions_and_statement_blocks_share_the_expansion_depth_limit() {
 #[test]
 fn standalone_parse_expands_the_same_templates() {
   let module =
-    goolang::parse("fn main() { println(@square(3)); } macro square($x) { $x * $x }").unwrap();
+    goolang::parse("fn main() { println(#square(3)); } macro square($x) { $x * $x }").unwrap();
   assert_eq!(module.items.len(), 1);
   assert!(goolang::check(&module).unwrap().entry.is_some());
   Package::single("fn macro() -> i32 { 1 } fn main() { println(macro()); }")
@@ -212,9 +214,9 @@ fn standalone_parse_expands_the_same_templates() {
 
 #[test]
 fn macro_inputs_at_the_source_nesting_limit_do_not_overflow_the_compiler() {
-  for (op, suffix, count) in [("@id(", ")", 59), ("int(", ")", 60)] {
+  for (op, suffix, count) in [("#id(", ")", 59), ("int(", ")", 60)] {
     let expr = format!("{}1{}", op.repeat(count), suffix.repeat(count));
-    let text = format!("macro id($x) {{ $x }} fn main() {{ println(@id({expr})); }}");
+    let text = format!("macro id($x) {{ $x }} fn main() {{ println(#id({expr})); }}");
     let package = Package::single(text);
     package
       .check()
@@ -243,15 +245,15 @@ fn ascription_and_type_arguments_reject_conflicts_and_missing_escapes() {
     ("macro m<$T, $T>() { 1 }", "duplicate macro parameter"),
     ("macro m<$_>() { 1 }", "type parameter needs a name"),
     (
-      "macro m<$T>() { 1 } fn f() { @m(); }",
+      "macro m<$T>() { 1 } fn f() { #m(); }",
       "expects 1 type argument",
     ),
     (
-      "macro m() { 1 } fn f() { @m::<int>(); }",
+      "macro m() { 1 } fn f() { #m::<int>(); }",
       "expects 0 type arguments",
     ),
     (
-      "macro m<$T>($x) { $x$$$T } fn f() { @m::<str>(true); }",
+      "macro m<$T>($x) { $x$$$T } fn f() { #m::<str>(true); }",
       "expected str, found bool",
     ),
   ] {
@@ -262,10 +264,10 @@ fn ascription_and_type_arguments_reject_conflicts_and_missing_escapes() {
 #[test]
 fn ascription_type_captures_share_the_expansion_limits() {
   for (argument, message) in [("($T, $T)", "size limit"), ("[[[[$T]]]]", "nesting limit")] {
-    let mut source = "fn main() { @m0::<int>(); }".to_owned();
+    let mut source = "fn main() { #m0::<int>(); }".to_owned();
     for n in 0..25 {
       source.push_str(&format!(
-        "macro m{n}<$T>() {{ @m{}::<{argument}>() }}",
+        "macro m{n}<$T>() {{ #m{}::<{argument}>() }}",
         n + 1
       ));
     }

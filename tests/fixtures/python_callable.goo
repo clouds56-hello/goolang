@@ -32,7 +32,7 @@ pub fn lookup(layer: PyObject) -> [int] {
 }
 
 pub fn independent(a: PyObject, b: PyObject) -> (int, int, int) {
-  let first = @checked::<Unary>(a);
+  let first = #checked::<Unary>(a);
   let second = keep(b);
   (apply(first, 1), apply(second, 2), apply(first, 3))
 }

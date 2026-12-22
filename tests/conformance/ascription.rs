@@ -40,15 +40,15 @@ fn conversions_and_typed_template_arguments_compose() {
     r#"
     macro cast<$T>($value) { $value.as::<$T>() }
     macro typed<$T>($value) { $value$$$T }
-    macro rows<$T>($arg) { @typed::<[$T]>($arg) }
+    macro rows<$T>($arg) { #typed::<[$T]>($arg) }
     macro returns<$T>($f: FunctionDecl) { $f.body$$$T }
     macro after($x) { if false { println(0); } $x }
     #[returns::<int>]
     fn number() -> int { 91 }
     fn main() {
-      let row = @rows::<int>([number(), 0]);
-      let n = @cast::<int>("42");
-      println(@after(row[0]), n.as::<i32>(), n.as::<str>().len());
+      let row = #rows::<int>([number(), 0]);
+      let n = #cast::<int>("42");
+      println(#after(row[0]), n.as::<i32>(), n.as::<str>().len());
       assert(n.as::<float>() == float(n));
       assert(n.as::<complex>() == complex(n));
       assert(n.as::<bool>() && !row[1].as::<bool>());
@@ -57,7 +57,7 @@ fn conversions_and_typed_template_arguments_compose() {
       assert([65, 66].as::<bytes>() == b"AB");
       assert([].as::<bytes>() == b"");
       assert(range(3).as::<bytes>() == bytes(range(3)));
-      let f = @typed::<(int) => int>(x => x + 1);
+      let f = #typed::<(int) => int>(x => x + 1);
       println(f(n));
     }
     "#,

@@ -18,7 +18,7 @@ can express the operation once in Goo and expand it before type checking.
 #[trace]
 #[scale(by: 3)]
 fn predict(x: i32) -> i32 {
-  @debug(x + 1)
+  #debug(x + 1)
 }
 
 fn main() {
@@ -47,7 +47,7 @@ value 7
 21
 ```
 
-`@trace(predict)` asks for an expression macro. Write `#[trace]` above
+`#trace(predict)` asks for an expression macro. Write `#[trace]` above
 the function so the compiler supplies the declaration. For a definition
 in `logging.goo`, use `use logging::trace;` or `#[logging::trace]`.
 Expose it to a dependent package with `pub macro`.
@@ -63,7 +63,7 @@ Expose it to a dependent package with `pub macro`.
   describe syntax and introduce no runtime types. Dollar names are
   local to their template. Reject unknown, duplicate or misplaced
   parameters, and uses of `$` outside a macro.
-- Invoke an expression macro with `@name(args)`. Keep `@` in patterns.
+- Invoke an expression macro with `#name(args)`. Keep `@` in patterns.
   Accept explicit positional arguments followed by named arguments,
   using `name: expr`. All parameters must be provided exactly once.
   A syntactic capture can represent a literal, a block, a closure or
@@ -128,6 +128,8 @@ invocations recognizable even at the start of a statement.
 
 ## Compatibility
 
+Expression macros now use `#name(...)`. Replace the old `@` prefix on
+expression macros. Keep `@` between a binding and its pattern.
 Existing `#[test]`, `#[kernel]`, `#[protocol(...)]` and pattern bindings
 continue to work. A function named `macro` is still legal. No ordinary
 call implicitly invokes a macro. Existing binary interfaces stay intact.
@@ -149,7 +151,9 @@ templates.
 
 ## Decision and evidence
 
-The design discussion selected `@name(...)` for explicit invocations,
+The revised design groups both kinds of macro under `#`. The token
+after it distinguishes an expression name from an attribute bracket.
+The design discussion selected `#name(...)` for explicit invocations,
 `$name` for macro variables and `#[name]` for declarations. A single
 template system makes the implicit declaration argument the visible
 distinction between the two forms.

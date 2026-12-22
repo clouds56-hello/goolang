@@ -16,7 +16,7 @@ fn templates_keep_definition_imports_and_arguments_keep_caller_bindings() {
     "src/tools.goo",
     r#"
     macro combine($arg) {
-      let value = @inner(1);
+      let value = #inner(1);
       helper(value) + $arg
     }
     macro inner($x) { $x * 2 }
@@ -32,13 +32,13 @@ fn templates_keep_definition_imports_and_arguments_keep_caller_bindings() {
     #[t::trace]
     fn run(value: i32, println: i32) -> i32 {
       let helper = (x: i32) => x + 100;
-      @combine(helper(value)) + println
+      #combine(helper(value)) + println
     }
     fn main() {
       println(run(3, 1));
-      println(@t::combine(7));
+      println(#t::combine(7));
       {
-        println(@combine(3));
+        println(#combine(3));
         use other::combine;
       }
     }
@@ -66,7 +66,7 @@ fn dependencies_can_publish_macros_whose_helpers_are_private() {
     r#"
     fn helper(n: i32) -> i32 { n + 3 }
     macro hidden($e) { helper($e) }
-    pub macro offset($e) { @hidden($e) }
+    pub macro offset($e) { #hidden($e) }
     pub macro name($f: FunctionDecl) {
       println($f.name);
       $f.body
@@ -81,7 +81,7 @@ fn dependencies_can_publish_macros_whose_helpers_are_private() {
   let main = r#"
     use model::api::{name as trace, add as offset};
     #[trace]
-    fn main() { println(@offset(helper(5))); }
+    fn main() { println(#offset(helper(5))); }
     fn helper(n: i32) -> i32 { n * 10 }
   "#;
   write(root, "src/main.goo", main);
@@ -89,13 +89,13 @@ fn dependencies_can_publish_macros_whose_helpers_are_private() {
   write(
     root,
     "src/main.goo",
-    &main.replace("@offset", "@model::impls::hidden"),
+    &main.replace("#offset", "#model::impls::hidden"),
   );
   fails(root, &["check", "."], "is private");
   write(
     root,
     "src/main.goo",
-    "use model::impls::hidden; fn main() { @hidden(0); }",
+    "use model::impls::hidden; fn main() { #hidden(0); }",
   );
   fails(root, &["check", "."], "is private");
 }
@@ -114,13 +114,13 @@ fn macro_scope_is_lexical_and_import_errors_suggest_the_exact_kind() {
   write(
     root,
     "src/main.goo",
-    "fn main() { { use logging::show; @show(1); } @show(2); }",
+    "fn main() { { use logging::show; #show(1); } #show(2); }",
   );
   fails(root, &["check", "."], "Add `use logging::show;`");
   write(
     root,
     "src/main.goo",
-    "fn main() { println(@logging::show(2)); }",
+    "fn main() { println(#logging::show(2)); }",
   );
   both(root, ".", "2\n");
 }
@@ -160,12 +160,12 @@ fn diagnostics_keep_the_original_file_and_location() {
     "src/macros.goo",
     "macro id($e) { $e }\nmacro bad() { unavailable }",
   );
-  write(root, "src/main.goo", "fn main() { @macros::id(missing); }");
+  write(root, "src/main.goo", "fn main() { #macros::id(missing); }");
   fails(root, &["check", "."], "main.goo:1:25");
   write(
     root,
     "src/main.goo",
-    "fn main() { let unavailable = 10; @macros::bad(); }",
+    "fn main() { let unavailable = 10; #macros::bad(); }",
   );
   fails(root, &["check", "."], "macros.goo:2:15");
   fails(root, &["check", "."], "in expansion of `macros::bad`");
@@ -181,14 +181,14 @@ fn diagnostics_trace_nested_templates_back_to_the_written_attribute() {
     "use tools::wrap as log;\n#[log]\nfn main() {}",
   );
   for (body, message) in [
-    ("@missing()", "unknown macro `missing`"),
+    ("#missing()", "unknown macro `missing`"),
     ("missing", "unknown name `missing`"),
   ] {
     write(
       root,
       "src/tools.goo",
       &format!(
-        "macro read() {{ {body} }}\nmacro wrap($f: FunctionDecl) {{\n  @read();\n  $f.body\n}}"
+        "macro read() {{ {body} }}\nmacro wrap($f: FunctionDecl) {{\n  #read();\n  $f.body\n}}"
       ),
     );
     for action in ["check", "test"] {
@@ -244,9 +244,9 @@ fn implicit_lookups_follow_the_header_when_the_operand_is_spliced() {
     fn iter(b: Batch) -> [i32] { [b.id, 8] }
     fn main() {
       let batch = Batch { id: 3 };
-      @tasks::explain(batch);
-      with n = @tasks::create() { println(n); }
-      println([x for x in @tasks::create()]);
+      #tasks::explain(batch);
+      with n = #tasks::create() { println(n); }
+      println([x for x in #tasks::create()]);
     }
   "#,
   );

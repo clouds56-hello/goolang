@@ -356,7 +356,7 @@ impl Scopes {
     let help = if declaration {
       format!("Write `#[{n}]` above a function.")
     } else {
-      format!("Invoke it with `@{n}(...)`.")
+      format!("Invoke it with `#{n}(...)`.")
     };
     Some(
       name

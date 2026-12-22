@@ -198,7 +198,7 @@ impl<'a> Engine<'a> {
         name
           .span
           .error(format!("`{n}` is an expression macro"))
-          .help(format!("Use `@{n}(...)` in an expression."))
+          .help(format!("Use `#{n}(...)` in an expression."))
       } else {
         name
           .span

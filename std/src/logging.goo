@@ -15,6 +15,6 @@ pub macro debug($expr) {
 #[trace]
 fn debug_evaluates_once() {
   let mut count = 0;
-  let value = @debug({ count += 1; count });
+  let value = #debug({ count += 1; count });
   assert(count == 1 && value == 1);
 }

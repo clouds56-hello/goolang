@@ -129,7 +129,7 @@ fn lexical_identity_operands_keep_macro_and_file_scope() {
     fn main() {
       let local = py::list([1]);
       let other = py::dict();
-      println(@saved(local), @saved(other), py::type(other) is expected);
+      println(#saved(local), #saved(other), py::type(other) is expected);
     }
     use python::builtins as py;
     use python::builtins::dict as expected;

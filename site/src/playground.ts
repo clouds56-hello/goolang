@@ -316,7 +316,7 @@ export function playground() {
     if (selected.python) {
       help.innerHTML = `<p>Download <code>${selected.id}.pyc</code> from Bytecode. In the same folder, run this with CPython 3.${version.value}${selected.id === "tensors" ? " and PyTorch installed" : ""}.</p>
         <div class="code-block"><button class="icon-button" data-copy title="Copy code" aria-label="Copy code">${icon("copy", 18)}</button>
-          <pre tabindex="0"><code>${highlight(selected.python)}</code></pre></div>`;
+          <pre tabindex="0"><code>${highlight(selected.python, "python")}</code></pre></div>`;
     }
   }
 

@@ -18,7 +18,7 @@ impl Batch {
 #[trace]
 fn update(weight: float, batch: Batch, rate: float = 0.25) -> Option<float> {
   with gradients = batch {
-    let gradient = @debug(mean(gradients)?);
+    let gradient = #debug(mean(gradients)?);
     return Option::Some(weight - rate * gradient);
   }
 }

@@ -82,7 +82,7 @@ pub fn count(rows: Items) -> int {
 }
 
 pub fn expand(rows: Items, item: i32) -> [int] {
-  @adjust(rows, item)
+  #adjust(rows, item)
 }
 
 macro adjust($source, $amount) {

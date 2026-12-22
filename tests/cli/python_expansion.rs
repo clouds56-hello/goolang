@@ -90,9 +90,9 @@ fn preserve_static_calls_and_keyword_order() {
     ("f(*[1]);", "requires a Python call"),
     ("f(**kw);", "requires a Python call"),
     ("typed(*a);", "requires a Python call"),
-    ("@echo(*a);", "macro arguments cannot use Python expansion"),
+    ("#echo(*a);", "macro arguments cannot use Python expansion"),
     (
-      "@echo(**kw);",
+      "#echo(**kw);",
       "macro arguments cannot use Python expansion",
     ),
     ("call(*);", "expected an expression to expand"),

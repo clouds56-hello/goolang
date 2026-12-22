@@ -250,14 +250,14 @@ fn macro_expansion_order_preserves_capture_slots_and_every_artifact() {
       "model",
       r#"
       use tools::outer;
-      pub fn make(n: i32) -> () => i32 { @outer(n) }
+      pub fn make(n: i32) -> () => i32 { #outer(n) }
     "#,
     ),
     (
       "tools",
       r#"
       macro inner($e) { let n = 5; () => $e + n }
-      macro outer($v) { let n = 3; @inner(n * $v) }
+      macro outer($v) { let n = 3; #inner(n * $v) }
       macro one() { 1 }
     "#,
     ),
@@ -266,7 +266,7 @@ fn macro_expansion_order_preserves_capture_slots_and_every_artifact() {
       r#"
       use tools::one;
       fn main() { println(model::make(2)()); }
-      const A: i32 = @one() + @one() + @one() + @one() + @one() + @one() + @one() + @one();
+      const A: i32 = #one() + #one() + #one() + #one() + #one() + #one() + #one() + #one();
       #[test] fn total() { assert(model::make(1)() == A); }
     "#,
     ),

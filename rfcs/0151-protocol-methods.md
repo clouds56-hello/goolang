@@ -113,7 +113,8 @@ and scope rules.
 ## Decision and evidence
 
 The design discussion selected `#[protocol(enter)]` with an ordinary
-method name, reserving `@` and `$` for macros. Keeping the existing call
+method name. The [macro rules](0152-compile-time-macros.md) use `#`
+for invocations and `$` for captures. Keeping the existing call
 resolver lets library authors opt in without changing callers.
 
 The [resolver](../src/resolve/protocols.rs) checks declarations and

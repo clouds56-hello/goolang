@@ -98,7 +98,7 @@ pub fn via_callback(call: Object, options: Object) -> Object {
 }
 
 pub fn through_macro(call: Object, args: Object, settings: Object) -> Object {
-  @invoke(call, args, settings)
+  #invoke(call, args, settings)
 }
 
 macro invoke($f, $args, $settings) {

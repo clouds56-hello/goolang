@@ -1,13 +1,13 @@
 # Writing macros
 
-Write `@name(...)` where you want an expression. Put `#[name]` or
+Write `#name(...)` where you want an expression. Put `#[name]` or
 `#[name(...)]` above a function to wrap its body. In both cases the
 compiler expands a Goo template before checking the resulting program.
 The generated code runs on Wasm, CPython and native targets.
 
 To get started with existing macros, import
 `use std::logging::{trace, debug};`. Try `#[trace]` on a function
-and `@debug(value)` inside it. See [logging](standard_library.md#logging)
+and `#debug(value)` inside it. See [logging](standard_library.md#logging)
 for the output and the [training example](../examples/trace_training.goo).
 
 ## A first example
@@ -32,7 +32,7 @@ macro choose($ready, $yes, $no) {
 
 #[trace(label: "step")]
 fn score(x: i32) -> i32 {
-  @choose(x > 0, @observe(x + 1) * 2, 0)
+  #choose(x > 0, #observe(x + 1) * 2, 0)
 }
 
 fn main() {
@@ -50,7 +50,7 @@ step score
 ```
 
 `score(0)` still logs its entry. The false branch of `choose` skips
-`@observe(x + 1)` entirely. Ordinary functions evaluate their arguments
+`#observe(x + 1)` entirely. Ordinary functions evaluate their arguments
 before the call. A template gives you control over where evaluation
 happens.
 
@@ -58,15 +58,15 @@ happens.
 
 `$input` stands for one parsed expression. Writing `$input: Expr` in
 the parameter list makes that explicit. An expression keeps its
-grouping, so `macro square($x) { $x * $x }` expands `@square(2 + 3)`
+grouping, so `macro square($x) { $x * $x }` expands `#square(2 + 3)`
 to the equivalent of `(2 + 3) * (2 + 3)`.
 
-That version of `square` would call `next()` twice in `@square(next())`.
+That version of `square` would call `next()` twice in `#square(next())`.
 To evaluate once, bind `let n = $x;` and use `n * n`. The binding is
 private to this expansion. If you pass `n + 1`, the `n` in your argument
 still refers to your own variable.
 
-You can write `@choose(ready, no: 0, yes: next())`. Give each parameter
+You can write `#choose(ready, no: 0, yes: next())`. Give each parameter
 one argument. Positional arguments come first. Macro arguments have
 no defaults and cannot use `...`. A template with just a tail expression
 keeps that expression's literal context, including in constant initializers.
@@ -75,12 +75,12 @@ keeps that expression's literal context, including in constant initializers.
 
 In a template, `$$` emits the dollar of a [type ascription](language.md#check-or-convert-a-value).
 Write `macro count($x) { $x$$int }` to check a captured expression as
-an integer. At the call site, `@count(5)` and `5$int` mean the same
+an integer. At the call site, `#count(5)` and `5$int` mean the same
 thing. No escape is needed in an ordinary argument.
 
 Declare a type parameter with `macro checked<$T>($x) { $x$$$T }`.
 Read the last three dollars as `$$` for the operation followed by
-`$T` for the type. Use `@checked::<[str]>(names)`. A type argument
+`$T` for the type. Use `#checked::<[str]>(names)`. A type argument
 keeps the caller's scope, even when passed through another template.
 A conversion macro can write `$x.as::<$T>()`. Declaration macros take
 the same type arguments, as in `#[checked_return::<int>]`.
@@ -147,7 +147,7 @@ these exact spellings, qualify the macro or import it under an alias.
 
 Write `use logging::trace;` for a declaration in `logging.goo`, or
 use `#[logging::trace]` directly. Explicit calls also accept paths
-such as `@logging::observe(x)`. [Block imports](language.md#imports-inside-a-block),
+such as `#logging::observe(x)`. [Block imports](language.md#imports-inside-a-block),
 aliases and re-exports follow the usual scope rules. Write `pub macro`
 to make a macro available to other packages.
 

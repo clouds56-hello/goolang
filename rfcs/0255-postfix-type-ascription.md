@@ -18,8 +18,8 @@ macro checked<$T>($value) { $value$$$T }
 macro numbers($value) { $value$$[int] }
 
 fn main() {
-  let values = @numbers([1, 2, 3]);
-  let count = @checked::<int>(4);
+  let values = #numbers([1, 2, 3]);
+  let count = #checked::<int>(4);
   println(values.len(), count, "42".as::<int>());
 }
 ```
@@ -76,7 +76,7 @@ Python `True`. A static `"42"$int` fails during checking. Use
   sites use a single postfix dollar as usual.
 - A macro may declare type parameters before its expression parameters,
   for example `macro checked<$T>($x)`. Supply the corresponding
-  types with `@checked::<int>(x)`. Capture a type with `$T` in a
+  types with `#checked::<int>(x)`. Capture a type with `$T` in a
   type position. Accordingly `$x$$$T` checks `$x` with the supplied
   type. Type arguments retain the caller's lexical environment.
   The compiler checks arity, capture kind and expansion limits.

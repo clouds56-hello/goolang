@@ -33,7 +33,14 @@ impl Parser<'_> {
   pub(super) fn attributes(&mut self) -> Result<Attributes> {
     let mut attrs = Attributes::default();
     while self.eat("#") {
-      self.expect("[")?;
+      if !self.eat("[") {
+        return Err(
+          self
+            .span()
+            .error("expected `[` after `#` on a declaration")
+            .help("Write `#[name]` above a function. Use `#name(...)` inside an expression."),
+        );
+      }
       let name = self.path_name(PathUse::Type)?;
       match name.value.as_str() {
         "test" if !attrs.test => attrs.test = true,

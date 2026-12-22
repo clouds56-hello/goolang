@@ -110,7 +110,7 @@ fn final_pass_keeps_inferred_contracts_protocol_calls_defaults_and_expansions() 
       let values: dict<_, bool> = {key: true};
       key in values
     }
-    fn main() { println(2.seen(), @twice(3)); }
+    fn main() { println(2.seen(), #twice(3)); }
   "#,
   );
   let contract = hir
@@ -195,7 +195,7 @@ fn identical_macro_spans_can_choose_different_call_types() {
       }
     }
     fn id<T>(v: T) -> T { v }
-    pub fn test() -> int { @duplicate(id(2)) }
+    pub fn test() -> int { #duplicate(id(2)) }
   "#,
   );
   let block = child(&function(&hir, "test").body);

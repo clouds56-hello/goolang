@@ -429,7 +429,7 @@ Write `use std::logging::{trace, debug};` to import the
 
 - Apply `#[trace]` to a function or method. Each entry prints `call` and
   its written name, including on recursive calls.
-- Use `@debug(expr)` inside a calculation. It evaluates the expression
+- Use `#debug(expr)` inside a calculation. It evaluates the expression
   once, prints `debug` and the value, then returns that value. The
   expression must work as a `let` initializer without a type annotation
   and support `println`. For an empty list, give a local its type first.

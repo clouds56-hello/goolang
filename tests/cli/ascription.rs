@@ -56,7 +56,7 @@ fn captured_types_use_the_callers_scope() {
     r#"
     type Number = str;
     macro pair<$T>($x) { ("value"$$Number, $x$$$T) }
-    macro through<$T>($x) { @pair::<$T>($x) }
+    macro through<$T>($x) { #pair::<$T>($x) }
     "#,
   );
   write(
@@ -64,9 +64,9 @@ fn captured_types_use_the_callers_scope() {
     "src/main.goo",
     r#"
     type Number = int;
-    fn example<T>(x: T) -> (str, T) { @tools::through::<T>(x) }
+    fn example<T>(x: T) -> (str, T) { #tools::through::<T>(x) }
     fn main() {
-      let (a, b) = @tools::through::<Number>(4);
+      let (a, b) = #tools::through::<Number>(4);
       println(a, b + 1n, example("text").1);
     }
     "#,

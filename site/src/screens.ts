@@ -81,7 +81,7 @@ const features = [
   ["package", "Package compilation", "Declare functions in any order across a package. Use explicit imports to bring names into each module.", "language/#packages-and-names"],
   ["leaf", "Garbage collection", "Keep using a value after passing it to a function or capturing it in a closure. Goo reclaims unused values.", "language/#source-and-values"],
   ["match", "Pattern matching", "Match enum variants, ranges and list contents. Bind just the pieces you need inside each branch.", "language/#named-data-and-matching"],
-  ["wand", "Macros and attributes", "Use <code>@debug</code> to inspect an expression or add <code>#[trace]</code> to a function to log each call.", "macros/"],
+  ["wand", "Macros and attributes", "Use <code>#debug</code> to inspect an expression or add <code>#[trace]</code> to a function to log each call.", "macros/"],
 ] as const;
 
 export function home(examples: Example[], version: string) {

@@ -87,3 +87,11 @@ test("highlighted code and interpolation cannot become markup", () => {
   expect(markup).toContain("&lt;/span&gt;");
   expect(markup).toContain('<span class="syn-num">{name}</span>');
 });
+
+test("Goo macro calls and Python comments use different highlighting", () => {
+  const code = "#debug(42) + 1";
+  expect(highlight(code)).toContain('<span class="syn-call">#debug</span>');
+  expect(highlight(code)).toContain('<span class="syn-num">42</span>');
+  expect(highlight("#[trace]")).not.toContain("syn-comment");
+  expect(highlight(code, "python")).toBe('<span class="syn-comment">#debug(42) + 1</span>');
+});

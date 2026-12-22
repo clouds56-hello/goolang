@@ -9,19 +9,19 @@ fn macro_guide() {
 fn arguments_retain_grouping_control_flow_and_literal_context() {
   expect(
     r#"
-    const FACTOR: i32 = @square(1 + 2);
+    const FACTOR: i32 = #square(1 + 2);
     fn next(n: i32) -> i32 { print(n); n }
     fn main() {
       println(FACTOR);
-      println(@twice(next(2)));
-      println(@once(next(3)));
-      println(@choose(false, yes: next(8), no: next(7)));
-      let bytes: bytearray = @identity(b"goo");
-      let values: [i32] = @identity([]);
+      println(#twice(next(2)));
+      println(#once(next(3)));
+      println(#choose(false, yes: next(8), no: next(7)));
+      let bytes: bytearray = #identity(b"goo");
+      let values: [i32] = #identity([]);
       println(bytes.decode(), values.append(5));
-      println([1, 2].map(@identity(x => x + 1)));
-      println(@identity(@identity("x")).upper());
-      println(@square(x: 1 + 3));
+      println([1, 2].map(#identity(x => x + 1)));
+      println(#identity(#identity("x")).upper());
+      println(#square(x: 1 + 3));
     }
     macro square($x: Expr) { $x * $x }
     macro twice($x) { $x + $x }
@@ -40,13 +40,13 @@ fn template_bindings_and_captures_do_not_shadow_each_other() {
     fn main() {
       let base = 4;
       let value = 10;
-      let plus = @make(value);
-      println(plus(5), @add(@add(base)));
-      println(@rows(value), @select(value));
-      println(@change({ let mut value = 7; value += 1; value }));
+      let plus = #make(value);
+      println(plus(5), #add(#add(base)));
+      println(#rows(value), #select(value));
+      println(#change({ let mut value = 7; value += 1; value }));
       let pair = (1, 2);
       let whole @ (x, y) = pair;
-      println(whole, @identity(x + y));
+      println(whole, #identity(x + y));
     }
     macro make($x) {
       let value = 2;
@@ -103,7 +103,7 @@ fn stacked_attributes_keep_method_names_generic_defaults_and_cleanup() {
     fn main() {
       train([1, 2, 3]);
       train([false], skip: false);
-      with id = @stage(3) { println(id); }
+      with id = #stage(3) { println(id); }
     }
     macro stage($x) { Stage { id: $x } }
     "#,
@@ -121,18 +121,18 @@ fn macros_in_defaults_interpolation_indexing_guards_and_labeled_loops() {
     r#"
     fn main() {
       let mut numbers = [1, 2, 3];
-      numbers[@value(1)] = @value(5);
+      numbers[#value(1)] = #value(5);
       let x = 20;
-      println(f"{@value(numbers[1])} {plus(x)}");
-      println(numbers[@value(0)..@value(2)]);
+      println(f"{#value(numbers[1])} {plus(x)}");
+      println(numbers[#value(0)..#value(2)]);
       let mut n = 0;
-      while @value(n < 3) { n += 1; }
-      println([@value(a) for a in @value(numbers) if @value(a > 2)], n);
-      println(@find(numbers));
+      while #value(n < 3) { n += 1; }
+      println([#value(a) for a in #value(numbers) if #value(a > 2)], n);
+      println(#find(numbers));
     }
-    fn plus(x: i32, n: i32 = @offset(x)) -> i32 { n }
+    fn plus(x: i32, n: i32 = #offset(x)) -> i32 { n }
     macro value($x) { $x }
-    macro offset($arg) { let x = 2; @value($arg) + x }
+    macro offset($arg) { let x = 2; #value($arg) + x }
     macro find($xs) {
       'found: loop {
         for x in $xs { if x > 1 { break 'found x; } }
@@ -150,7 +150,7 @@ fn kernels_keep_their_exported_signature_after_expansion() {
     r#"
     #[scale(by: 3.0)]
     #[kernel(grad)]
-    pub fn predict(x: float) -> float { @square(x) }
+    pub fn predict(x: float) -> float { #square(x) }
     macro scale($item: FunctionDecl, $by) { $item.body * $by }
     macro square($value) { $value * $value }
     fn main() { println(predict(2.0)); }
@@ -197,7 +197,7 @@ fn standard_logging_is_lexical_and_observes_an_expression_once() {
     fn main() {
       let mut n = 0;
       let value = 4;
-      let saved = @observe({ n += 1; countdown(value - 2, false) });
+      let saved = #observe({ n += 1; countdown(value - 2, false) });
       println(saved, n, value);
       use std::logging::debug as observe;
     }

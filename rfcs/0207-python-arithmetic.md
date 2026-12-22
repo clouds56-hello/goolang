@@ -76,7 +76,7 @@ tensor, leave the value opaque until a scalar is actually needed.
 - Keep comparisons, membership, control conditions and logical operators
   unchanged. In particular use `bool(obj)` for a truth test. Use
   `tensor.matmul(other)` for matrix products. There is no change to
-  `@macro_name(...)`, `$` parameters or `#[...]` attributes.
+  `#macro_name(...)`, `$` parameters or `#[...]` attributes.
 
 ## Alternatives and costs
 

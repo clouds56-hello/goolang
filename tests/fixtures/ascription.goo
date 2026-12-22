@@ -27,7 +27,7 @@ pub fn chain(obj: PyObject) -> str {
 macro typed<$T>($value) { $value$$$T }
 macro text($value) { $value$$str }
 pub fn captures(fetch: PyObject) -> (int, str, int) {
-  (@typed::<int>(fetch()), @text(fetch()).lower(), @typed::<[int]>(fetch())[0])
+  (#typed::<int>(fetch()), #text(fetch()).lower(), #typed::<[int]>(fetch())[0])
 }
 
 pub fn result_path(fetch: PyObject, dynamic: bool) -> (int, int, int, int) {

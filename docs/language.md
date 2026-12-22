@@ -860,7 +860,7 @@ An expected type applies to the output expression. For example, `let blocks: [by
 ## Macros and attributes
 
 Write `macro square($x) { $x * $x }` to define an expression macro.
-`@square(2 + 3)` evaluates to `25`. Each `$x` inserts the entire
+`#square(2 + 3)` evaluates to `25`. Each `$x` inserts the entire
 argument. Bind a local in the template to evaluate it once.
 
 Use `#[name]` or `#[name(args)]` above a function to apply a declaration

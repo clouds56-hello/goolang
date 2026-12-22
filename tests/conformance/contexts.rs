@@ -311,13 +311,13 @@ fn a_grouped_manager_template_preserves_argument_hygiene() {
     fn exit(n: i32) { print(-n); }
     macro next($n) { $n + 1 }
     macro observe($first, $last) {
-      with v = $first, w = @next(v), z = $last {
+      with v = $first, w = #next(v), z = $last {
         print(v + w + z);
       }
     }
     fn main() {
       let v = 7;
-      @observe(1, v);
+      #observe(1, v);
       println(v);
     }
     "#,

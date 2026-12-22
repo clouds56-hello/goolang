@@ -83,7 +83,7 @@ impl Scale {
   fn mix(self, other: Number) -> int { self.offset + int(other) }
 }
 
-pub fn in_macro(x: Number, y: Number) -> Number { @scale(x, y) }
+pub fn in_macro(x: Number, y: Number) -> Number { #scale(x, y) }
 macro scale($arg, $factor) { ($arg + 1.0) * $factor }
 
 fn run(x: Number, y: Number) -> Number { py::int(-1) }

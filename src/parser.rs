@@ -949,7 +949,7 @@ impl<'s> Parser<'s> {
       return Err(
         self
           .span()
-          .error("`@` invokes an expression macro")
+          .error("expected an attribute or a declaration")
           .help("Apply a declaration macro with `#[name]` above a function."),
       );
     } else if self.eat("type") {
@@ -1298,7 +1298,7 @@ impl<'s> Parser<'s> {
     let next = self.tokens[self.pos + 1].value.text();
     // A grouped manager needs a block. Keep `with(x)` available as a call.
     valid_identifier(next)
-      || matches!(next, "@" | "$")
+      || matches!(next, "#" | "$")
       || next == "(" && self.after_parentheses(self.pos + 1) == Some("{")
   }
 
@@ -1310,7 +1310,7 @@ impl<'s> Parser<'s> {
     } else {
       None
     };
-    if !valid_identifier(self.text()) && !matches!(self.text(), "@" | "$" | "(") {
+    if !valid_identifier(self.text()) && !matches!(self.text(), "#" | "$" | "(") {
       let after = self.tokens[self.pos - 1].value.text();
       return Err(
         self
@@ -1966,6 +1966,9 @@ impl<'s> Parser<'s> {
     let start = self.span();
     let kind = match self.token().clone() {
       Token::Text("@") => {
+        return Err(start.error("use `#name(...)` to invoke an expression macro"));
+      }
+      Token::Text("#") => {
         self.macro_calls = true;
         self.pos += 1;
         let name = self.path_name(PathUse::Type)?;

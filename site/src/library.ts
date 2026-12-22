@@ -115,7 +115,9 @@ function render(doc: Document, markdown: string, preview?: Preview) {
       const tab = lang === "rust" && /\b(?:fn main|pub fn \w+)\s*\(/.test(source) ? preview?.(source) : undefined;
       const number = ++block;
       const url = tab ? `${root(doc.route)}playground/?from=${doc.route}&block=${number}&tab=${tab}#code=${encodeURIComponent(source)}` : "";
-      return codeBlock(/^(?:rust|python|pyi)$/.test(lang) ? highlight(source) : escape(source), "", url, tab ? number : 0);
+      const body = lang === "rust" ? highlight(source)
+        : lang === "python" || lang === "pyi" ? highlight(source, "python") : escape(source);
+      return codeBlock(body, "", url, tab ? number : 0);
     })
     .replace(/<table>[\s\S]*?<\/table>/g, table => `<div class="table-wrap" tabindex="0">${table}</div>`);
 }

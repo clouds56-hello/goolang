@@ -87,7 +87,7 @@ pub fn stop(target: Handle, flag: bool) -> i32 {
 
 pub fn expand(target: Handle, other: Handle) {
   let local = other;
-  @assign(target, local);
+  #assign(target, local);
 }
 
 macro assign($target, $value) {
