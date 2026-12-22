@@ -81,7 +81,24 @@ function in a chain. `cart.sum()` prefers a method, `cart.::sum()` calls
 the function in scope and `cart.prices.std::iter::sum()` selects the
 [standard operation](docs/standard_library.md#choosing-a-function).
 
-The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `!`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads) to share an overload group with another package. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
+For [nullable values](docs/language.md#nullable-values), `User?`,
+`User | None` and `Option<User>` mean the same thing. `None.is_none()`
+returns `true`. In the [greeting example](site/examples/nullable.goo),
+`user?.name` gives `None` for a missing user and the function continues.
+Postfix `!` [returns early](docs/language.md#propagating-a-failure).
+The [propagation example](site/examples/propagation.goo) shows how the
+return type determines whether a missing value returns `None` or an error.
+
+The design draws on Rust's typed signatures, block expressions, enums,
+[associated functions](docs/language.md#associated-functions) and pattern
+matching. It adds Scala-style arrow functions and collection operations,
+TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls).
+Both `sum(items)` and `items.sum()` prefer a receiver method to a free
+function. Free functions must be in scope. Rakudo's multiple dispatch
+inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads)
+to share an overload group with another package. Goolang resolves those
+calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo)
+brings these ideas together.
 
 ## Run a portable package
 
