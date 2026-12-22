@@ -23,6 +23,9 @@ def fail(call, kind, message=None):
 assert str(signature(api.token_id)) == "(id, size=Ellipsis)"
 assert api.ValueError == 2 and api.BaseException == 3 and api.issubclass() == 4
 assert api.annotation() == 42 and api.internal()
+data = object()
+assert api.inferred(lambda: data) is data
+fail(lambda: api.inferred(lambda: 1 / 0), ZeroDivisionError)
 error = fail(lambda: api.label(v1="original"), ValueError, "original")
 if api.__file__.endswith(".pyc"):
   names = api.label.__code__.co_varnames

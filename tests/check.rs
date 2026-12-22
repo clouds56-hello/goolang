@@ -216,6 +216,35 @@ fn result_lifting_is_confined_to_return_values() {
 }
 
 #[test]
+fn inferred_result_contracts_need_a_success_type_and_a_base_signature_for_recursion() {
+  for (source, expected) in [
+    ("fn a() { b()! } fn b() { a()! }", "recursive result"),
+    (
+      "fn one(x: i32?) { if x.is_none() { return true; } x! }",
+      "incompatible inferred successes",
+    ),
+    (
+      "#[test] fn hidden() { None!; }",
+      "test cannot return an inferred Result",
+    ),
+    (
+      "struct M {} impl M { #[protocol(exit)] fn leave(self) { None!; } }",
+      "exit",
+    ),
+    ("fn f(x: i32?) -> () { x!; }", "cannot propagate"),
+  ] {
+    let pkg = Package::single(source);
+    let error = pkg.check().expect_err(source);
+    assert!(
+      error.message.contains(expected),
+      "{source}\n{}",
+      pkg.render(&error)
+    );
+  }
+  check("fn a(x: i32?) -> Result<i32, NoneError> { b(x)! } fn b(x: i32?) { a(x)! }");
+}
+
+#[test]
 fn type_arguments_and_propagation_must_be_consistent() {
   for (source, error) in [
     ("fn f(x: Option<int>) -> Option<int> { x? }", "postfix `!`"),
@@ -2336,10 +2365,6 @@ fn partial_callback_context_stays_on_the_value_paths() {
     (
       "[1].map({ n => { return n; } });",
       "`return` in a lambda needs a known result type",
-    ),
-    (
-      "[1].map({ n => Option::Some(Option::Some(n)!) });",
-      "`!` requires",
     ),
     (
       "[].map({ let f = (n: str) => n; y => y });",
@@ -9219,15 +9244,10 @@ fn declared_results_constrain_the_body_and_must_agree_with_the_context() {
 
 #[test]
 fn an_unconstrained_exit_points_to_the_lambda_result_syntax() {
-  for body in [
-    "(n: i32) => { return n; }",
-    "(n: Option<i32>) => Option::Some(n!)",
-  ] {
-    let pkg = Package::single(format!("fn main() {{ let f = {body}; }}"));
-    let err = pkg.check().unwrap_err();
-    assert!(err.message.contains("known"), "{err:?}");
-    assert!(err.help.unwrap().contains("->"));
-  }
+  let pkg = Package::single("fn main() { let f = (n: i32) => { return n; }; }");
+  let err = pkg.check().unwrap_err();
+  assert!(err.message.contains("known"), "{err:?}");
+  assert!(err.help.unwrap().contains("->"));
 }
 
 #[test]

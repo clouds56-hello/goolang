@@ -12,6 +12,7 @@ pub(super) struct LoopFrame {
 #[derive(Clone)]
 enum PartialHint {
   Returning,
+  InferReturn,
   Ascribe,
   Octet,
   Shape(Rc<Ty>),
@@ -33,6 +34,7 @@ impl LoopOutput {
     let (partial, ty) = match hint {
       Hint::Value(ty) => (None, ty),
       Hint::Returning(ty) => (Some(PartialHint::Returning), Some(ty)),
+      Hint::InferReturn => (Some(PartialHint::InferReturn), None),
       Hint::Ascribe(ty) => (Some(PartialHint::Ascribe), Some(ty)),
       Hint::Select(..) | Hint::TupleItems(_) => {
         unreachable!("only direct literals receive item hints")
@@ -54,6 +56,7 @@ impl LoopOutput {
   fn hint(&self) -> Hint<'_> {
     match &self.partial {
       Some(PartialHint::Returning) => Hint::Returning(self.ty.as_deref().unwrap()),
+      Some(PartialHint::InferReturn) => Hint::InferReturn,
       Some(PartialHint::Ascribe) => Hint::Ascribe(self.ty.as_deref().unwrap()),
       Some(PartialHint::Octet) => Hint::Octet,
       Some(PartialHint::Shape(ty)) => Hint::Shape(ty),

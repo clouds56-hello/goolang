@@ -5,7 +5,7 @@ use super::*;
 use crate::types::substitute;
 
 mod defaults;
-mod references;
+pub(super) mod references;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Derived {
@@ -23,6 +23,7 @@ struct Adapter {
 
 #[derive(Default)]
 pub(super) struct Generated {
+  pub(super) result_probe: Option<returns::Probe>,
   pub(super) inspection: Option<Box<inspect::Facts>>,
   pub(super) inference: Option<requirements::Inference>,
   helper_evidence: requirements::HelperEvidence,
@@ -38,6 +39,13 @@ pub(super) struct Generated {
 }
 
 impl Generated {
+  pub(super) fn for_results() -> Self {
+    Self {
+      result_probe: Some(returns::Probe::default()),
+      ..Self::default()
+    }
+  }
+
   // Bind one closure body per operation and concrete signature. A caller
   // may have supplied the result or learned it from the checked operation.
   pub(super) fn prelude_adapter(&mut self, ty: Ty, body: Function) -> usize {

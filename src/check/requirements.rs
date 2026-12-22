@@ -157,7 +157,7 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn key_tag(&mut self, slot: usize, span: Span) -> Result<Reg> {
-    if self.generated.inference.is_some() {
+    if self.generated.inference.is_some() || self.generated.result_probe.is_some() {
       // A preliminary body that mentions a generic key will be rebuilt.
       return Ok(0);
     }
@@ -169,6 +169,9 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn parameter_layout(&mut self, slot: usize) -> Reg {
+    if self.generated.result_probe.is_some() {
+      return 0;
+    }
     if let Some(inference) = &mut self.generated.inference {
       inference.graph.direct[inference.current]
         .layouts
@@ -188,6 +191,9 @@ impl Builder<'_, '_> {
     tables: &mut Vec<Reg>,
   ) -> Result<()> {
     let sig = &self.env.functions[id];
+    if let Some(probe) = &mut self.generated.result_probe {
+      return probe.call(id, sig, span);
+    }
     if sig.generics.is_empty() {
       return Ok(());
     }

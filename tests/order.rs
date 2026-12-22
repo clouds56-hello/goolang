@@ -28,6 +28,45 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn inferred_results_follow_qualified_calls_in_either_source_order() {
+  fn package(reversed: bool) -> Package {
+    let mut package = Package::single("");
+    package.sources.clear();
+    for (module, mut items) in [
+      (
+        "main",
+        vec![
+          "fn a(x: i32?) { values::require(x)! + 1 }",
+          "fn require(x: i32?) -> bool { false }",
+          "fn main() { println(a(2), a(None).is_err()); }",
+          "#[test] fn check() { assert(a(None).is_err()); }",
+        ],
+      ),
+      (
+        "values",
+        vec![
+          "pub fn require<T>(x: T?) { z(x)! }",
+          "fn z<T>(x: T?) { x! }",
+        ],
+      ),
+    ] {
+      if reversed {
+        items.reverse();
+      }
+      package.sources.push(Source {
+        path: format!("src/{module}.goo").into(),
+        text: items.join("\n"),
+      });
+    }
+    if reversed {
+      package.sources.reverse();
+    }
+    package
+  }
+  assert!(artifacts(&package(false), &["check"]) == artifacts(&package(true), &["check"]));
+}
+
+#[test]
 fn inferred_key_requirements_follow_imports_in_any_declaration_order() {
   fn package(reversed: bool) -> Package {
     let mut package = Package::single("");

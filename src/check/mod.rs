@@ -43,6 +43,8 @@ use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
 use std::collections::BTreeMap;
 
+pub(crate) use returns::infer_signatures;
+
 type Result<T> = std::result::Result<T, Diagnostic>;
 
 /// A package linked with only the selected tests as host entry points.
@@ -243,6 +245,7 @@ struct Builder<'p, 'a> {
   generated: &'p mut Generated,
   generics: &'a [Ident],
   ret: Option<Ty>,
+  inferred: Option<Box<returns::Inferred>>,
   vars: BTreeMap<String, Binding>,
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
@@ -265,6 +268,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       generated,
       generics,
       ret,
+      inferred: None,
       vars: BTreeMap::new(),
       captures: BTreeMap::new(),
       tables: Default::default(),
@@ -573,6 +577,12 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     let context = match expected {
       Hint::Returning(ty) => self.return_hint(expr, ty),
+      Hint::InferReturn => {
+        if self.infer_constructor(expr)? {
+          return Ok(Value::never());
+        }
+        self.inferred_hint(expr)
+      }
       _ => expected,
     };
     let literal = context::literal(&expr.value, context.known());

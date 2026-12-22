@@ -1,6 +1,94 @@
 use super::expect;
 
 #[test]
+fn propagation_guide() {
+  super::expect_guide(include_str!("../../rfcs/0299-failure-propagation.md"));
+}
+
+#[test]
+fn omitted_results_collect_return_and_propagation_paths_in_dependency_order() {
+  expect(
+    r#"
+    fn a(x: i32?, y: Result<i32, bool>) {
+      if x.is_none() { return Result::Err("empty"); }
+      let z = later(x)!;
+      match z {
+        0 => Result::Ok(y!),
+        1 => y,
+        _ => z,
+      }
+    }
+    fn later(x: i32?, by: i32 = 1) { require(x)! - by }
+    fn require<T>(x: T?) { x! }
+    fn unit(x: i32?) { x!; }
+    fn absent() { None! }
+    fn describe(value: Result<i32, bool | NoneError | str>) -> str {
+      match value {
+        Result::Ok(n) => str(n),
+        Result::Err(e: str) => e,
+        Result::Err(e: bool) => str(e),
+        Result::Err(_: NoneError) => "missing",
+      }
+    }
+    fn main() {
+      let failure = Result::<i32, bool>::Err(false);
+      println(describe(a(None, failure)), describe(a(1, failure)), describe(a(2, failure)));
+      println(describe(a(1, Result::Ok(7))), describe(a(5, failure)));
+      println(require(Some("value")), later(None).is_err());
+      println(unit(2), unit(None).is_err(), absent().err() == Some(NoneError {}));
+    }
+    "#,
+    "empty false false\n7 4\nResult::Ok(\"value\") true\nResult::Ok(None) true true\n",
+  );
+}
+
+#[test]
+fn inferred_returns_accept_generic_callbacks_and_narrower_aliases() {
+  expect(
+    r#"
+    type Checked<T> = Result<T, str>;
+    fn apply(x: i32?) {
+      let get: (i32?) => Result<i32, NoneError> = require;
+      if x.is_none() { return Checked::Err("missing"); }
+      Checked::Ok(get(x)!)
+    }
+    fn require<T>(x: T?) { x! }
+    fn main() {
+      let result: Result<i32, str | NoneError> = apply(None);
+      println(result.is_err(), apply(0));
+    }
+    "#,
+    "true Result::Ok(0)\n",
+  );
+}
+
+#[test]
+fn inference_stops_at_lambda_boundaries_and_respects_context() {
+  expect(
+    r#"
+    fn outer(x: i32?) {
+      let read = (y: i32?) => { if y.is_none() { return Result::Err("bad"); } x! + y! };
+      read(3)! + 1
+    }
+    fn loop_result(x: i32?) {
+      loop {
+        if x.is_none() { break Result::Err("no"); }
+        break x!;
+      }
+    }
+    fn main() {
+      let f = (n: Option<i32>) => Option::Some(n!);
+      let g: (i32?) => i32? = n => n! + 1;
+      println(f(2), f(None).is_err(), g(2), g(None));
+      println([1].map({ n => Option::Some(Option::Some(n)!) }));
+      println(outer(2), outer(None).is_err(), loop_result(8), loop_result(None).is_err());
+    }
+    "#,
+    "Result::Ok(2) true 3 None\n[Result::Ok(1)]\nResult::Ok(6) true Result::Ok(8) true\n",
+  );
+}
+
+#[test]
 fn successes_are_lifted_at_returns_and_explicit_results_keep_their_tags() {
   expect(
     r#"

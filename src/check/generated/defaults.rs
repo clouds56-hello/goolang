@@ -265,7 +265,7 @@ impl Builder<'_, '_> {
     regs: &[Reg],
     tables: &[Reg],
   ) -> Reg {
-    if self.generated.bound_entries.contains_key(&id) {
+    if self.generated.result_probe.is_some() || self.generated.bound_entries.contains_key(&id) {
       // This slot is filled after binding the earlier arguments.
       return 0;
     }

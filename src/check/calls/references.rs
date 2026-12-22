@@ -84,10 +84,12 @@ impl<'a> Callback<'a> {
 
   // Recheck all positions after substitution. Explicit choices can
   // resolve an open union in an alias, changing its canonical members.
+  // A pending declaration must reach call_evidence before its result
+  // can be compared. The probe then resolves it and retries the caller.
   fn accepts(&self, ty: &Ty) -> bool {
     matches!(ty, Ty::Function(args, result)
       if Ty::callback_inputs(args, &self.inputs)
-        && self.result.is_none_or(|expected| expected == result.as_ref()))
+        && (**result == Ty::Never || self.result.is_none_or(|expected| expected == result.as_ref())))
   }
 
   fn describe(&self) -> String {

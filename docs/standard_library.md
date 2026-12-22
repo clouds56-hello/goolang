@@ -42,7 +42,7 @@ The compiler rejects `std::sum(values)`.
 | `std::text` | `str`, `format`, `repr`, `upper`, `split`, `join`, `encode`, `decode` |
 | `std::buffer` | `bytes`, `bytearray`, `memoryview`, `to_bytes`, `tobytes`, `with_byte` |
 | `std::io` | `print`, `println` |
-| `std::core` | `assert`, `bool`, `NoneType`, `Option`, `Result`, `is_some`, `unwrap_or` |
+| `std::core` | `assert`, `bool`, `NoneType`, `NoneError`, `Option`, `Result`, `is_some`, `unwrap_or` |
 
 The same module can contain functions written in Goo. For example,
 `use std::iter::{sum, chunks};` imports a built-in and a Goo function.

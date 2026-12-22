@@ -43,7 +43,7 @@ Writing `(x: i32) -> str { x }` is a type error. Use `(x: i32) -> str { str(x) }
 - Check input patterns and annotations as for an arrow lambda. The enclosing call or binding may supply some or all inputs. A result alone supplies no input types. Lambdas have no special `self` parameter or default parameters. Calling a function value uses positional arguments.
 - Resolve the annotation in its lexical scope. It may refer to an alias, an enclosing type parameter or `Self` inside an implementation. If a context already requires a result, it must agree with the declared result just as an input annotation must agree with its context.
 - Check the block like a declared function body. Each ordinary tail and `return` must provide the declared type. An empty body or a path with no value yields `()`. For a dictionary result, write `{ {} }` or `{ dict() }` to return an empty dictionary. If a following expression could continue the preceding one, separate them with a semicolon, as in `if n < 0 { return []; }; [n]`.
-- Propagation through `!` requires an appropriate `Option` or `Result` and the usual matching failure type. It exits the nearest function or lambda. A lambda cannot break or continue a loop outside it.
+- Propagation through `!` exits the nearest function or lambda. A declared or contextual nullable result propagates absence. A `Result` propagates compatible errors. An arrow lambda using `!` with no known result infers `Result` under [RFC 0299](0299-failure-propagation.md). A lambda cannot break or continue a loop outside it.
 - An annotation supplies the callback result during type inference and receiver selection, including when the body has no tail. It does not make an invalid body valid or make additional functions visible. Visible methods and lexical names follow [uniform calls](0083-uniform-calls.md).
 - Construction captures the current values used by the block. Calls evaluate the block on demand. Input slots, closure representation and garbage collection are unchanged on both targets.
 
@@ -61,7 +61,7 @@ Compare both forms with the same full signature and body. Check standalone and c
 
 ## Open questions
 
-Should inference eventually combine early exits in an unannotated arrow lambda? That would need independent rules for disagreement between branches and for propagation with an unknown success type.
+Should inference combine explicit returns in an unannotated arrow lambda without propagation? [RFC 0299](0299-failure-propagation.md) covers lambdas that use postfix `!`.
 
 ## Decision and evidence
 

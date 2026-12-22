@@ -34,6 +34,26 @@ fn child(node: &Node) -> &Node {
 }
 
 #[test]
+fn inferred_results_expose_the_contract_and_only_lift_the_return_expression() {
+  let hir = inspect(
+    r#"
+    fn first(x: i32?) { later(x)! + 1 }
+    fn later(x: i32?) { x! }
+    fn with_lambda() { let read = (x: i32?) => x!; }
+    "#,
+  );
+  for name in ["first", "later"] {
+    let f = function(&hir, name);
+    assert_eq!(f.result, "Result<i32, NoneError>");
+    assert!(!f.implicit_python_result);
+    let expr = child(&f.body);
+    assert_eq!(expr.ty.as_deref(), Some("i32"));
+    assert_eq!(expr.coerced_to.as_deref(), Some(f.result.as_str()));
+  }
+  assert_eq!(function(&hir, "with_lambda").result, "None");
+}
+
+#[test]
 fn explicit_selectors_keep_the_source_and_their_chosen_declaration() {
   let hir = inspect(
     r#"

@@ -2104,7 +2104,7 @@ Use `items.append(value)` or `append(items, value)` to return a new list with on
 
 A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048-list-operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
 
-A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `!` inside a lambda requires a known result type.
+A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. A lambda using postfix `!` infers a [`Result`](#propagating-a-failure) when its caller supplies no result type. Other lambdas with an explicit `return` need a declared or contextual result.
 
 A lambda can unpack a tuple or record in its parameter list. In `((i, n)) => i * n` the inner parentheses unpack a single pair. In `(acc, n) => acc + n` the comma separates two arguments. For a standalone function, annotate the whole tuple as in `let area = ((w, h): (i32, i32)) => w * h;`.
 
@@ -2628,18 +2628,29 @@ In a pattern, `Some(p)` binds a present value. `None` matches absence. The quali
 
 ### Propagating a failure
 
-The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `!` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
+Postfix `!` evaluates its operand once. It yields a present value or the payload of `Result::Ok`. On failure it leaves the innermost function or lambda immediately. Its return type determines what the caller sees.
+
+| Operand | Return type | On failure |
+| --- | --- | --- |
+| `T?` | `U?` | Return `None` |
+| `T?` | `Result<U, E>` | Return `Result::Err(NoneError {})` if `E` admits `NoneError` |
+| `Result<T, F>` | `Result<U, E>` | Return the error if `F` fits `E` |
+
+Choose a different error with `value.ok_or("missing")!`. Use `result.map_err(describe)!` to transform an existing error or `result.ok()!` to deliberately discard its details in a nullable function. A procedure declared `-> ()` has no distinct success and failure outcomes.
+
+`Result<T, E>` has two tagged variants, even for `Result<str, str>`. At a `return` or a function's final expression, a `T` becomes `Result::Ok(value)`. An existing compatible result passes through. Write `Result::Err(error)` for an error. In other positions, such as `let saved: Result<i32, str> = Result::Ok(1);`, construct the variant explicitly.
 
 ```rust
 type Checked<T> = Result<T, str>;
 
 fn checked(n: i32) -> Checked<i32> {
-  if n < 0 { Result::Err("negative") } else { Result::Ok(n) }
+  if n < 0 { return Result::Err("negative"); }
+  n
 }
 
 fn label(n: i32) -> Checked<str> {
   let value = checked(n)!;
-  Checked::Ok("value " + str(value))
+  "value " + str(value)
 }
 
 fn main() {
@@ -2648,6 +2659,10 @@ fn main() {
   }
 }
 ```
+
+The calls print `value 7` and `negative`. Storing or printing an error lets the next statement run. Propagating it with `!` leaves each active `with` block in reverse order as an ordinary return. A Python exception uses exceptional cleanup until a [checked Python call](python.md) captures it. A `#[python(raises)]` export raises its returned error at the Python boundary.
+
+When the result type is omitted and the body uses postfix `!`, Goo infers `Result`. For example, `fn read(x: int?) { x! + 1n }` returns `Result<int, NoneError>`. Different failures contribute to a union of error types. A nested lambda makes its own choice. Give recursive calls a result annotation to break an inference cycle. See [RFC 0299](../rfcs/0299-failure-propagation.md).
 
 ### Defaults and conversions
 

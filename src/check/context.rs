@@ -46,6 +46,7 @@ pub(super) enum Hint<'a> {
   // Only a path delivering this expression to a Result return may lift
   // a success. Its arguments and intermediate bindings are ordinary values.
   Returning(&'a Ty),
+  InferReturn,
   // Forward the explicit check to each value-producing path only.
   Ascribe(&'a Ty),
   Shape(&'a Ty),
@@ -189,7 +190,8 @@ impl<'a> Hint<'a> {
   /// After one branch produces a value, the others must match it.
   pub(super) fn or(self, other: Option<&'a Ty>) -> Self {
     match (self, other) {
-      (Self::Value(Some(_)) | Self::Ascribe(_) | Self::Returning(_), _) | (_, None) => self,
+      (Self::Value(Some(_)) | Self::Ascribe(_) | Self::Returning(_) | Self::InferReturn, _)
+      | (_, None) => self,
       (_, ty) => Self::Value(ty),
     }
   }
@@ -238,8 +240,25 @@ pub(super) fn result_match(
   fixed: Option<&Substitution>,
 ) -> Option<Substitution> {
   let mut bindings = Substitution::new();
-  if *hint == Ty::Never || !infer(template, hint, &mut bindings) {
+  if *hint == Ty::Never {
     return None;
+  }
+  if !infer(template, hint, &mut bindings) {
+    // A result alias can fix one field more narrowly than the
+    // enclosing return. Still infer the other field from that return.
+    let (ok, err) = template.result_parts()?;
+    let (success, error) = hint.result_parts()?;
+    bindings.clear();
+    for (field, expected) in [(ok, success), (err, error)] {
+      if !field.has_param()
+        && matches!(expected, Ty::Union(ts) if crate::types::fits_union(field, ts))
+      {
+        continue;
+      }
+      if !infer(field, expected, &mut bindings) {
+        return None;
+      }
+    }
   }
   if let Some(fixed) = fixed
     && bindings

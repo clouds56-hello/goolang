@@ -448,7 +448,7 @@ impl Builder<'_, '_> {
       }
       types.push(ty);
     }
-    let ret = if let LambdaBody::Block { result, .. } = body {
+    let mut ret = if let LambdaBody::Block { result, .. } = body {
       let ty = self.ty(result)?;
       if let Some(expected) = ret
         && expected != ty
@@ -463,15 +463,35 @@ impl Builder<'_, '_> {
     } else {
       ret
     };
-    let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
-    b.bind_parameters(params.iter().map(|(pattern, _)| pattern).zip(&types))?;
-    for (name, binding) in &self.vars {
-      b.vars.entry(name.clone()).or_insert_with(|| Binding {
-        value: binding.value.clone(),
-        mutable: false,
-        outer: true,
-      });
+    if ret.is_none()
+      && let LambdaBody::Expression(expr) = body
+      && generated::references::expr_propagates(expr)
+    {
+      let probing = self.generated.result_probe.is_some();
+      let mut temporary;
+      let generated = if probing {
+        &mut *self.generated
+      } else {
+        temporary = Generated::for_results();
+        &mut temporary
+      };
+      let mut b = Builder::new(self.env, generated, self.generics, None);
+      b.bind_lambda(params, &types, &self.vars)?;
+      b.inferred = Some(Box::default());
+      b.expr_at(expr, Hint::InferReturn, true)?;
+      let result = b.inferred.unwrap().result(span)?;
+      // Nested probes share pending callees. Only the final check needs
+      // a closure and a second visit with the completed signature.
+      if probing {
+        return Ok(Value {
+          reg: 0,
+          ty: Ty::function(types, result),
+        });
+      }
+      ret = Some(result);
     }
+    let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
+    b.bind_lambda(params, &types, &self.vars)?;
     let output = Hint::returning(ret.as_ref());
     let value = match body {
       LambdaBody::Expression(expr) => b.expr_at(expr, output, ret.is_some())?,
@@ -501,6 +521,23 @@ impl Builder<'_, '_> {
     });
     let captures = self.capture_values(names, span)?;
     Ok(self.value(ty, Op::Closure(id, captures)))
+  }
+
+  fn bind_lambda(
+    &mut self,
+    params: &[(Pattern, Option<Type>)],
+    types: &[Ty],
+    outer: &BTreeMap<String, Binding>,
+  ) -> Result<()> {
+    self.bind_parameters(params.iter().map(|(pattern, _)| pattern).zip(types))?;
+    for (name, binding) in outer {
+      self.vars.entry(name.clone()).or_insert_with(|| Binding {
+        value: binding.value.clone(),
+        mutable: false,
+        outer: true,
+      });
+    }
+    Ok(())
   }
 }
 

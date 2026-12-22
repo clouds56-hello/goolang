@@ -62,7 +62,9 @@ fully typed function for portable arithmetic.
   Python value too. A bare return or fallthrough gives Python `None`.
   A tail expression or `return expr;` supplies the result. A written
   `-> T` keeps the usual Goo rules. A fully annotated parameter list
-  with no result annotation still returns `()`.
+  with no result annotation normally returns `()`. In either case
+  a body using postfix `!` infers a Goo `Result` under
+  [RFC 0299](0299-failure-propagation.md).
 - Keep all explicit types, including `PyObject`, as strict as before.
   Use the existing class checks, `$T` checks and conversions. A type
   omitted in one position gives no other written position permission

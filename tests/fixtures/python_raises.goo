@@ -15,6 +15,9 @@ fn invoke(callback: PyObject) -> Attempt<PyObject> = operator::call;
 pub fn run(callback: PyObject) -> Attempt<PyObject> { invoke(callback) }
 
 #[python(raises)]
+pub fn inferred(callback) { invoke(callback)! }
+
+#[python(raises)]
 pub fn reject(value: PyObject) -> Attempt<()> { Result::Err(value) }
 
 #[python(raises)]

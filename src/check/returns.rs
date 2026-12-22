@@ -3,16 +3,25 @@
 
 use super::*;
 
+mod inference;
+pub(crate) use inference::infer_signatures;
+pub(super) use inference::{Inferred, Probe};
+
+fn forwards_result(expr: &Expr) -> bool {
+  use ExprKind as E;
+  match &expr.value {
+    E::If(_, _, Some(_)) | E::Match(..) | E::Loop(..) => true,
+    E::Block(block) => block.tail.is_some() || !block.stmts.is_empty(),
+    _ => false,
+  }
+}
+
 impl Builder<'_, '_> {
   pub(super) fn return_hint<'t>(&self, expr: &Expr, target: &'t Ty) -> Hint<'t> {
     use ExprKind as E;
     let (success, _) = target.result_parts().unwrap();
-    match &expr.value {
-      E::If(_, _, Some(_)) | E::Match(..) | E::Loop(..) => return Hint::Returning(target),
-      E::Block(block) if block.tail.is_some() || !block.stmts.is_empty() => {
-        return Hint::Returning(target);
-      }
-      _ => {}
+    if forwards_result(expr) {
+      return Hint::Returning(target);
     }
     // Constructors can need both parameters even when their single
     // argument is an empty literal. A call that already returns Result
@@ -37,6 +46,12 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn finish_value(&mut self, value: Value, hint: Hint<'_>, span: Span) -> Result<Value> {
+    if matches!(hint, Hint::InferReturn) {
+      self.inferred.as_mut().unwrap().observe(value.ty, span)?;
+      // Each return has already supplied its own evidence. Do not
+      // constrain the next branch to this one's unwrapped success.
+      return Ok(Value::never());
+    }
     let Hint::Returning(target) = hint else {
       return self.coerce(value, hint.known(), span);
     };
@@ -91,6 +106,17 @@ impl Builder<'_, '_> {
           .help("Use `!` on a nullable value or a Result."),
       );
     };
+    if let Some(inferred) = &mut self.inferred {
+      inferred.failure(source.error.cloned().unwrap_or_else(Ty::none_error));
+      return Ok(if input.ty == Ty::NoneType {
+        Value::never()
+      } else {
+        Value {
+          ty: source.success,
+          ..input
+        }
+      });
+    }
     let Some(ret) = self.ret.clone() else {
       return Err(
         span
@@ -104,7 +130,9 @@ impl Builder<'_, '_> {
         input.ty
       ))
     };
-    let Some(target) = ret.outcome() else {
+    // The singleton can be tested and always propagates as an operand.
+    // A procedure has no distinct success path for its caller to test.
+    let Some(target) = ret.outcome().filter(|_| ret != Ty::NoneType) else {
       return Err(mismatch());
     };
     let (failure, ()) = self.region(|b| {

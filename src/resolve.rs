@@ -622,9 +622,6 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           if *python_method {
             signature.check_python_method()?;
           }
-          if *python_raises {
-            signature.check_python_raises()?;
-          }
           if let Some(FunctionBinding::Host(host)) = binding {
             let (params, result) = match host {
               Host::Argument => (vec![Ty::I32], Ty::option(Ty::Bytes)),
@@ -759,11 +756,17 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       env.functions.extend(signatures);
     }
   }
-  env.infer_data_requirements(module)?;
-  env.check_interface_exports()?;
   pyi::Interfaces::resolve(&mut env, module)?;
   env.collect_protocols()?;
   env.constants = constants::evaluate(constants, &env)?;
+  crate::check::infer_signatures(&mut env)?;
+  for sig in &env.functions {
+    if sig.python_raises {
+      sig.check_python_raises()?;
+    }
+  }
+  env.infer_data_requirements(module)?;
+  env.check_interface_exports()?;
   Ok(env)
 }
 

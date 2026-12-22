@@ -129,7 +129,12 @@ A bare `return;` or falling off the end gives Python `None`.
 Inside Goo, `add(20, 22)` has type `PyObject`. Use `add(20, 22)$int`
 to [check the result](#check-a-single-result). Writing `-> int`
 requires the body to produce a Goo integer. When every input has a
-type, leaving out `-> T` still means `()`.
+type, leaving out `-> T` normally means `()`.
+
+In both cases, a body that uses [postfix `!`](language.md#propagating-a-failure)
+without a result annotation infers a Goo `Result`. This includes an
+unannotated Python callback passed to a checked binding. The function
+can use `#[python(raises)]` when the inferred error type is `str` or `PyObject`.
 
 Python lists, dictionaries, tensors and other objects keep their
 identity when passed through these parameters. For example,

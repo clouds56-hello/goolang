@@ -84,13 +84,21 @@ impl Builder<'_, '_> {
       }
       StmtKind::Eval(expr) => return Ok(self.expr(expr, None)?.ty == Ty::Never),
       StmtKind::Return(expr) => {
-        let ty = self.ret.clone().ok_or_else(|| {
-          stmt
-            .span
-            .error("`return` in a lambda needs a known result type")
-            .help("Declare the result on the lambda, for example `(x: i32) -> i32 { return x; }`.")
-        })?;
-        let hint = Hint::returning(Some(&ty));
+        let ty = self.ret.clone();
+        let hint = if self.inferred.is_some() {
+          Hint::InferReturn
+        } else if let Some(ty) = &ty {
+          Hint::returning(Some(ty))
+        } else {
+          return Err(
+            stmt
+              .span
+              .error("`return` in a lambda needs a known result type")
+              .help(
+                "Declare the result on the lambda, for example `(x: i32) -> i32 { return x; }`.",
+              ),
+          );
+        };
         let val = if let Some(e) = expr {
           self.expr_at(e, hint, true)?
         } else {

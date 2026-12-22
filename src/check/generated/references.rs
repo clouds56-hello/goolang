@@ -1,4 +1,5 @@
-//! Collect earlier parameter names mentioned in an initializer. Passing a
+//! Walk expressions before checking their types. For default arguments,
+//! collect earlier parameter names mentioned in an initializer. Passing a
 //! shadowed name is harmless. Normal lexical checking decides its meaning.
 //! A wide declaration with independent defaults needs no quadratic argument
 //! lists, even when all defaults are omitted.
@@ -65,7 +66,7 @@ pub(super) fn parameters(
       slots.insert(slot);
     }
   };
-  visit(expr, &mut |reference| match reference {
+  let mut observe = |reference: Reference<'_>| match reference {
     Reference::Read(name) => add(&name.value),
     Reference::Call(name) => {
       if callbacks.functions.is_empty() && callbacks.members.is_empty() {
@@ -80,7 +81,8 @@ pub(super) fn parameters(
         add(input);
       }
     }
-  });
+  };
+  visit(expr, &mut Scan::Names(&mut observe));
   slots.into_iter().collect()
 }
 
@@ -89,27 +91,52 @@ enum Reference<'a> {
   Call(&'a Ident),
 }
 
-type Use<'a> = &'a mut dyn FnMut(Reference<'_>);
+// A default initializer may capture a parameter through a lambda. By
+// contrast, propagation always belongs to the innermost function.
+enum Scan<'a> {
+  Names(&'a mut dyn FnMut(Reference<'_>)),
+  Propagation(bool),
+}
 
-fn conditions(tests: &[Condition], found: Use<'_>) {
+impl Scan<'_> {
+  fn observe(&mut self, reference: Reference<'_>) {
+    if let Self::Names(found) = self {
+      found(reference);
+    }
+  }
+}
+
+pub(in crate::check) fn body_propagates(body: &Block) -> bool {
+  let mut scan = Scan::Propagation(false);
+  block(body, &mut scan);
+  matches!(scan, Scan::Propagation(true))
+}
+
+pub(in crate::check) fn expr_propagates(expr: &Expr) -> bool {
+  let mut scan = Scan::Propagation(false);
+  visit(expr, &mut scan);
+  matches!(scan, Scan::Propagation(true))
+}
+
+fn conditions(tests: &[Condition], found: &mut Scan<'_>) {
   for test in tests {
     visit(test.input(), found);
   }
 }
 
-fn iteration(iter: &Iteration, found: Use<'_>) {
+fn iteration(iter: &Iteration, found: &mut Scan<'_>) {
   visit(&iter.iter, found);
   if let Some((_, end)) = &iter.end {
     visit(end, found);
   } else {
     // A source can select an earlier callback parameter as its iterator.
     let name = iter.protocol_span().at("iter".to_owned());
-    found(Reference::Read(&name));
-    found(Reference::Call(&name));
+    found.observe(Reference::Read(&name));
+    found.observe(Reference::Call(&name));
   }
 }
 
-fn block(body: &Block, found: Use<'_>) {
+fn block(body: &Block, found: &mut Scan<'_>) {
   use StmtKind as S;
   for stmt in &body.stmts {
     match &stmt.value {
@@ -121,7 +148,7 @@ fn block(body: &Block, found: Use<'_>) {
         block(otherwise, found);
       }
       S::Assign(name, _, rhs) => {
-        found(Reference::Read(name));
+        found.observe(Reference::Read(name));
         visit(rhs, found);
       }
       S::AssignAccess(target, _, rhs) => {
@@ -140,8 +167,8 @@ fn block(body: &Block, found: Use<'_>) {
         visit(manager, found);
         for method in ["enter", "exit"] {
           let name = manager.protocol_span(stmt.span).at(method.to_owned());
-          found(Reference::Read(&name));
-          found(Reference::Call(&name));
+          found.observe(Reference::Read(&name));
+          found.observe(Reference::Call(&name));
         }
         block(body, found);
       }
@@ -153,10 +180,16 @@ fn block(body: &Block, found: Use<'_>) {
   }
 }
 
-fn visit(expr: &Expr, found: Use<'_>) {
+fn visit(expr: &Expr, found: &mut Scan<'_>) {
   use ExprKind as E;
+  if let Scan::Propagation(seen) = found {
+    *seen |= matches!(expr.value, E::Try(_));
+    if *seen || matches!(expr.value, E::Lambda(..)) {
+      return;
+    }
+  }
   match &expr.value {
-    E::Var(name) => found(Reference::Read(name)),
+    E::Var(name) => found.observe(Reference::Read(name)),
     E::Lambda(_, body) => match body.as_ref() {
       LambdaBody::Expression(expr) => visit(expr, found),
       LambdaBody::Block { body, .. } => block(body, found),
@@ -196,10 +229,10 @@ fn visit(expr: &Expr, found: Use<'_>) {
       if let Some(call) = expr.value.call_site() {
         match &call.callee.value {
           E::Field(_, name) | E::Selector(_, name) => {
-            found(Reference::Read(name));
-            found(Reference::Call(name));
+            found.observe(Reference::Read(name));
+            found.observe(Reference::Call(name));
           }
-          E::Var(name) | E::Variant(_, name) => found(Reference::Call(name)),
+          E::Var(name) | E::Variant(_, name) => found.observe(Reference::Call(name)),
           _ => {}
         }
       }
