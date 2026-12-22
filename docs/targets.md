@@ -200,7 +200,8 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | `dict<K, V>` | Pointer to count then one pair pointer per entry in insertion order | `dict` |
 | `set<T>` or `frozenset<T>` | Pointer to count then one word per distinct element in ascending order | `set` or `frozenset` |
 | Tuple or struct | Pointer to fields in order | `tuple` in field order |
-| Enum | Pointer to variant tag then payload fields | Tuple starting with the tag |
+| Ordinary enum | Pointer to variant tag then payload fields | Tuple starting with the tag |
+| `#[transparent]` enum | Layout of its payload or payload union | Plain payload for [checked alternatives](python.md#handle-optional-and-union-values) |
 | Union | Pointer to tag then one payload word | Plain value for [checked Python unions](python.md#handle-optional-and-union-values), otherwise a tag and payload pair in bytecode |
 | Function value | Pointer to table index then captures | Tuple of internal function and captures |
 
@@ -227,6 +228,8 @@ A dictionary pair is two words containing its key and value. Each key must be di
 Enum tags start at zero in declaration order. For `Result<T, E>`, `Ok` uses zero and `Err` uses one, even when `T` and `E` coincide. Closure layouts are internal to the compiled package. To invoke a returned closure from a host, pass it back to a public Goolang function such as [`recall`](../tests/fixtures/append_context.goo). Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
 ### Union tags
+
+A [transparent enum](language.md#transparent-enums) with several variants uses the tag order of its payload union. A field that covers several members can therefore match several tags. A variant with no fields contributes `None`. A single variant uses the payload directly.
 
 `Option<T>` uses the layout of `T | None`. The singleton sorts last. For `i32?`, Wasm reads the pair `(0, n)` for a present integer and `(1, 0)` for absence. Adding `None` to a larger union preserves its present tags. `None?` collapses to the singleton itself.
 

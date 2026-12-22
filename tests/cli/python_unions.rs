@@ -8,6 +8,7 @@ fn transparent_python_checks_reject_indistinguishable_payloads() {
     "Small(i32), Big(int)",
     "Items([str]), Scores([int])",
     "Text(str), Other(PyObject)",
+    "Leaf(int), Branch([Choice])",
   ] {
     let source = format!(
       "use python::PyObject; #[transparent] enum Choice {{ {variants} }}\nfn read(x: PyObject) -> Choice {{ x$Choice }}"
@@ -35,14 +36,14 @@ enum Path { Windows(PureWindowsPath), Posix(PurePosixPath) }
 #[transparent]
 enum Token { Missing, Name(str) }
 #[transparent]
-enum Id { Value(int) }
+enum Id<T> { Value(T) }
 
 #[pyi]
 fn copy::copy(value: Atom?) -> Atom?;
 pub fn bound(x: Atom?) -> Atom? = copy::copy;
 pub fn declared(x: Atom?) -> Atom? { copy::copy(x) }
 pub fn identity(x: Atom?) -> Atom? { x }
-pub fn unboxed(x: Id) -> Id { x }
+pub fn unboxed(x: Id<Id<int>>) -> Id<Id<int>> { x }
 pub fn check(x: PyObject) -> Atom? { x$(Atom?) }
 pub fn flat(x: PyObject) -> str | int | None { x$(str | int | None) }
 pub fn nested(x: [Atom?]) -> [Atom?] { x }

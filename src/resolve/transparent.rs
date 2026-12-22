@@ -210,7 +210,18 @@ impl TransparentEnums {
       return Ok(Cow::Borrowed(ty));
     }
     let mut expanded = ty.clone();
-    self.expand(&mut expanded, span, &mut TypeSize::default(), 0)?;
+    if !self.expand(
+      &mut expanded,
+      span,
+      &mut TypeSize::default(),
+      &mut Vec::new(),
+      0,
+    )? {
+      // Recursive values have no finite Python conversion. Leave the
+      // nominal type for the host's usual unsupported-type check. A
+      // public Goo function can still be used without that conversion.
+      return Ok(Cow::Borrowed(ty));
+    }
     TypeSize::default().include(&expanded, span)?;
     Ok(Cow::Owned(expanded))
   }
@@ -219,29 +230,41 @@ impl TransparentEnums {
     self.get(ty).is_some() || ty.parts().any(|part| self.contains(part))
   }
 
-  fn expand(&self, ty: &mut Ty, span: Span, size: &mut TypeSize, depth: usize) -> Result<()> {
+  fn expand(
+    &self,
+    ty: &mut Ty,
+    span: Span,
+    size: &mut TypeSize,
+    path: &mut Vec<Ty>,
+    depth: usize,
+  ) -> Result<bool> {
     if depth > 128 {
-      return Err(span.error("transparent host type is recursive or too deeply nested"));
+      return Ok(false);
     }
     if let Some(repr) = self.representation(ty, span)? {
+      // Compare complete instantiations so Id<Id<int>> still unfolds.
+      if path.contains(ty) {
+        return Ok(false);
+      }
       size.include(&repr, span)?;
-      *ty = repr.into_owned();
-      return self.expand(ty, span, size, depth + 1);
+      path.push(std::mem::replace(ty, repr.into_owned()));
+      let finite = self.expand(ty, span, size, path, depth + 1)?;
+      path.pop();
+      return Ok(finite);
     }
-    let mut visit = |part: &mut Ty| self.expand(part, span, size, depth + 1);
-    match ty {
-      Ty::List(item) | Ty::Set(item, _) => visit(item),
-      Ty::Tuple(items) | Ty::Union(items) => items.iter_mut().try_for_each(visit),
-      Ty::Dict(k, v) => {
-        visit(k)?;
-        visit(v)
+    let (fields, last): (&mut [Ty], Option<&mut Ty>) = match ty {
+      Ty::List(item) | Ty::Set(item, _) => (&mut [], Some(item)),
+      Ty::Tuple(items) | Ty::Union(items) => (items, None),
+      Ty::Dict(k, v) => (std::slice::from_mut(k), Some(v)),
+      Ty::Function(inputs, ret) => (inputs, Some(ret)),
+      Ty::Enum(key, args) if key.as_str() == "Result" => (&mut [], Some(&mut args[0])),
+      _ => return Ok(true),
+    };
+    for part in fields.iter_mut().chain(last) {
+      if !self.expand(part, span, size, path, depth + 1)? {
+        return Ok(false);
       }
-      Ty::Function(inputs, ret) => {
-        inputs.iter_mut().try_for_each(&mut visit)?;
-        visit(ret)
-      }
-      Ty::Enum(key, args) if key.as_str() == "Result" => visit(&mut args[0]),
-      _ => Ok(()),
     }
+    Ok(true)
   }
 }

@@ -100,6 +100,27 @@ fn transparent_single_variants_and_disjoint_generic_payloads() {
 }
 
 #[test]
+fn public_recursive_enums_do_not_require_a_python_conversion() {
+  expect(
+    r#"
+    #[transparent]
+    enum Tree { Leaf(i32), Branch([Tree]) }
+    pub fn sum_tree(node: Tree) -> i32 {
+      match node {
+        Tree::Leaf(i) => i,
+        Tree::Branch(nodes) => nodes.map(sum_tree).sum(),
+      }
+    }
+    fn main() {
+      let pair: Tree = [Tree::Leaf(2), 3];
+      println(sum_tree(Tree::Branch([pair, Tree::Leaf(7)])));
+    }
+    "#,
+    "12\n",
+  );
+}
+
+#[test]
 fn transparent_payloads_can_fill_the_unique_present_alternative() {
   expect(
     r#"

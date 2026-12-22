@@ -60,6 +60,8 @@ tag. Remove `#[transparent]` to retain both variants.
   distinct Python alternatives as in [RFC 0263](0263-python-union-types.md).
   For example, `i32` and `int` can be distinct within Goo but share a
   Python class. A checked Python interface must choose one of them.
+  Recursive payloads work in Goo. A checked Python conversion requires
+  a finite expansion. Nested applications such as `Id<Id<int>>` qualify.
 - `Result<T, E>` remains tagged even when the two payloads are equal.
   `Option<T>` is a nullable alias with its own flattening rule.
 

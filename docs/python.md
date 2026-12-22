@@ -1689,7 +1689,9 @@ passes a `str` or `bytes` directly. A parameter of type `Input?` also
 accepts Python `None`. The same conversions apply to checked bindings,
 `$Input` and callbacks. The alternatives must be distinguishable in
 Python. For example, a `Small(i32)` and a `Big(int)` have distinct
-Goo types but both use the same Python class.
+Goo types but both use the same Python class. A recursive enum can
+appear in a public Goo signature. A checked Python interface needs a
+finite representation, so expose a conversion to a supported type.
 
 ### Choose a source of types
 
