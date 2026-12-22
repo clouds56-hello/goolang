@@ -43,7 +43,7 @@ The value `65` supplies the payload type for `Option::None`. The list on the rig
 - A repeated parameter in a tuple can receive evidence from a different field of the same argument. For `fn first<T>(both: (T, T)) -> T`, `first(([], [4]))` returns an empty list of `i32`. Only a complete component can supply an expected type to its expression.
 - A lambda can receive parameter types from the other inputs. An annotated lambda can supply them. Do not infer a parameter from uses in its body. A missing result type may be supplied independently. Check all annotations, bodies, return paths and final argument types normally.
 - The read-only preview has 65,536 steps across the call. The existing pass for reordered named arguments has its own equal allowance. It may follow block locals but cannot create a capture, leak a binding or assume a later guard has succeeded. A diverging branch supplies no type. When evidence is inconclusive or exceeds the limit, use ordinary type checking and its diagnostics.
-- Lower every supplied argument exactly once in written order, then omitted defaults in declaration order. Preserve snapshots, short circuiting, early exits and the behavior of `?`. Wasm and CPython receive the same fully typed calls as with explicit specialization.
+- Lower every supplied argument exactly once in written order, then omitted defaults in declaration order. Preserve snapshots, short circuiting, early exits and the behavior of `!`. Wasm and CPython receive the same fully typed calls as with explicit specialization.
 
 ## Alternatives and costs
 

@@ -40,7 +40,7 @@ impl Stats {
 fn inspect(path: str) -> Result<Stats, IoError> {
   let mut stats = Stats::empty();
   for chunk in read_chunks(path, 65536) {
-    stats = stats.add(chunk?);
+    stats = stats.add(chunk!);
   }
   Result::Ok(stats)
 }

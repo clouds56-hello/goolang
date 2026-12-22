@@ -15,7 +15,7 @@ struct Vocabulary {
 impl Vocabulary {
   fn read(paths: [str], pairs: bool) -> Result<Option<Self>, str> {
     if configured_path() == "" { return Result::Ok(Option::None); }
-    let tokenizer = Tokenizer::selected(paths, false)?;
+    let tokenizer = Tokenizer::selected(paths, false)!;
     let size = tokenizer.size;
     let mut assigned: Option<PyObject> = Option::None;
     // Dense vocabularies only need a maximum check. Keep a byte per

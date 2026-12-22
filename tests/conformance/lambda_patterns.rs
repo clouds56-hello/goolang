@@ -44,7 +44,7 @@ fn closures_capture_unpacked_values_and_observe_argument_order() {
     struct Hit { label: str, span: (i32, i32) }
     fn mark(n: i32) -> i32 { println(n); n }
     fn count(rows: [(i32, Option<i32>)]) -> Option<i32> {
-      rows.try_fold(0, (sum, (cost, amount)) => Option::Some(sum + cost * amount?))
+      rows.try_fold(0, (sum, (cost, amount)) => Option::Some(sum + cost * amount!))
     }
 
     fn main() {

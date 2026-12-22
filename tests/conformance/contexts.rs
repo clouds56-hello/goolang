@@ -83,13 +83,13 @@ fn propagation_skips_unentered_scopes_and_leaves_active_ones_in_order() {
     }
     fn read(value: Result<Gate, str>, word: Result<str, str>) -> Result<str, str> {
       with first = (Gate { label: "a" }) {
-        with second = value? {
-          return Result::Ok(first + second + word?);
+        with second = value! {
+          return Result::Ok(first + second + word!);
         }
       }
     }
     fn maybe(opt: Option<i32>) -> Option<i32> {
-      with (Gate { label: "c" }) { return Option::Some(10 + opt?); }
+      with (Gate { label: "c" }) { return Option::Some(10 + opt!); }
     }
     fn main() {
       let ready: Result<Gate, str> = Result::Ok(Gate { label: "b" });
@@ -280,7 +280,7 @@ fn a_header_can_shadow_bindings_and_only_unwinds_entered_managers() {
     fn sum(a: i32, b: i32) -> i32 { a + b }
     fn run(opt: Option<i32>) -> Option<i32> {
       let n = 1;
-      with x = n, x = sum(x, opt?), y = (x + 1) {
+      with x = n, x = sum(x, opt!), y = (x + 1) {
         return Option::Some(x + y);
       }
     }

@@ -273,7 +273,7 @@ fn a_lambda_can_still_propagate_its_own_failure() {
       Option::Some(n)
     }
     fn run(x: i32) -> Option<i32> {
-      let value = go(x, (v) -> Option<i32> { Option::Some(v? + 1) });
+      let value = go(x, (v) -> Option<i32> { Option::Some(v! + 1) });
       value
     }
     fn main() { println(run(3), run(-1)); }

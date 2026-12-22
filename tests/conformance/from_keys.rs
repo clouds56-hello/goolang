@@ -101,11 +101,11 @@ fn the_initializer_runs_once_after_the_source_even_for_no_keys() {
       dict::fromkeys(keys(0), { print("B"); return 20; })
     }
     fn first_none() -> Option<i32> {
-      let counts = dict::fromkeys(keys(fail()?), init(7));
+      let counts = dict::fromkeys(keys(fail()!), init(7));
       counts.get(1)
     }
     fn second_none() -> Option<i32> {
-      let counts = dict::fromkeys(keys(2), init(fail()?));
+      let counts = dict::fromkeys(keys(2), init(fail()!));
       counts.get(0)
     }
     fn main() {

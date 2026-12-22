@@ -122,7 +122,7 @@ fn formatted_numbers_respect_effects_conversions_and_shadowing() {
     r#"
     fn mark(x: float) -> float { print(x); x }
     fn sample(x: Option<float>) -> Option<str> {
-      Option::Some(f"{mark(2.0):.0%} {x?:.1f} {mark(3.0):.0e}")
+      Option::Some(f"{mark(2.0):.0%} {x!:.1f} {mark(3.0):.0e}")
     }
     fn main() {
       let float = (x: i32) => x * 2;

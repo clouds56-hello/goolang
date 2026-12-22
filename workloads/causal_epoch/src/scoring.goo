@@ -15,7 +15,7 @@ struct Predictions {
 
 impl Predictions {
   fn part(self, chunks: Chunks, start: int, count: int, vocab: int) -> Result<int, str> {
-    let (_, scores, labels, width) = chunks.project(start, count, vocab)?;
+    let (_, scores, labels, width) = chunks.project(start, count, vocab)!;
     let loss = functional::cross_entropy(scores, labels, reduction: "none")$Tensor;
     self.losses.narrow(0, start, count).copy_(loss);
     self.hits.narrow(0, start, count).copy_(scores.argmax(-1) == labels);
@@ -28,7 +28,7 @@ impl Predictions {
     if int(counts.min().item()) == 0 {
       return Result::Err("each row needs at least one scored target");
     }
-    let chunks = Chunks::new(batch, model, false, true)?;
+    let chunks = Chunks::new(batch, model, false, true)!;
     let values = Self {
       losses: torch::empty_like(chunks.targets, dtype: torch::float64),
       hits: torch::empty_like(chunks.targets),
@@ -38,7 +38,7 @@ impl Predictions {
     let mut vocab = 0n;
     while start < positions {
       let count = min(size, positions - start);
-      vocab = values.part(chunks, start, count, vocab)?;
+      vocab = values.part(chunks, start, count, vocab)!;
       start += count;
     }
     // Restore row boundaries after projection chunks have crossed them.
@@ -104,7 +104,7 @@ pub fn score_completions(
   }
   let observe: OnScores | None = if on_batch is None { None } else { on_batch$OnScores };
   if loss_chunk_size <= 0 { return Result::Err("loss_chunk_size must be positive"); }
-  check_chunks(model, loss_chunk_size, true)?;
+  check_chunks(model, loss_chunk_size, true)!;
   let mut stats = Summary {
     batches: 0n, rows: 0n, tokens: 0n, correct_tokens: 0n, correct_rows: 0n, total: 0.0,
   };
@@ -112,8 +112,8 @@ pub fn score_completions(
   with torch::random.fork_rng(devices: devices), torch::no_grad(), ModuleModes::capture(model) {
     model.eval();
     for row in batches {
-      let results = Predictions::rows(Batch::new(row)?, model, loss_chunk_size)?;
-      stats = stats.add(results, observe)?;
+      let results = Predictions::rows(Batch::new(row)!, model, loss_chunk_size)!;
+      stats = stats.add(results, observe)!;
     }
   }
   stats.report()

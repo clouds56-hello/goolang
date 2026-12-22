@@ -20,8 +20,8 @@ fn restore_adapter(
   saved: PyObject, device: str, length: int, compact: bool, replay: bool, base: Base,
 ) -> Result<PyObject, str> {
   if base.path == "" { return Result::Err("adapter checkpoints require GOO_INIT_LLAMA"); }
-  let model = base.load(compact, replay, length)?.float();
-  load_lora(model, saved.get("adapter"))?;
+  let model = base.load(compact, replay, length)!.float();
+  load_lora(model, saved.get("adapter"))!;
   if canonical(model.config) != canonical(saved["settings"]["config"]) {
     return Result::Err("adapter checkpoint configuration does not match the base and factors");
   }
@@ -31,7 +31,7 @@ fn restore_adapter(
 fn prepare(options: Options, start: Start, model: PyObject) -> Result<Option<PyObject>, str> {
   let config = model.config;
   let stored = int(config.get("lora_rank", 0));
-  let rank = integer("GOO_LORA_RANK", stored, 0n, 32768n)?;
+  let rank = integer("GOO_LORA_RANK", stored, 0n, 32768n)!;
   if stored > 0 && stored != rank { return Result::Err("GOO_LORA_RANK conflicts with checkpoint"); }
   if rank == 0 {
     if var("GOO_LORA_ALPHA").is_some() || var("GOO_LORA_TARGETS").is_some() {
@@ -40,7 +40,7 @@ fn prepare(options: Options, start: Start, model: PyObject) -> Result<Option<PyO
     return Result::Ok(Option::None);
   }
   if options.initial == "" { return Result::Err("GOO_LORA_RANK requires GOO_INIT_LLAMA"); }
-  let alpha = rate("GOO_LORA_ALPHA", float(config.get("lora_alpha", rank)), false)?;
+  let alpha = rate("GOO_LORA_ALPHA", float(config.get("lora_alpha", rank)), false)!;
   let names = if let Option::Some(value) = var("GOO_LORA_TARGETS") {
     [name.strip() for name in value.split(",")]
   } else {
@@ -55,8 +55,8 @@ fn prepare(options: Options, start: Start, model: PyObject) -> Result<Option<PyO
     }
     saved["adapter"].copy()
   } else {
-    add_lora(model, rank, alpha, names)?;
-    lora_state_dict(model)?
+    add_lora(model, rank, alpha, names)!;
+    lora_state_dict(model)!
   };
   record.pop("factors");
   Result::Ok(Option::Some(record))

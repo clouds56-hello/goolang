@@ -25,7 +25,7 @@ impl Records {
     if size < 1 || size > MAX_BATCH_SIZE {
       return Result::Err(f"expected batch_size between 1 and {MAX_BATCH_SIZE}");
     }
-    let text = TextCollator::new(model, 0, prompt, completion, vocab)?;
+    let text = TextCollator::new(model, 0, prompt, completion, vocab)!;
     Result::Ok(Self { text, size: i32(size) })
   }
 
@@ -38,11 +38,11 @@ impl Records {
   fn select(self, row: Value) -> Result<[bytes], str> {
     let field = (key: str) => row.get(key).and_then(v => v.as_str())
       .ok_or(f"expected a string field named {key}");
-    self.text.fields(field(self.text.prompt)?, field(self.text.completion)?)
+    self.text.fields(field(self.text.prompt)!, field(self.text.completion)!)
   }
 
   fn batch(self, parts: [bytes]) -> Result<Examples, str> {
-    let (inputs, labels) = self.text.from_parts(parts)?;
+    let (inputs, labels) = self.text.from_parts(parts)!;
     let tokens = int((labels != -100).sum().item());
     Result::Ok(Examples { inputs, labels, tokens, rows: int(parts.len() / 2) })
   }
@@ -61,8 +61,8 @@ impl Records {
         let Option::Some((item, next)) = lines.next() else { break; };
         lines = next;
         line += 1;
-        let row = item.map_err(error => f"line {line} {error}")?;
-        let pair = self.select(row).map_err(error => f"line {line} {error}")?;
+        let row = item.map_err(error => f"line {line} {error}")!;
+        let pair = self.select(row).map_err(error => f"line {line} {error}")!;
         for part in pair {
           if part.len() > remaining { return Result::Err(f"line {line} batch exceeds 2 MiB"); }
           remaining -= part.len();
@@ -71,7 +71,7 @@ impl Records {
       }
       if parts.len() == 0 { break; }
       stats = self.batch(parts).and_then(batch => visit(stats, batch))
-        .map_err(reason => f"lines {first}-{line} {reason}")?;
+        .map_err(reason => f"lines {first}-{line} {reason}")!;
       if parts.len() < 2 * self.size { break; }
     }
     if line == 0 { return Result::Err("expected at least one record"); }

@@ -13,8 +13,8 @@ fn main() {
 }
 
 fn messages(channel: Channel) -> Option<[bytes]> {
-  let text = channel.frame(b"GO", "海")?;
-  let sample = frame(channel, b"GO", b"\x00\xff")?;
+  let text = channel.frame(b"GO", "海")!;
+  let sample = frame(channel, b"GO", b"\x00\xff")!;
   Option::Some([text, sample])
 }
 

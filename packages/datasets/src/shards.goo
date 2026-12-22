@@ -30,15 +30,15 @@ fn entry(row: Value, parent: Path) -> Result<Shard, str> {
       return Result::Err(f"unknown key {key}");
     }
   }
-  let path = optional_string(row, "path", "")?;
+  let path = optional_string(row, "path", "")!;
   if path == "" || path.contains("\0") { return Result::Err("invalid path"); }
-  let format = optional_string(row, "format", "text")?;
+  let format = optional_string(row, "format", "text")!;
   if format != "jsonl" && row.get("field").is_some() { return Result::Err("field requires jsonl"); }
   let encoding = match format {
     "text" => Encoding::Text,
     "u16le" => Encoding::UInt16Le,
     "u32le" => Encoding::UInt32Le,
-    "jsonl" => Encoding::JsonLines(optional_string(row, "field", "text")?),
+    "jsonl" => Encoding::JsonLines(optional_string(row, "field", "text")!),
     _ => { return Result::Err("format must be text, jsonl, u16le or u32le"); },
   };
   Result::Ok(Shard { path: str(parent.join(path)), encoding })
@@ -54,6 +54,6 @@ pub fn parse_manifest(value: Value, origin: str) -> Result<[Shard], str> {
 }
 
 pub fn read_manifest(path: str) -> Result<[Shard], str> {
-  let value = load(path).map_err(error => f"{path} {error}")?;
+  let value = load(path).map_err(error => f"{path} {error}")!;
   parse_manifest(value, path).map_err(reason => f"{path} {reason}")
 }

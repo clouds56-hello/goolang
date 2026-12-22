@@ -36,7 +36,7 @@ fn json_string_processing_is_import_free() {
   let code = binary(
     r#"
     use std::json::{loads, dumps, JsonError};
-    pub fn compact(text: str) -> Result<str, JsonError> { dumps(loads(text)?) }
+    pub fn compact(text: str) -> Result<str, JsonError> { dumps(loads(text)!) }
   "#,
   );
   assert!(

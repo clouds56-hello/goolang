@@ -31,7 +31,7 @@ pub fn context(manager: Items, rows: Items, visit: Items) -> i32 {
 pub fn checked(rows: Items) -> Result<int, str> {
   let mut total = 0n;
   for item in rows {
-    total += nonnegative(int(item))?;
+    total += nonnegative(int(item))!;
   }
   Result::Ok(total)
 }

@@ -26,7 +26,7 @@ fn propagation_can_change_the_success_type_and_preserves_failure() {
     r#"
     fn main() {
       let scale = (input: Result<i32, str>) -> Result<(i32, i32), str> {
-        let n = input?;
+        let n = input!;
         if n == 0 { return Result::Err("zero"); }
         Result::Ok((n, n * 2))
       };

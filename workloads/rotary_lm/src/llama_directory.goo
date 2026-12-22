@@ -59,9 +59,9 @@ impl LocalFile {
       self.file.read_text(encoding: "utf-8"),
       object_pairs_hook: PyObject::callback(unique), parse_constant: PyObject::callback(constant),
     );
-    let obj = PyObject::attempt(read).map_err(err => f"invalid {self.name} ({str(err)})")?;
+    let obj = PyObject::attempt(read).map_err(err => f"invalid {self.name} ({str(err)})")!;
     if py::type(obj) is not py::dict { return Result::Err(f"expected a JSON object in {self.name}"); }
-    self.check()?;
+    self.check()!;
     Result::Ok(obj)
   }
 }
@@ -87,17 +87,17 @@ impl LlamaDirectory {
       return Result::Err("expected exactly one of model.safetensors and model.safetensors.index.json");
     }
     let seen = py::set();
-    let settings = LocalFile::open(root, CONFIG, seen)?;
-    let config = settings.read_json()?;
-    let length = Llama::new(config)?.length;
+    let settings = LocalFile::open(root, CONFIG, seen)!;
+    let config = settings.read_json()!;
+    let length = Llama::new(config)!.length;
     if single {
-      let file = LocalFile::open(root, SINGLE, seen)?;
+      let file = LocalFile::open(root, SINGLE, seen)!;
       return Result::Ok(Self {
         root, config, index: py::dict(), files: [settings], shards: [file], length,
       });
     }
-    let manifest = LocalFile::open(root, INDEX, seen)?;
-    let index = manifest.read_json()?;
+    let manifest = LocalFile::open(root, INDEX, seen)!;
+    let index = manifest.read_json()!;
     let owners = index.get("weight_map");
     if py::type(owners) is not py::dict || int(py::len(owners)) == 0 ||
       py::type(index.get("metadata", py::dict())) is not py::dict {
@@ -111,7 +111,7 @@ impl LlamaDirectory {
       names.add(name);
     }
     let shards = [str(name) for name in py::sorted(names)]
-      .try_map(name => LocalFile::open(root, name, seen))?;
+      .try_map(name => LocalFile::open(root, name, seen))!;
     Result::Ok(Self { root, config, index, files: [settings, manifest], shards, length })
   }
 

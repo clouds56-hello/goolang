@@ -24,9 +24,9 @@ fn score(model: PyObject, device: str, stream: Stream) -> Result<PyObject, str> 
   let mut tokens = 0n;
   let mut batches = 0n;
   loop {
-    let Option::Some((data, next)) = cursor.next_in_pass()? else { break; };
+    let Option::Some((data, next)) = cursor.next_in_pass()! else { break; };
     let width = next.reader.width();
-    let rows = rows_from_buffer(py::bytearray(data), width, vocab_size, device, stream.context)?;
+    let rows = rows_from_buffer(py::bytearray(data), width, vocab_size, device, stream.context)!;
     let (inputs, labels) = split_labels(rows);
     let scores = logits(model, inputs);
     // The first row also predicts the short prefixes. Every row

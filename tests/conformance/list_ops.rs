@@ -43,7 +43,7 @@ fn operand_order_propagation_and_compound_assignment_snapshots() {
     fn times(tag: str, n: i32) -> i32 { print(tag); n }
     fn step(n: i32) -> Option<i32> { print(n); if n < 0 { Option::None } else { Option::Some(n) } }
     fn attempt(n: i32) -> Option<[i32]> {
-      Option::Some(collect("L", 10) + [step(n)?] * times("K", 2) + collect("R", 20))
+      Option::Some(collect("L", 10) + [step(n)!] * times("K", 2) + collect("R", 20))
     }
     fn main() {
       println(collect("A", 1) + collect("B", 3) * times("C", 2));

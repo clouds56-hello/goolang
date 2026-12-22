@@ -7,17 +7,17 @@ fn positive(config: Value, key: str, fallback: Option<int>) -> Result<int, str> 
     Option::Some(field) => field.as_int(),
     Option::None => fallback,
   };
-  let n = number.ok_or(key)?;
+  let n = number.ok_or(key)!;
   if n < 1n { return Result::Err(key); }
   Result::Ok(n)
 }
 
 fn budget(config: Value) -> Result<Value, str> {
-  let steps = positive(config, "steps", Option::None)?;
-  let batch = positive(config, "batch_size", Option::None)?;
-  let context = positive(config, "context", Option::None)?;
-  let replicas = positive(config, "replicas", Option::Some(1n))?;
-  let accumulate = positive(config, "accumulate", Option::Some(1n))?;
+  let steps = positive(config, "steps", Option::None)!;
+  let batch = positive(config, "batch_size", Option::None)!;
+  let context = positive(config, "context", Option::None)!;
+  let replicas = positive(config, "replicas", Option::Some(1n))!;
+  let accumulate = positive(config, "accumulate", Option::Some(1n))!;
   let tokens = batch * context * replicas * accumulate;
   Result::Ok(Value::Object({
     "steps": Value::Integer(steps),

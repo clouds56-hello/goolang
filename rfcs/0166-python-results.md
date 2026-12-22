@@ -9,7 +9,7 @@
 An import tool expects a few invalid records. A Python decoder signals a
 bad record by raising an exception. A Python context manager can suppress
 the failure, but Goo then has no value to inspect, attach to a diagnostic
-or propagate with `?`. A blanket catch would also hide attempts to stop a
+or propagate with `!`. A blanket catch would also hide attempts to stop a
 long training job.
 
 ## Guide
@@ -25,7 +25,7 @@ use python::PyObject;
 fn parse(text: str) -> Result<int, PyObject> = py::int;
 
 fn twice(text: str) -> Result<int, PyObject> {
-  let n = parse(text)?;
+  let n = parse(text)!;
   Result::Ok(2n * n)
 }
 

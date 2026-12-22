@@ -44,7 +44,7 @@ fn mixed_head(project: PyObject, device: str) -> PyObject {
 
 impl Experiment {
   fn start(options: Options, start: Start, stack: PyObject) -> Result<Self, str> {
-    let (training, validation) = Corpus::pair(options, stack)?;
+    let (training, validation) = Corpus::pair(options, stack)!;
     // Once the corpora are checked, only the tokenizer identity is
     // needed by checkpoints. Let setup release the codec and ID mask.
     let tokenizer = options.tokenizer.map(v => Vocabulary {
@@ -59,9 +59,9 @@ impl Experiment {
         options.vocab, options.width, options.heads, options.layers, options.ff_width,
         options.context + 1, options.compact_attention, options.kv_heads, options.checkpoint_blocks,
         options.tie_embeddings,
-      )?
+      )!
     };
-    let adapter = prepare(options, start, decoder)?;
+    let adapter = prepare(options, start, decoder)!;
     let model = move_decoder(decoder, options.device);
     if options.bf16 {
       if options.loss_chunk_size > 0 {
@@ -94,7 +94,7 @@ impl Experiment {
       self.options.accumulate, self.options.limit, until: stop, after_step: save,
       loss_chunk_size: self.options.loss_chunk_size,
       project_targets_only: self.options.project_targets_only,
-    )?;
+    )!;
     if stop > 0 {
       if progress.updates != stop { return Result::Err("incomplete training segment"); }
     } else if progress.metrics.tokens != self.training.targets || progress.updates != self.steps {
@@ -107,7 +107,7 @@ impl Experiment {
     let report = evaluate(
       self.model, self.validation.loader(epoch), loss_chunk_size: self.options.loss_chunk_size,
       project_targets_only: self.options.project_targets_only,
-    )?;
+    )!;
     let targets = report["tokens"];
     if targets != self.validation.targets { return Result::Err("incomplete evaluation"); }
     let loss = report["loss"];

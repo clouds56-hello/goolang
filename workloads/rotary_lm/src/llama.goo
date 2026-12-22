@@ -31,7 +31,7 @@ fn number(value: PyObject, key: str) -> Result<float, str> {
 
 fn rotary_base(config: PyObject) -> Result<float, str> {
   if config.get("rope_scaling") is not None ||
-    number(config.get("partial_rotary_factor", 1.0), "partial_rotary_factor")? != 1.0 {
+    number(config.get("partial_rotary_factor", 1.0), "partial_rotary_factor")! != 1.0 {
     return Result::Err("expected full, unscaled rotary embeddings");
   }
   let params = config.get("rope_parameters");
@@ -40,8 +40,8 @@ fn rotary_base(config: PyObject) -> Result<float, str> {
     "rope_theta" not in params || int(py::len(params)) != 2 {
     return Result::Err("expected default rope_parameters with rope_theta");
   }
-  let theta = number(params["rope_theta"], "rope_theta")?;
-  if "rope_theta" in config && number(config["rope_theta"], "rope_theta")? != theta {
+  let theta = number(params["rope_theta"], "rope_theta")!;
+  if "rope_theta" in config && number(config["rope_theta"], "rope_theta")! != theta {
     return Result::Err("conflicting rope_theta settings");
   }
   Result::Ok(theta)
@@ -53,7 +53,7 @@ fn dimensions(config: PyObject) -> Result<Dimensions, str> {
   }
   if !literal(config.get("hidden_act"), "silu") || config.get("attention_bias", false) is not false ||
     config.get("mlp_bias", false) is not false ||
-    number(config.get("attention_dropout", 0.0), "attention_dropout")? != 0.0 {
+    number(config.get("attention_dropout", 0.0), "attention_dropout")! != 0.0 {
     return Result::Err("expected bias-free SiLU layers with zero attention dropout");
   }
   if config.get("sliding_window") is not None || config.get("layer_types") is not None ||
@@ -61,20 +61,20 @@ fn dimensions(config: PyObject) -> Result<Dimensions, str> {
     config.get("is_causal", true) is not true {
     return Result::Err("expected a dense decoder with full causal attention");
   }
-  let width = positive(config, "hidden_size")?;
-  let query = positive(config, "num_attention_heads")?;
+  let width = positive(config, "hidden_size")!;
+  let query = positive(config, "num_attention_heads")!;
   let kv = if config.get("num_key_value_heads") is None {
     query
-  } else { positive(config, "num_key_value_heads")? };
-  let heads = Heads::new(width, query, kv)?;
-  if config.get("head_dim") is not None && positive(config, "head_dim")? != heads.width {
+  } else { positive(config, "num_key_value_heads")! };
+  let heads = Heads::new(width, query, kv)!;
+  if config.get("head_dim") is not None && positive(config, "head_dim")! != heads.width {
     return Result::Err("head_dim must equal hidden_size divided by num_attention_heads");
   }
   let tied = config.get("tie_word_embeddings");
   if py::type(tied) is not py::bool { return Result::Err("expected Boolean tie_word_embeddings"); }
   Result::Ok(Dimensions {
-    vocab: positive(config, "vocab_size")?, width, heads,
-    layers: positive(config, "num_hidden_layers")?, inner: positive(config, "intermediate_size")?,
+    vocab: positive(config, "vocab_size")!, width, heads,
+    layers: positive(config, "num_hidden_layers")!, inner: positive(config, "intermediate_size")!,
     tied: bool(tied),
   })
 }
@@ -89,10 +89,10 @@ struct Llama {
 
 impl Llama {
   fn new(config: PyObject) -> Result<Self, str> {
-    let dims = dimensions(config)?;
-    let length = positive(config, "max_position_embeddings")?;
-    let epsilon = number(config.get("rms_norm_eps"), "rms_norm_eps")?;
-    let theta = rotary_base(config)?;
+    let dims = dimensions(config)!;
+    let length = positive(config, "max_position_embeddings")!;
+    let epsilon = number(config.get("rms_norm_eps"), "rms_norm_eps")!;
+    let theta = rotary_base(config)!;
     let pad = config.get("pad_token_id");
     let padding = if pad is None {
       -1n
@@ -102,7 +102,7 @@ impl Llama {
       }
       int(pad)
     };
-    check_options(dims.vocab, epsilon, theta, padding)?;
+    check_options(dims.vocab, epsilon, theta, padding)!;
     Result::Ok(Self { dims, length, epsilon, theta, padding })
   }
 
@@ -117,7 +117,7 @@ impl Llama {
       let model = make_decoder(
         dims.vocab, dims.width, dims.heads.queries, dims.layers, dims.inner, self.length,
         compact, dims.heads.kv, replay, dims.tied, self.epsilon, self.theta, self.padding,
-      )?;
+      )!;
       model.load_state_dict(converted, assign: true);
       return Result::Ok(move_decoder(model, device));
     }
@@ -131,11 +131,11 @@ pub fn from_llama(
   config: PyObject, weights: PyObject,
   compact_attention: bool = false, checkpoint_blocks: bool = false,
 ) -> Result<PyObject, str> {
-  let spec = Llama::new(config)?;
+  let spec = Llama::new(config)!;
   // The resulting parameters must support training even when a caller
   // runs a validation or generation job under inference mode.
   with torch::inference_mode(false), torch::no_grad() {
-    let converted = spec.dims.translate(weights, true)?;
+    let converted = spec.dims.translate(weights, true)!;
     return spec.install(converted, compact_attention, checkpoint_blocks);
   }
   Result::Err("decoder construction did not complete")
@@ -145,9 +145,9 @@ impl Dimensions {
   fn local(model: PyObject) -> Result<Self, str> {
     let config = model.config;
     let width = int(config["width"]);
-    let heads = Heads::new(width, int(config["heads"]), int(config.get("kv_heads", 0)))?;
+    let heads = Heads::new(width, int(config["heads"]), int(config.get("kv_heads", 0)))!;
     let tied = bool(config.get("tie_embeddings", false));
-    check_sharing(model.tokens, model.head, tied)?;
+    check_sharing(model.tokens, model.head, tied)!;
     Result::Ok(Dimensions {
       vocab: int(config["vocab_size"]), width, heads, layers: int(config["layers"]),
       inner: int(config["ff_width"]), tied,
@@ -161,7 +161,7 @@ pub fn llama_state_dict(model: PyObject) -> Result<PyObject, str> {
   if "lora_rank" in config {
     return Result::Err("use merge_lora before exporting dense Llama weights");
   }
-  let dims = Dimensions::local(model)?;
+  let dims = Dimensions::local(model)!;
   with torch::inference_mode(false), torch::no_grad() {
     return dims.translate(model.state_dict(), false);
   }

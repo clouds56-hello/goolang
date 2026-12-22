@@ -115,7 +115,7 @@ fn early_exits_and_effects_run_once_in_order() {
     r#"
     fn read(n: i32) -> i32 { print(n); n * 10 }
     fn note(value: Option<str>) -> Option<str> {
-      Option::Some(f"{read(1)=} {value?=} {read(2)=}")
+      Option::Some(f"{read(1)=} {value! =} {read(2)=}")
     }
     fn exit() -> i32 {
       f"{read(3)=}{ { return 7; } =}{read(4)=}"
@@ -132,7 +132,7 @@ fn early_exits_and_effects_run_once_in_order() {
       }
     }
     "#,
-    r#"12read(1)=10 value?="tea" read(2)=20
+    r#"12read(1)=10 value! ="tea" read(2)=20
 13Option::None 7
 9false && read(8) == 80=false read(9)=90
 i=1

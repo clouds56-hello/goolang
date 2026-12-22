@@ -21,8 +21,8 @@ struct TokenBatch {
 fn token_batch(
   inputs: PyObject, targets: PyObject, device: str, context: i32 = CONTEXT,
 ) -> Result<TokenBatch, TensorError> {
-  let x = int64(inputs)?.require_shape([-1n, int(context)])?.require_device(device)?;
-  let y = int64(targets)?.require_shape(x.shape())?.require_device(device)?;
+  let x = int64(inputs)!.require_shape([-1n, int(context)])!.require_device(device)!;
+  let y = int64(targets)!.require_shape(x.shape())!.require_device(device)!;
   Result::Ok(TokenBatch { inputs: x, targets: y })
 }
 

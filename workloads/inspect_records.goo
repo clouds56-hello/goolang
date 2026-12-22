@@ -11,8 +11,8 @@ fn parse(line: str) -> Result<PyObject, PyObject> = json::loads;
 fn field_text(record: PyObject, key: str) -> Result<str, PyObject> = operator::getitem;
 
 fn record_size(line: str, key: str) -> Result<int, PyObject> {
-  let record = parse(line)?;
-  let text = field_text(record, key)?;
+  let record = parse(line)!;
+  let text = field_text(record, key)!;
   let normalized = text.replace("\r\n", "\n").replace("\r", "\n");
   Result::Ok(int(normalized.encode().len()) + 1n)
 }

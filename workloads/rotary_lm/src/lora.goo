@@ -36,7 +36,7 @@ impl Adapter {
   fn read(model: PyObject) -> Result<Self, str> {
     let config = model.config;
     if "lora_rank" not in config { return Result::Err("expected a decoder with LoRA adapters"); }
-    let targets = strings(config["lora_targets"]).map_err(_ => "invalid LoRA targets")?;
+    let targets = strings(config["lora_targets"]).map_err(_ => "invalid LoRA targets")!;
     Self::new(int(config["lora_rank"]), float(config["lora_alpha"]), targets)
   }
 
@@ -48,7 +48,7 @@ impl Adapter {
 
   fn validate(self, model: PyObject) -> Result<(), str> {
     if "lora_rank" in model.config { return Result::Err("this decoder already has LoRA adapters"); }
-    check_sharing(model.tokens, model.head, bool(model.config.get("tie_embeddings", false)))?;
+    check_sharing(model.tokens, model.head, bool(model.config.get("tie_embeddings", false)))!;
     for p in model.parameters() {
       if p.grad is not None { return Result::Err("clear gradients before attaching LoRA adapters"); }
       if bool(p.is_inference()) { return Result::Err("expected ordinary training parameters"); }
@@ -112,7 +112,7 @@ impl Adapter {
 pub fn add_lora(
   model: PyObject, rank: int, alpha: float = float(rank), targets: [str] = ["q_proj", "v_proj"],
 ) -> Result<PyObject, str> {
-  let spec = Adapter::new(rank, alpha, targets)?;
-  spec.validate(model)?;
+  let spec = Adapter::new(rank, alpha, targets)!;
+  spec.validate(model)!;
   spec.attach(model)
 }

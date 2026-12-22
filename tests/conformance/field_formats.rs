@@ -111,7 +111,7 @@ fn fields_observe_effect_order_and_intrinsic_conversions() {
     r#"
     fn mark(n: i32) -> i32 { print(n); n }
     fn render(x: Option<i32>) -> Option<str> {
-      Option::Some(f"{mark(1):02}:{x?:#x}:{mark(2):03}")
+      Option::Some(f"{mark(1):02}:{x!:#x}:{mark(2):03}")
     }
     fn stop() -> i32 {
       f"{mark(3):d}:{ { return 4; }:04d}:{mark(5):d}"

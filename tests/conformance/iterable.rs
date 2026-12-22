@@ -38,7 +38,7 @@ fn failure_and_labeled_continue_respect_loop_entry() {
     }
     fn visit(ok: bool) -> Option<i32> {
       'outer: for n in source(3) {
-        for x in source_or_none(ok)? {
+        for x in source_or_none(ok)! {
           if x == n { continue 'outer; }
           if n == 2 { return Option::Some(x); }
         }

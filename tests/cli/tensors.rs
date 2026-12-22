@@ -70,7 +70,7 @@ fn tensor_markers_and_imports_ignore_file_order() {
       "use python::PyObject;",
       "use tensors::torch::{int64 as ids, Tensor, TensorError, Int64};",
       "type Tokens = Tensor<Int64>;",
-      "fn checked(x: PyObject) -> Result<Tokens, TensorError> { ids(x)?.require_shape([-1n, 4n]) }",
+      "fn checked(x: PyObject) -> Result<Tokens, TensorError> { ids(x)!.require_shape([-1n, 4n]) }",
     ];
     if reverse {
       items.reverse();

@@ -103,7 +103,7 @@ fn early_exits_skip_pending_writes_and_supply_loop_result_types() {
     r#"
     fn patch(start: Option<i32>, end: Option<i32>, items: Option<[i32]>) -> Option<[i32]> {
       let mut xs = [1, 2];
-      xs[{ print("a"); start? }..{ print("b"); end? }] = { print("c"); items? };
+      xs[{ print("a"); start! }..{ print("b"); end! }] = { print("c"); items! };
       Option::Some(xs)
     }
     fn main() {

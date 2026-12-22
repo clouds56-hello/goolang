@@ -6,7 +6,7 @@
 
 ## Problem
 
-A closure that captures a threshold sometimes needs an early exit. The compiler needs the result type to check `return` and `?`. Today a caller can supply that type with a whole function annotation. In a call such as `xs.map(...)` the input may already be known. It should be possible to state just the missing result type next to the body.
+A closure that captures a threshold sometimes needs an early exit. The compiler needs the result type to check `return` and `!`. Today a caller can supply that type with a whole function annotation. In a call such as `xs.map(...)` the input may already be known. It should be possible to state just the missing result type next to the body.
 
 ## Guide
 
@@ -14,7 +14,7 @@ A closure that captures a threshold sometimes needs an early exit. The compiler 
 fn main() {
   let minimum = 10;
   let excess = (reading: Option<i32>) -> Option<i32> {
-    let value = reading?;
+    let value = reading!;
     if value < minimum { return Option::None; }
     Option::Some(value - minimum)
   };
@@ -30,7 +30,7 @@ Option::None
 Option::None
 ```
 
-The first reading is four units over the minimum. An early `return` handles the small reading. For a missing reading, `?` returns `Option::None` from `excess`. All three calls finish before `main` exits.
+The first reading is four units over the minimum. An early `return` handles the small reading. For a missing reading, `!` returns `Option::None` from `excess`. All three calls finish before `main` exits.
 
 The input can still come from a caller. For example, `[-2, 4].map((n) -> i32 { if n < 0 { return 0; } 2 * n })` yields `[0, 8]`. The list supplies the type of `n`.
 
@@ -43,7 +43,7 @@ Writing `(x: i32) -> str { x }` is a type error. Use `(x: i32) -> str { str(x) }
 - Check input patterns and annotations as for an arrow lambda. The enclosing call or binding may supply some or all inputs. A result alone supplies no input types. Lambdas have no special `self` parameter or default parameters. Calling a function value uses positional arguments.
 - Resolve the annotation in its lexical scope. It may refer to an alias, an enclosing type parameter or `Self` inside an implementation. If a context already requires a result, it must agree with the declared result just as an input annotation must agree with its context.
 - Check the block like a declared function body. Each ordinary tail and `return` must provide the declared type. An empty body or a path with no value yields `()`. For a dictionary result, write `{ {} }` or `{ dict() }` to return an empty dictionary. If a following expression could continue the preceding one, separate them with a semicolon, as in `if n < 0 { return []; }; [n]`.
-- Propagation through `?` requires an appropriate `Option` or `Result` and the usual matching failure type. It exits the nearest function or lambda. A lambda cannot break or continue a loop outside it.
+- Propagation through `!` requires an appropriate `Option` or `Result` and the usual matching failure type. It exits the nearest function or lambda. A lambda cannot break or continue a loop outside it.
 - An annotation supplies the callback result during type inference and receiver selection, including when the body has no tail. It does not make an invalid body valid or make additional functions visible. Visible methods and lexical names follow [uniform calls](0083-uniform-calls.md).
 - Construction captures the current values used by the block. Calls evaluate the block on demand. Input slots, closure representation and garbage collection are unchanged on both targets.
 

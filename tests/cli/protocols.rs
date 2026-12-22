@@ -77,7 +77,7 @@ fn cursor_roles_resolve_across_files_and_respect_method_visibility() {
     impl<T> state::Cursor<T> {
       #[protocol(next)]
       pub fn pull(self) -> Option<(T, Self)> {
-        Option::Some((self.item?, Self { item: Option::None }))
+        Option::Some((self.item!, Self { item: Option::None }))
       }
     }
   "#;

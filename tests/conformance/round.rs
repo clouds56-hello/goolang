@@ -124,7 +124,7 @@ fn early_return_and_optional_inputs_stop_before_rounding() {
   expect(
     r#"
     fn extract(x: Option<float>, d: Option<i32>) -> Option<float> {
-      Option::Some(round(x?, d?))
+      Option::Some(round(x!, d!))
     }
     fn always(n: float) -> int {
       round(n, { return 42n; })

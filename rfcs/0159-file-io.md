@@ -22,7 +22,7 @@ use std::fs::{read_chunks, IoError};
 fn inspect(path: str) -> Result<int, IoError> {
   let mut total = 0n;
   for chunk in read_chunks(path, 3) {
-    let data = chunk?;
+    let data = chunk!;
     println(data.len());
     total += int(data.len());
   }

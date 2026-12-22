@@ -14,8 +14,8 @@ A list lookup can fail for ordinary inputs. Callers need a typed way to handle m
 struct Pair<T> { left: T, right: T }
 
 fn first_two<T>(xs: [T]) -> Option<Pair<T>> {
-  let left = xs.get(0)?;
-  let right = xs.get(1)?;
+  let left = xs.get(0)!;
+  let right = xs.get(1)!;
   Option::Some(Pair { left, right })
 }
 
@@ -36,7 +36,7 @@ This prints `21`. With a single input element, the second lookup propagates `Non
 - Struct and enum identities include their type arguments. Constructors infer arguments from the expected type and supplied fields. A nullary variant can use the surrounding annotation. There is no implicit default for an unconstrained parameter. Generic function inference also descends into named data.
 - The prelude supplies `Option<T>` with `Some(T)` and `None`, and `Result<T, E>` with `Ok(T)` and `Err(E)`. They use the ordinary enum representation in the order shown. Reserve these type names for the prelude.
 - `get(xs, i)` and `xs.get(i)` take a list or string and an `i32`. Out-of-bounds indices yield `Option::None`, including negative indices. In-bounds indices yield `Option::Some` of the element or one Unicode scalar as a string. Direct indexing keeps its trapping behavior.
-- The postfix operator `?` evaluates its operand once. On `Some` or `Ok` the expression yields the payload. On `None` or `Err` it returns the failure from the enclosing function or lambda immediately. The enclosing return type must be known, with the same wrapper and, for results, the same error type. The success type may differ.
+- The postfix operator `!` evaluates its operand once. On `Some` or `Ok` the expression yields the payload. On `None` or `Err` it returns the failure from the enclosing function or lambda immediately. The enclosing return type must be known, with the same wrapper and, for results, the same error type. The success type may differ.
 - Erase type parameters after checking. Generic fields occupy one value slot in either backend. No type-dependent dispatch can occur inside a generic body unless its parameter type is known there.
 
 ## Alternatives and costs
@@ -49,7 +49,7 @@ Packages with their own declarations named `Option` or `Result` must rename them
 
 ## Verification
 
-Run the example on both targets, including a missing element. Exercise nested constructors, recursive enums, inference across a package, safe Unicode indexing, and the return of an error with a different success type. Reject missing arguments, mismatched fields, unrelated error types and `?` outside an eligible return context.
+Run the example on both targets, including a missing element. Exercise nested constructors, recursive enums, inference across a package, safe Unicode indexing, and the return of an error with a different success type. Reject missing arguments, mismatched fields, unrelated error types and `!` outside an eligible return context.
 
 ## Decision and evidence
 

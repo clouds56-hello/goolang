@@ -80,7 +80,7 @@ fn extend_evaluates_each_expression_once_before_writing() {
         .extend({ print("R"); if k == 2 { return [20]; }; load(k) })
     }
     fn lift(v: Option<[i32]>) -> Option<[i32]> {
-      Option::Some([1].extend(v?))
+      Option::Some([1].extend(v!))
     }
     fn main() {
       let mut n = 0;

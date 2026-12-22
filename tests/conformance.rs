@@ -305,7 +305,7 @@ fn generic_data_and_typed_failures() {
       }
     }
     fn find(xs: [str], i: i32) -> Option<str> {
-      let word = xs.get(i)?;
+      let word = xs.get(i)!;
       word.get(1)
     }
     fn show(x: Option<str>) -> str {
@@ -315,7 +315,7 @@ fn generic_data_and_typed_failures() {
       if n == 0 { Result::Err("zero") } else { Result::Ok(100 / n) }
     }
     fn describe(n: i32) -> Result<str, str> {
-      let x = reciprocal(n)?;
+      let x = reciprocal(n)!;
       print("ok ");
       Result::Ok(str(x))
     }

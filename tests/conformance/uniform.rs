@@ -288,7 +288,7 @@ fn overloaded_receiver_expressions_run_once_and_propagate_before_arguments() {
     }
     fn try_get(n: i32) -> Option<i32> {
       let v: Option<P> = if n == 0 { Option::None } else { Option::Some(make(n)) };
-      Option::Some(get(v?, add: { print("C"); 2 }))
+      Option::Some(get(v!, add: { print("C"); 2 }))
     }
     "#,
     "AABB3 8 free free\nAB6 10\nAA4 2\nAA9 7\nAA3 4\nBBfree free\nACOption::None Option::Some(7)\n",

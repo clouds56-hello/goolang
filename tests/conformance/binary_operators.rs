@@ -145,7 +145,7 @@ fn binary_operators_preserve_effects_and_early_exits() {
     }
     fn try_line(found: bool) -> Option<bytearray> {
       let mut line: bytearray = b"[" + b"]";
-      line += read(found)?;
+      line += read(found)!;
       Option::Some(line + right())
     }
     fn main() {

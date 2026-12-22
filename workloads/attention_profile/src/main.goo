@@ -23,7 +23,7 @@ impl Batch {
     compact: bool, gaps: bool, length: int, device: str, bf16: bool,
   ) -> Result<Self, str> {
     torch::manual_seed(42);
-    let model = make_decoder(256n, 64n, 4n, 2n, 128n, length, compact)?.to(device);
+    let model = make_decoder(256n, 64n, 4n, 2n, 128n, length, compact)!.to(device);
     let ids = torch::randint(256, [4n, length], device: device);
     let columns = torch::arange(length, device: device);
     let rows = torch::arange(4, device: device).unsqueeze(1);
@@ -45,7 +45,7 @@ impl Batch {
   }
 
   fn step(self) -> Result<PyObject, str> {
-    let scores = self.forward()?[.., ..-1].float().flatten(0, 1);
+    let scores = self.forward()![.., ..-1].float().flatten(0, 1);
     let loss = functional::cross_entropy(scores, self.targets);
     loss.backward();
     Result::Ok(loss.detach())
@@ -56,7 +56,7 @@ impl Batch {
     let mut reference = 0.0;
     for i in range(2) {
       self.model.zero_grad(set_to_none: true);
-      reference = float(self.step()?.item());
+      reference = float(self.step()!.item());
     }
     for parameter in self.model.parameters() {
       assert(bool(parameter.grad.isfinite().all().item()));
@@ -67,7 +67,7 @@ impl Batch {
     for i in range(ROUNDS) {
       if gpu { cuda::synchronize(); }
       let start = clock();
-      let loss = self.step()?;
+      let loss = self.step()!;
       if gpu { cuda::synchronize(); }
       results = results.append((clock() - start) * 1000.0);
       assert(abs(float(loss.item()) - reference) < 0.00001);
@@ -102,7 +102,7 @@ fn profile() -> Result<(), str> {
   if precision != "fp32" && precision != "bf16" { return Result::Err("expected fp32 or bf16"); }
   torch::set_num_threads(1);
   println(str(torch::__version__), device, precision, mode, layout, length);
-  Batch::new(mode == "compact", layout == "gaps", length, device, precision == "bf16")?.measure()
+  Batch::new(mode == "compact", layout == "gaps", length, device, precision == "bf16")!.measure()
 }
 
 fn main() {

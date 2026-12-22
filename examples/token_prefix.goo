@@ -16,7 +16,7 @@ fn tokenize(row: Document) -> Iter<i32, Token> {
 
 fn prefix<S>(lines: Iter<S, Document>, count: i32) -> Result<[i32], IoError> {
   let tokens = lines.flat_map(tokenize).take(count);
-  Result::Ok([id? for id in tokens])
+  Result::Ok([id! for id in tokens])
 }
 
 fn main() {

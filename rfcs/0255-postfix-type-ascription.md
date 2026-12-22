@@ -49,7 +49,7 @@ Python `True`. A static `"42"$int` fails during checking. Use
 ## Rules
 
 - `expr$Type` is a left-to-right postfix operation, on the same level
-  as indexing, calls, field selection and `?`. Evaluate the operand
+  as indexing, calls, field selection and `!`. Evaluate the operand
   exactly once. Write the suffix attached with no spaces and keep it
   on the same line as its operand. Break long chains before a dot.
   Parenthesize a union type to distinguish it from bitwise or.

@@ -188,7 +188,7 @@ fn early_exits_skip_the_index() {
     }
 
     fn entry(saved: Option<i32>) -> Option<int> {
-      let xs: [int] = [[], { let n = saved?; [int(n)] }][slot()];
+      let xs: [int] = [[], { let n = saved!; [int(n)] }][slot()];
       Option::Some(xs.len().int())
     }
 

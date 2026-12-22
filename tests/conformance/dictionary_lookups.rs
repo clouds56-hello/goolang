@@ -64,7 +64,7 @@ fn early_exits_skip_the_remaining_lookup_expressions() {
       out
     }
     fn maybe(n: Option<i32>) -> Option<[int]> {
-      let picked: [int] = dict::fromkeys([], { print("empty "); [] }).get(n?, { print("other "); [4] });
+      let picked: [int] = dict::fromkeys([], { print("empty "); [] }).get(n!, { print("other "); [4] });
       Option::Some(picked)
     }
     fn skip(value: bool) -> [int] {

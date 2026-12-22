@@ -3,7 +3,7 @@ type Read = (i32) => Option<i32>;
 pub fn reader(items: [i32], offset: i32) -> Read {
   let shifted = [n + offset for n in items];
   (i) -> Option<i32> {
-    let value = shifted.get(i)?;
+    let value = shifted.get(i)!;
     if value < 0 { return Option::None; }
     Option::Some(value)
   }

@@ -40,12 +40,12 @@ fn check_path(path: str) -> Result<(), IoError> {
 }
 
 pub fn read_bytes(path: str) -> Result<bytes, IoError> {
-  check_path(path)?;
+  check_path(path)!;
   read_file(path, 0n, -1).map_err(io_error)
 }
 
 pub fn read_text(path: str) -> Result<str, IoError> {
-  let data = read_bytes(path)?;
+  let data = read_bytes(path)!;
   if !data.is_utf8() { return Result::Err(IoError::InvalidUtf8); }
   Result::Ok(data.decode())
 }
@@ -54,7 +54,7 @@ pub fn read_at(path: str, offset: int, size: i32) -> Result<bytes, IoError> {
   if offset < 0n || offset > MAX_OFFSET || size < 0 || size > MAX_READ {
     return Result::Err(IoError::InvalidRange);
   }
-  check_path(path)?;
+  check_path(path)!;
   read_file(path, offset, size).map_err(io_error)
 }
 
@@ -94,7 +94,7 @@ fn empty_block(offset: int) -> LineState {
 }
 
 fn read_block(path: str, state: LineState) -> Result<LineState, IoError> {
-  let raw = read_at(path, state.offset, LINE_BLOCK)?;
+  let raw = read_at(path, state.offset, LINE_BLOCK)!;
   let n = raw.len();
   if n == 0 { return Result::Ok(empty_block(-1n)); }
   let offset = if n < LINE_BLOCK { -1n } else { state.offset + int(n) };
@@ -151,7 +151,7 @@ pub fn read_lines(path: str) -> Iter<LineState, Result<str, IoError>> {
 }
 
 fn save(path: str, data: bytes, append: bool) -> Result<(), IoError> {
-  check_path(path)?;
+  check_path(path)!;
   let code = write_file(path, data, append);
   if code != 0 { return Result::Err(io_error(code)); }
   Result::Ok(())

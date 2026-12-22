@@ -86,7 +86,7 @@ fn projections_preserve_false_and_empty_values_and_use_context() {
       let more = [false, true].filter_map(x => Maybe::Some(x));
       println(more, [None].filter_map(wrap::<None>), nums.filter_map(n => Maybe::Some(n)));
       let values: [int] = [[1n], [], [3n]].filter_map(xs => {
-        let x = xs.first()?;
+        let x = xs.first()!;
         if x == 1n { return Maybe::None; }
         Maybe::Some(x * 2n)
       });

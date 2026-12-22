@@ -22,13 +22,13 @@ struct Start {
 impl Start {
   fn read(base: Base, resume: str, compact: bool, replay: bool) -> Result<Self, str> {
     if base.path != "" && resume == "" {
-      let decoder = base.load(compact, replay)?;
+      let decoder = base.load(compact, replay)!;
       return Result::Ok(Self { decoder: Option::Some(decoder.float()), saved: Option::None });
     }
     if resume == "" {
       return Result::Ok(Self { decoder: Option::None, saved: Option::None });
     }
-    let saved = load_state(resume)?;
+    let saved = load_state(resume)!;
     if base.path != "" && !adapted(saved) {
       return Result::Err("choose only one of GOO_INIT_LLAMA and GOO_RESUME for a dense run");
     }
@@ -37,7 +37,7 @@ impl Start {
       return Result::Err("missing adapter checkpoint settings");
     }
     let decoder = if exact(settings, py::dict) && "initial_weights" in settings {
-      let model = restore(saved, "cpu", 0, replay, base)?;
+      let model = restore(saved, "cpu", 0, replay, base)!;
       if bool(model.config.get("compact_attention", false)) != compact {
         return Result::Err("checkpoint settings or input contents changed");
       }
@@ -59,25 +59,25 @@ fn export_weights(paths: [str]) -> Result<(), str> {
   if !bool(Path(path).is_file()) { return Result::Err("expected a checkpoint file"); }
   let directory = action == "export_llama_dir";
   let limit = if directory {
-    integer("GOO_EXPORT_SHARD_BYTES", 5000000000n, 1n, 9223372036854775807n)?
+    integer("GOO_EXPORT_SHARD_BYTES", 5000000000n, 1n, 9223372036854775807n)!
   } else {
-    check_output(output, "OUTPUT")?;
+    check_output(output, "OUTPUT")!;
     0n
   };
   if aliases(output, path) { return Result::Err("keep checkpoint and output separate"); }
-  protect_tokenizer(output)?;
-  let base = Base::current([path, output])?;
-  let saved = load_state(path)?;
+  protect_tokenizer(output)!;
+  let base = Base::current([path, output])!;
+  let saved = load_state(path)!;
   if action == "export_lora" && !adapted(saved) {
     return Result::Err("export_lora requires an adapter checkpoint");
   }
-  let model = restore(saved, "cpu", 0, false, base)?;
+  let model = restore(saved, "cpu", 0, false, base)!;
   let result = if action == "export_lora" {
     saved["adapter"]
   } else {
-    let dense = if adapted(saved) { merge_lora(model)? } else { model };
+    let dense = if adapted(saved) { merge_lora(model)! } else { model };
     if directory { return save_llama_dir(dense, Path(output), limit); }
-    llama_state_dict(dense)?
+    llama_state_dict(dense)!
   };
   replace_file(output, (file: PyObject) => { torch::save(result, file); });
   Result::Ok(())

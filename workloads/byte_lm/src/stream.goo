@@ -43,7 +43,7 @@ impl Reader {
         let (row, start, rest) = if index < data.len() {
           (data, index, source)
         } else {
-          let Option::Some((next, tail)) = source.read()? else { return Result::Ok((b"", self)); };
+          let Option::Some((next, tail)) = source.read()! else { return Result::Ok((b"", self)); };
           (next, 0, tail)
         };
         let end = min(row.len(), start + size);
@@ -123,7 +123,7 @@ impl Stream {
     let mut cursor = self;
     loop {
       let index = cursor.shard;
-      let step = cursor.next_in_file().map_err(error => f"shard {index + 1} {error}")?;
+      let step = cursor.next_in_file().map_err(error => f"shard {index + 1} {error}")!;
       if step.is_some() || index + 1 == series.files.len() { return Result::Ok(step); }
       cursor = Self::part(series, index + 1, self.chunk_size, self.size, self.context);
     }
@@ -143,7 +143,7 @@ impl Stream {
       let pending = py::bytearray(data[index..]);
       let mut available = data.len() - index;
       while available < length {
-        let (chunk, after) = reader.read(self.chunk_size)?;
+        let (chunk, after) = reader.read(self.chunk_size)!;
         reader = after;
         if chunk.len() == 0 {
           if available > overlap {

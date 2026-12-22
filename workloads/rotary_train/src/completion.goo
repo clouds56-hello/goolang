@@ -87,7 +87,7 @@ fn restore(
     let model = make_decoder(
       vocab, width, heads, layers, ff_width, length, bool(compact), kv_heads,
       checkpoint_blocks, tied, float(epsilon), float(theta), int(padding),
-    )?;
+    )!;
     if !weights(model, saved.get("model")) {
       return Result::Err("invalid checkpoint weights");
     }
@@ -128,8 +128,8 @@ fn text_ids(codec: Tokenizer, path: str, limit: int, vocab: int) -> Result<PyObj
 }
 
 fn infer(path: str, prompt: str, device: str, mode: Prompt, base: Base) -> Result<PyObject, str> {
-  let count = integer("GOO_NEW_TOKENS", 32n, 0n, 2147483647n)?;
-  let saved = load_state(path)?;
+  let count = integer("GOO_NEW_TOKENS", 32n, 0n, 2147483647n)!;
+  let saved = load_state(path)!;
   let width = match mode {
     Prompt::Binary(w) => w,
     Prompt::Text(codec, _) => {
@@ -137,28 +137,28 @@ fn infer(path: str, prompt: str, device: str, mode: Prompt, base: Base) -> Resul
       if !exact(settings, py::dict) || str(settings.get("token_format")) != "packed" {
         return Result::Err("generate_text requires a packed checkpoint");
       }
-      check_digest(settings, codec.digest, true)?;
+      check_digest(settings, codec.digest, true)!;
       0
     },
   };
-  let model = restore(saved, device, width, false, base)?;
+  let model = restore(saved, device, width, false, base)!;
   let vocab = int(model.config["vocab_size"]);
-  let top_k = integer("GOO_TOP_K", 0n, 0n, vocab)?;
-  let seed = integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?;
-  let temperature = rate("GOO_TEMPERATURE", 0.0, true)?;
+  let top_k = integer("GOO_TOP_K", 0n, 0n, vocab)!;
+  let seed = integer("GOO_SEED", 42n, 0n, 9223372036854775807n)!;
+  let temperature = rate("GOO_TEMPERATURE", 0.0, true)!;
   let stop = if var("GOO_STOP_ID").unwrap_or("-1") == "-1" { -1n } else {
-    integer("GOO_STOP_ID", 0n, 0n, vocab - 1)?
+    integer("GOO_STOP_ID", 0n, 0n, vocab - 1)!
   };
-  let cache = flag("GOO_KV_CACHE", true)?;
+  let cache = flag("GOO_KV_CACHE", true)!;
   let limit = int(model.config["max_length"]);
   let ids = match mode {
-    Prompt::Binary(w) => read_prompt(prompt, limit, w, vocab)?,
-    Prompt::Text(codec, _) => text_ids(codec, prompt, limit, vocab)?,
+    Prompt::Binary(w) => read_prompt(prompt, limit, w, vocab)!,
+    Prompt::Text(codec, _) => text_ids(codec, prompt, limit, vocab)!,
   };
   let result = generate(
     model, ids.to(device), max_new_tokens: count, use_cache: cache, temperature: temperature,
     top_k: top_k, seed: seed, stop_id: stop,
-  )?;
+  )!;
   match mode {
     Prompt::Binary(w) => Result::Ok(encode(result[0], w)),
     Prompt::Text(codec, skip) => codec.decode(result[0].tolist(), skip),
@@ -168,7 +168,7 @@ fn infer(path: str, prompt: str, device: str, mode: Prompt, base: Base) -> Resul
 fn complete(paths: [str]) -> Result<(), str> {
   if paths[0] == "generate_text" {
     return PyObject::attempt(() => continue_prompt(paths))
-      .map_err(err => f"could not generate text ({str(err)})")?;
+      .map_err(err => f"could not generate text ({str(err)})")!;
   }
   continue_prompt(paths)
 }
@@ -179,8 +179,8 @@ fn continue_prompt(paths: [str]) -> Result<(), str> {
     ["generate_ids", "u16le", model, input, out] => (Prompt::Binary(2), model, input, out),
     ["generate_ids", "u32le", model, input, out] => (Prompt::Binary(4), model, input, out),
     ["generate_text", model, input, out] => {
-      let codec = Tokenizer::selected([model, input, out], flag("GOO_ADD_SPECIAL_TOKENS", true)?)?;
-      (Prompt::Text(codec, flag("GOO_SKIP_SPECIAL_TOKENS", true)?), model, input, out)
+      let codec = Tokenizer::selected([model, input, out], flag("GOO_ADD_SPECIAL_TOKENS", true)!)!;
+      (Prompt::Text(codec, flag("GOO_SKIP_SPECIAL_TOKENS", true)!), model, input, out)
     },
     ["generate_text", ..] => { return Result::Err("expected generate_text MODEL PROMPT OUTPUT"); },
     ["generate_ids", ..] => {
@@ -191,23 +191,23 @@ fn continue_prompt(paths: [str]) -> Result<(), str> {
   if !bool(Path(path).is_file()) || !bool(Path(prompt).is_file()) {
     return Result::Err("expected a checkpoint file and prompt file");
   }
-  check_output(output, "OUTPUT")?;
+  check_output(output, "OUTPUT")!;
   if aliases(path, prompt) || aliases(output, path) || aliases(output, prompt) {
     return Result::Err("keep checkpoint, prompt and output separate");
   }
-  protect_tokenizer(output)?;
-  let base = Base::current([path, prompt, output, configured_path()])?;
-  let device = selected_device()?;
-  let strict = flag("GOO_DETERMINISTIC", false)?;
+  protect_tokenizer(output)!;
+  let base = Base::current([path, prompt, output, configured_path()])!;
+  let device = selected_device()!;
+  let strict = flag("GOO_DETERMINISTIC", false)!;
   let devices: [i32] = if device == "cuda" { [0] } else { [] };
   with Deterministic::new(strict), torch::random.fork_rng(devices: devices) {
-    let result = infer(path, prompt, device, mode, base)?;
+    let result = infer(path, prompt, device, mode, base)!;
     replace_checked(output, (file: PyObject) -> Result<(), str> {
       if int(file.write_bytes(result)) != int(py::len(result)) {
         return Result::Err("short generation output write");
       }
       Result::Ok(())
-    })?;
+    })!;
   }
   Result::Ok(())
 }

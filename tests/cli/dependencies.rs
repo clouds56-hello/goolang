@@ -146,7 +146,7 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
       let packed: Outcome<[Wrap<int>]> = [p].try_map(result::<Wrap<int>>);
       assert(packed == Outcome::Ok([p]));
       assert([result(p)].try_collect() == packed);
-      let sum: Outcome<int> = [p].try_fold(0, (a, entry) => Outcome::Ok(a + result(entry.data)?));
+      let sum: Outcome<int> = [p].try_fold(0, (a, entry) => Outcome::Ok(a + result(entry.data)!));
       assert(sum == Outcome::Ok(n));
       assert(Outcome::<int>::Err("bad").map_err(e => e.len()).err() == Option::Some(3));
       assert(p == Wrap { data: 1 << 65 });

@@ -20,20 +20,20 @@ pub fn evaluate(
   if observe is not None && loss_chunk_size > 0 {
     return Result::Err("on_batch requires dense logits");
   }
-  check_chunks(model, loss_chunk_size, project_targets_only)?;
+  check_chunks(model, loss_chunk_size, project_targets_only)!;
   let mut total = Metrics::zero();
   // Install cleanup before eval() in case a custom train() raises.
   with torch::no_grad(), ModuleModes::capture(model) {
     model.eval();
     for row in batches {
-      let batch = Batch::new(row)?;
+      let batch = Batch::new(row)!;
       if loss_chunk_size > 0 {
-        let chunks = Chunks::new(batch, model, false, project_targets_only)?;
-        total = total.add(chunks.run(loss_chunk_size)?);
+        let chunks = Chunks::new(batch, model, false, project_targets_only)!;
+        total = total.add(chunks.run(loss_chunk_size)!);
         continue;
       }
-      let scores = batch.scores(model)?;
-      let (metrics, _) = batch.measure(scores)?;
+      let scores = batch.scores(model)!;
+      let (metrics, _) = batch.measure(scores)!;
       total = total.add(metrics);
       if observe is not None {
         observe(scores.detach()$Tensor, batch.targets.detach()$Tensor);

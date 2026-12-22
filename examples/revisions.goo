@@ -1,7 +1,7 @@
 // Save a new revision after the selected one. Earlier revisions survive.
 // Editing an older version discards the redo history in the new list.
 fn revise(versions: [bytearray], index: i32, phrase: str, text: str) -> Option<[bytearray]> {
-  let mut page = versions.get(index)?;
+  let mut page = versions.get(index)!;
   let needle = phrase.encode();
   let start = page.find(needle);
   if start < 0 { return Option::None; }

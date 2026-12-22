@@ -81,7 +81,7 @@ pub fn checked_inner(run: Object) -> bool {
 }
 
 fn count(run: Object) -> Attempt<int> {
-  let packet = Object::attempt(() => Packet { id: int(run()), items: [8n] })?;
+  let packet = Object::attempt(() => Packet { id: int(run()), items: [8n] })!;
   Result::Ok(packet.total())
 }
 

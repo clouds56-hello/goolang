@@ -280,7 +280,7 @@ fn early_exits_stop_construction_and_keep_outer_results() {
     }
     fn early() -> i32 { (note(3), {return 9;}, note(4)).len() }
     fn selected(v: Option<i32>) -> Option<i32> {
-      Option::Some((note(5), note(6), note(7))[v?])
+      Option::Some((note(5), note(6), note(7))[v!])
     }
     fn no_index() -> i32 { (1, 2)[{ return 42; }] }
     fn main() {

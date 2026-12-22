@@ -45,7 +45,7 @@ fn copy_weights(model: PyObject, dims: Dimensions, variant: str) -> PyObject {
 pub fn save_model(model: PyObject, path: str, vocab: bytes = b"") -> Result<(), str> {
   if path == "" { return Result::Err("expected a model path"); }
   let dims = Dimensions::from_options(model_config(model));
-  let rules = resolve_vocabulary(model, vocab, dims.vocab_size)?;
+  let rules = resolve_vocabulary(model, vocab, dims.vocab_size)!;
   let variant = if bool(py::hasattr(model["norm"], "goo_sum_squares")) {
     "kernel"
   } else {

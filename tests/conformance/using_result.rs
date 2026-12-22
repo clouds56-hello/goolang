@@ -210,7 +210,7 @@ fn a_call_with_an_inferred_option_propagates_normally() {
       Option::Some(x + 1)
     }
     fn read(x: i32) -> Option<i32> {
-      let n = project(x)?;
+      let n = project(x)!;
       Option::Some(n * 2)
     }
     fn main() { println(read(7), read(-1)); }

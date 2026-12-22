@@ -275,7 +275,7 @@ also saves the model, optimizer, sampler position and random states.
 return an [`EpochReport`](src/metrics.goo) on success. Import
 `causal_epoch::metrics::EpochReport` to name it in another package.
 Goo can also infer the type from a call such as
-`let report = evaluate(model, batches)?;`.
+`let report = evaluate(model, batches)!;`.
 
 | Read | Goo type | Meaning |
 | --- | --- | --- |
@@ -293,7 +293,7 @@ string, the next read raises `KeyError` or `TypeError` respectively.
 If a Goo wrapper returned `progress.report()` directly as
 `Result<PyObject, str>`, change its return type to
 `Result<EpochReport, str>`. To keep a dynamic wrapper, widen the
-successful value with `let report: PyObject = progress.report()?;`
+successful value with `let report: PyObject = progress.report()!;`
 and return `Result::Ok(report)`. Python callers need no changes.
 
 The [runnable client](../../rfcs/0282-causal-epoch-reports.md#guide)

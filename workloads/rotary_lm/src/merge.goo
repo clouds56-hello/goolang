@@ -73,14 +73,14 @@ impl Adapter {
 
 #[python(raises)]
 pub fn merge_lora(model: PyObject) -> Result<PyObject, str> {
-  let spec = Adapter::read(model)?;
+  let spec = Adapter::read(model)!;
   let tied = bool(model.config.get("tie_embeddings", false));
-  check_sharing(model.tokens, model.head, tied)?;
+  check_sharing(model.tokens, model.head, tied)!;
   let device = model.tokens.weight.device;
   if str(device) == "meta" { return Result::Err("load the decoder weights before merging"); }
   with torch::inference_mode(false), torch::no_grad(), torch::autocast(device.type, enabled: false) {
-    let plain = skeleton(model)?;
-    let weights = spec.combined(model, plain, tied)?;
+    let plain = skeleton(model)!;
+    let weights = spec.combined(model, plain, tied)!;
     plain.load_state_dict(weights, assign: true);
     return Result::Ok(move_decoder(plain, str(device)).train(model.training));
   }

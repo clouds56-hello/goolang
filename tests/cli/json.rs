@@ -22,7 +22,7 @@ fn json_matches_independent_python_documents_on_all_hosts() {
     use std::fs::read_text;
     use std::json::{loads, dumps, JsonError};
 
-    fn normalize(row: str) -> Result<str, JsonError> { dumps(loads(row)?) }
+    fn normalize(row: str) -> Result<str, JsonError> { dumps(loads(row)!) }
 
     fn main() {
       let rows = read_text("samples").unwrap_or("").split("\n");

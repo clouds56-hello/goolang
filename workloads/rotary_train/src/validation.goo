@@ -150,7 +150,7 @@ fn read_cursor(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
 }
 
 fn check_state(job: Experiment, saved: PyObject) -> Result<Cursor, str> {
-  let cursor = read_cursor(job, saved)?;
+  let cursor = read_cursor(job, saved)!;
   let updates = cursor.updates(job);
   if count(saved, "updates") != updates { return Result::Err("invalid checkpoint progress"); }
   // Adapter states were validated against the original base before

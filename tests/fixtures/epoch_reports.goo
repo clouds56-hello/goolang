@@ -14,8 +14,8 @@ fn distributed(model: PyObject, optimizer: PyObject, batches: PyObject)
 #[python(raises)]
 pub fn cycle(model: PyObject, optimizer: PyObject, batches: PyObject, observer: PyObject)
   -> Result<(EpochReport, EpochReport), str> {
-  let training = train_epoch(model, optimizer, batches, on_update: observer)?;
-  let validation = evaluate(model, batches)?;
+  let training = train_epoch(model, optimizer, batches, on_update: observer)!;
+  let validation = evaluate(model, batches)!;
   Result::Ok((training, validation))
 }
 

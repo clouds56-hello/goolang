@@ -24,7 +24,7 @@ impl Collator {
   }
 
   fn prepare(self, rows: [[i32]], prompts: [i32]) -> Tensors {
-    let (x, y) = causal_batch(rows, self.vocab_size, self.context, self.pad_id, prompts)?;
+    let (x, y) = causal_batch(rows, self.vocab_size, self.context, self.pad_id, prompts)!;
     Result::Ok((
       torch::tensor(x, dtype: torch::long, device: "cpu"),
       torch::tensor(y, dtype: torch::long, device: "cpu"),
@@ -42,14 +42,14 @@ impl Collator {
 #[python(defaults)]
 #[python(raises)]
 pub fn make_collator(model: PyObject, pad_id: int = 0n) -> Result<PyObject, str> {
-  let collator = Collator::new(model, pad_id)?;
+  let collator = Collator::new(model, pad_id)!;
   Result::Ok(PyObject::callback(collator.tokens))
 }
 
 #[python(defaults)]
 #[python(raises)]
 pub fn make_supervised_collator(model: PyObject, pad_id: int = 0n) -> Result<PyObject, str> {
-  let collator = Collator::new(model, pad_id)?;
+  let collator = Collator::new(model, pad_id)!;
   Result::Ok(PyObject::callback(collator.supervised))
 }
 
@@ -66,11 +66,11 @@ impl TextCollator {
   fn new(
     model: PyObject, pad_id: int, prompt_field: str, completion_field: str, vocab: bytes,
   ) -> Result<Self, str> {
-    let batch = Collator::new(model, pad_id)?;
+    let batch = Collator::new(model, pad_id)!;
     if prompt_field == "" || completion_field == "" || prompt_field == completion_field {
       return Result::Err("expected two distinct nonempty field names");
     }
-    let rules = resolve_vocabulary(model, vocab, batch.vocab_size)?;
+    let rules = resolve_vocabulary(model, vocab, batch.vocab_size)!;
     if rules.len() == 0 && batch.vocab_size != VOCAB {
       return Result::Err("expected 256 bytes or a BPE vocabulary");
     }
@@ -90,7 +90,7 @@ impl TextCollator {
     let parts = rows.enumerate().try_map(((i, row)) =>
       self.fields(row.get(self.prompt, ""), row.get(self.completion, ""))
         .map_err(reason => f"row {i + 1} {reason}")
-    )?;
+    )!;
     self.from_parts(parts.flatten())
   }
 
@@ -103,7 +103,7 @@ impl TextCollator {
       }
       [[b for b in part] for part in parts]
     } else {
-      let batch = encode_batch(parts, self.vocab)?;
+      let batch = encode_batch(parts, self.vocab)!;
       [[i32(id) for id in part] for part in batch]
     };
     // No merge can cross a field boundary. Measure the prompt in
@@ -122,6 +122,6 @@ pub fn make_text_collator(
   model: PyObject, pad_id: int = 0n, prompt_field: str = "prompt",
   completion_field: str = "completion", vocab: bytes = b"",
 ) -> Result<PyObject, str> {
-  let text = TextCollator::new(model, pad_id, prompt_field, completion_field, vocab)?;
+  let text = TextCollator::new(model, pad_id, prompt_field, completion_field, vocab)!;
   Result::Ok(PyObject::callback(text.prepare))
 }

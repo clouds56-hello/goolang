@@ -60,7 +60,7 @@ work in `() => json::loads(text)` to run it inside the boundary.
   callback, no conversion of `T` to a Python object and no implicit
   flattening. `()`, closures, structures, lists and inner `Result`
   values all follow the same rule. Even an inner `Err` is a successful
-  invocation. Operators such as `?` keep their usual meaning.
+  invocation. Operators such as `!` keep their usual meaning.
 - Catch Python `Exception` instances from the invocation, including
   nested calls, dynamic access, return checks and manager cleanup.
   Keep the actual exception and its traceback. `KeyboardInterrupt`,

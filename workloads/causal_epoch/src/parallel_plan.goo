@@ -60,8 +60,8 @@ impl Settings {
     if bool(py::isinstance(self.model, nn::parallel.DistributedDataParallel)) {
       return Result::Err("expected a plain model without distributed hooks");
     }
-    check_chunks(self.model, self.chunk, self.project_targets_only)?;
-    let steps = Updates::new(self.model, self.optimizer, self.limit, self.scheduler, self.on_update)?;
+    check_chunks(self.model, self.chunk, self.project_targets_only)!;
+    let steps = Updates::new(self.model, self.optimizer, self.limit, self.scheduler, self.on_update)!;
     let names = py::dict();
     let weights = py::list();
     let layout = py::list();

@@ -51,8 +51,8 @@ fn recompute(block: PyObject, input: PyObject, heads: Heads, positions: Position
 
 impl Decoder {
   fn states(self, ids: PyObject, mask: PyObject) -> Result<(Layout, PyObject), str> {
-    check_sharing(self.tokens, self.head, self.tie_embeddings)?;
-    let present = validate(ids, mask, self.tokens, self.max_length)?;
+    check_sharing(self.tokens, self.head, self.tie_embeddings)!;
+    let present = validate(ids, mask, self.tokens, self.max_length)!;
     let layout = Layout::new(ids, present, self.compact_attention);
     let rates = frequencies(self.tokens, self.heads.width, self.rope_theta);
     let positions = Positions::prefix(layout.ids, layout.mask, rates);
@@ -70,12 +70,12 @@ impl Decoder {
   }
 
   fn forward(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
-    let (layout, hidden) = self.states(ids, mask)?;
+    let (layout, hidden) = self.states(ids, mask)!;
     Result::Ok(layout.mask_padding(self.head(hidden)))
   }
 
   fn forward_hidden(self, ids: PyObject, mask: PyObject) -> Result<PyObject, str> {
-    let (layout, hidden) = self.states(ids, mask)?;
+    let (layout, hidden) = self.states(ids, mask)!;
     // The output projection has no bias, so zero padded rows stay zero.
     Result::Ok(layout.mask_padding(hidden))
   }
@@ -107,7 +107,7 @@ pub fn make_decoder(
   lora_rank: int = 0n, lora_alpha: float = float(lora_rank),
   lora_targets: [str] = ["q_proj", "v_proj"],
 ) -> Result<PyObject, str> {
-  check_options(vocab_size, rms_norm_eps, rope_theta, padding_idx)?;
+  check_options(vocab_size, rms_norm_eps, rope_theta, padding_idx)!;
   if lora_rank == 0 && (lora_alpha != 0.0 || lora_targets != ["q_proj", "v_proj"]) {
     return Result::Err("set lora_rank to enable LoRA options");
   }
@@ -115,7 +115,7 @@ pub fn make_decoder(
     return Result::Err("decoder dimensions must be positive");
   }
   let padding = if padding_idx == -1 { types::NoneType() } else { py::int(padding_idx) };
-  let layout = Heads::new(width, heads, kv_heads)?;
+  let layout = Heads::new(width, heads, kv_heads)!;
   // A tied embedding only needs its metadata until we install the head.
   let tokens = if tie_embeddings {
     nn::Embedding(vocab_size, width, padding_idx: padding, device: "meta")

@@ -3,9 +3,9 @@ use std::env::{args, var};
 
 // Map dataset names to matching index names without reading the files.
 fn index_path(shard: Path, dataset: Path, cache: Path) -> Option<Path> {
-  let key = shard.relative_to(dataset)?;
+  let key = shard.relative_to(dataset)!;
   if key.suffix() != ".txt" || key.parts().contains("..") { return Option::None; }
-  Option::Some(cache.join(str(key.with_suffix(".idx")?)))
+  Option::Some(cache.join(str(key.with_suffix(".idx")!)))
 }
 
 fn main() {

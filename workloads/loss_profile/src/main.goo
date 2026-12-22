@@ -41,7 +41,7 @@ impl Step {
     };
     let model = make_decoder(
       vocab, width, 4n, layers, inner, length + 1, true, checkpoint_blocks: preset == "recompute",
-    )?.to(device);
+    )!.to(device);
     // Exercise AdamW, including moments, while keeping each objective identical.
     let optimizer = AdamW(model.parameters(), lr: 0.0);
     let ids = torch::randint(vocab, [2n, length + 1], device: device);
@@ -60,20 +60,20 @@ impl Step {
     let result = train_epoch(
       self.model, self.optimizer, self.batches, loss_chunk_size: self.chunk,
       project_targets_only: self.project_targets_only,
-    )?;
+    )!;
     assert(result["tokens"] == self.count && result["updates"] == 1);
     Result::Ok(result["loss"])
   }
 
   fn measure(self, gpu: bool) -> Result<(), str> {
-    let reference = self.update()?;
-    self.update()?;
+    let reference = self.update()!;
+    self.update()!;
     if gpu { cuda::reset_peak_memory_stats(); }
     let mut times: [float] = [];
     for i in range(ROUNDS) {
       if gpu { cuda::synchronize(); }
       let start = clock();
-      let result = self.update()?;
+      let result = self.update()!;
       if gpu { cuda::synchronize(); }
       times = times.append((clock() - start) * 1000.0);
       assert(abs(result - reference) < 0.00001);
@@ -96,11 +96,11 @@ fn profile() -> Result<(), str> {
     [v, c, n, mode] if mode == "deep" || mode == "recompute" => (v, c, n, mode),
     _ => { return Result::Err("expected VOCAB CONTEXT CHUNK [deep|recompute]"); },
   };
-  let vocab = number(width, 2n, 262144n)?;
-  let context = number(length, 1n, 8192n)?;
-  let chunk = number(limit, 0n, 16384n)?;
-  let answer = number(var("GOO_ANSWER_TOKENS").unwrap_or(str(context)), 1n, context)?;
-  let selected = number(var("GOO_PROJECT_TARGETS_ONLY").unwrap_or("0"), 0n, 1n)? == 1;
+  let vocab = number(width, 2n, 262144n)!;
+  let context = number(length, 1n, 8192n)!;
+  let chunk = number(limit, 0n, 16384n)!;
+  let answer = number(var("GOO_ANSWER_TOKENS").unwrap_or(str(context)), 1n, context)!;
+  let selected = number(var("GOO_PROJECT_TARGETS_ONLY").unwrap_or("0"), 0n, 1n)! == 1;
   if selected && chunk == 0 {
     return Result::Err("GOO_PROJECT_TARGETS_ONLY requires a positive chunk size");
   }
@@ -112,7 +112,7 @@ fn profile() -> Result<(), str> {
   if answer < context || selected {
     println("answer_tokens_per_row", answer, "project_targets_only", selected);
   }
-  Step::new(vocab, context, chunk, device, preset, answer, selected)?.measure(device == "cuda")
+  Step::new(vocab, context, chunk, device, preset, answer, selected)!.measure(device == "cuda")
 }
 
 fn main() {

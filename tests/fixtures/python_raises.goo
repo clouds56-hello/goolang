@@ -24,7 +24,7 @@ pub fn checked(ok: bool) -> Checked<()> {
 
 #[python(raises)]
 pub fn batch(size: int) -> Checked<([int], bytearray)> {
-  let id = token_id(300, size)?;
+  let id = token_id(300, size)!;
   Result::Ok(([id, 0n], b"abc"))
 }
 

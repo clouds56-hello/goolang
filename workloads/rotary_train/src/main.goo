@@ -11,27 +11,27 @@ use options::{Options, flag};
 use initial::export_weights;
 
 fn setup(paths: [str], strict: bool, stack: PyObject) -> Result<(Experiment, Cursor), str> {
-  let (options, start) = Options::read(paths, strict)?;
-  let job = Experiment::start(options, start, stack)?;
-  let cursor = resume(job, start.saved)?;
+  let (options, start) = Options::read(paths, strict)!;
+  let job = Experiment::start(options, start, stack)!;
+  let cursor = resume(job, start.saved)!;
   Result::Ok((job, cursor))
 }
 
 fn run(job: Experiment, start: Cursor) -> Result<(), str> {
   let options = job.options;
   let mut cursor = start;
-  if cursor.updates(job) == 0 { job.assess(0n)?; }
+  if cursor.updates(job) == 0 { job.assess(0n)!; }
   while cursor.epoch < options.epochs {
     if cursor.updates(job) == options.max_updates && options.max_updates > 0 { break; }
-    let trained = job.update(cursor)?;
+    let trained = job.update(cursor)!;
     let epoch = cursor.epoch + 1;
     if trained.updates < job.steps {
       let updates = cursor.epoch * job.steps + trained.updates;
       println(f"stopped after update {updates} in epoch {epoch}");
       break;
     }
-    let validation = job.assess(epoch)?;
-    publish(job, epoch, trained.report()?, validation);
+    let validation = job.assess(epoch)!;
+    publish(job, epoch, trained.report()!, validation);
     cursor = Cursor::start(epoch);
   }
   Result::Ok(())
@@ -51,10 +51,10 @@ fn execute(paths: [str]) -> Result<(), str> {
   if paths.len() > 2 && paths[0] in ["export_llama", "export_lora", "export_llama_dir"] {
     return export_weights(paths);
   }
-  let strict = flag("GOO_DETERMINISTIC", false)?;
+  let strict = flag("GOO_DETERMINISTIC", false)!;
   with Deterministic::new(strict), stack = ExitStack() {
-    let (job, cursor) = setup(paths, strict, stack)?;
-    run(job, cursor)?;
+    let (job, cursor) = setup(paths, strict, stack)!;
+    run(job, cursor)!;
   }
   Result::Ok(())
 }

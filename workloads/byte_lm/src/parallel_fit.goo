@@ -30,7 +30,7 @@ struct Training {
 impl Training {
   fn new(files: Files, rank: i32) -> Result<Self, str> {
     let model = load_model(files.inputs[0], "cpu").train();
-    let records = Records::environment(model)?;
+    let records = Records::environment(model)!;
     let rates = Schedule::environment("adamw", false);
     let bf16 = choice("GOO_PRECISION", ["fp32", "bf16"]) == "bf16";
     let layout = choice("GOO_LOSS_LAYOUT", ["sequence", "flat"]);
@@ -39,7 +39,7 @@ impl Training {
     let rows = setting("GOO_MICRO_BATCH_SIZE", int(records.size), 1, int(records.size));
     set_micro_batch_size(model, rows);
     set_loss_layout(model, layout);
-    set_max_grad_norm(model, limit)?;
+    set_max_grad_norm(model, limit)!;
     if recompute { set_activation_checkpointing(model, true); }
     let optimizer = optim::AdamW(model.parameters(), lr: rates.peak);
     let settings = py::dict(
@@ -52,7 +52,7 @@ impl Training {
   }
 
   fn checkpoint(self, state: Progress) -> Result<(), str> {
-    together(self.files.verify())?;
+    together(self.files.verify())!;
     save(self.files.state, self.settings, self.model, self.optimizer, state, self.rates)
   }
 
@@ -60,14 +60,14 @@ impl Training {
     let files = self.files;
     if !files.agree(self.settings) { return Result::Err("workers need identical training options"); }
     let mut state = together(restore(files.source, self.settings, self.model, self.optimizer,
-      self.rates, file, self.rank, files.epochs, files.limit))?;
-    let replica = data_parallel(self.model)?;
+      self.rates, file, self.rank, files.epochs, files.limit))!;
+    let replica = data_parallel(self.model)!;
     if files.source != "" && self.rank == 0 {
       println(f"resuming parallel training after update {state.step}");
     }
     let mut saved = 0n;
     while files.limit == 0 || state.step < files.limit {
-      let Option::Some(batch) = next_batch(file, self.records, state.line)? else {
+      let Option::Some(batch) = next_batch(file, self.records, state.line)! else {
         if state.step == 0 { return Result::Err("expected at least one record across the shards"); }
         if state.epoch == files.epochs { break; }
         file.seek(0);
@@ -77,7 +77,7 @@ impl Training {
       let step = state.step + 1;
       let rate = self.rates.at(step);
       self.optimizer.param_groups[0]["lr"] = rate;
-      let loss = train_parallel_adamw(replica, self.optimizer, batch.inputs, batch.targets, self.bf16)?;
+      let loss = train_parallel_adamw(replica, self.optimizer, batch.inputs, batch.targets, self.bf16)!;
       state = Progress {
         epoch: state.epoch, step, rows: state.rows + batch.rows, tokens: state.tokens + batch.tokens,
         line: state.line + batch.local_rows, offset: int(file.tell()),
@@ -87,17 +87,17 @@ impl Training {
         println(f"epoch {state.epoch} update {step} rows {batch.rows} tokens {batch.tokens} loss {mean:.8f}");
       }
       if files.interval > 0 && step % files.interval == 0 {
-        self.checkpoint(state)?;
+        self.checkpoint(state)!;
         saved = step;
       }
     }
-    if files.state == "" { together(check_weights(self.model))?; }
+    if files.state == "" { together(check_weights(self.model))!; }
     if saved != state.step {
-      self.checkpoint(state)?;
+      self.checkpoint(state)!;
     } else {
-      together(files.verify())?;
+      together(files.verify())!;
     }
-    publish(() => save_model(self.model, files.output))?;
+    publish(() => save_model(self.model, files.output))!;
     if self.rank == 0 {
       println(f"completed {state.step} updates on {state.rows} rows and {state.tokens} labels");
     }
@@ -107,15 +107,15 @@ impl Training {
 
 #[python(raises)]
 pub fn fine_tune_parallel(base: str, shards: [str], output: str) -> Result<(), str> {
-  check_group()?;
+  check_group()!;
   together(if shards.len() == i32(dist::get_world_size()) {
     Result::Ok(())
   } else {
     Result::Err("expected one shard per worker")
-  })?;
+  })!;
   let rank = i32(dist::get_rank());
-  let files = together(Files::new(base, shards, output))?;
-  let job = together(Training::new(files, rank))?;
+  let files = together(Files::new(base, shards, output))!;
+  let job = together(Training::new(files, rank))!;
   with file = py::open(shards[rank], "rb") {
     return job.run(file);
   }

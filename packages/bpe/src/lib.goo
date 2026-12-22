@@ -9,7 +9,7 @@ pub fn train(data: bytes, limit: int = 512n) -> Result<bytes, str> {
   if limit < BASE || limit > MAX_SIZE {
     return Result::Err("choose a vocabulary limit from 256 to 65536");
   }
-  let mut text = symbols(data)?;
+  let mut text = symbols(data)!;
   let mut vocab = MAGIC;
   for id in range(BASE, i32(limit)) {
     let ids = [ord(s) - OFFSET for s in text];
@@ -22,13 +22,13 @@ pub fn train(data: bytes, limit: int = 512n) -> Result<bytes, str> {
 
 #[python(raises)]
 pub fn vocab_size(vocab: bytes) -> Result<i32, str> {
-  Result::Ok(BASE + read(vocab)?.len())
+  Result::Ok(BASE + read(vocab)!.len())
 }
 
 #[python(raises)]
 pub fn encode(data: bytes, vocab: bytes) -> Result<[int], str> {
-  let pairs = read(vocab)?;
-  let (text, _) = replay(symbols(data)?, pairs, vocab, b"", true)?;
+  let pairs = read(vocab)!;
+  let (text, _) = replay(symbols(data)!, pairs, vocab, b"", true)!;
   Result::Ok([int(ord(s) - OFFSET) for s in text])
 }
 
@@ -36,7 +36,7 @@ pub fn encode(data: bytes, vocab: bytes) -> Result<[int], str> {
 // outside that alphabet survives every rule, even for arbitrary bytes.
 #[python(raises)]
 pub fn encode_batch(parts: [bytes], vocab: bytes) -> Result<[[int]], str> {
-  let pairs = read(vocab)?;
+  let pairs = read(vocab)!;
   if parts.len() == 0 { return Result::Ok([]); }
   if parts.len() > 8192 { return Result::Err("more than 8192 input parts"); }
   let mut size = 0;
@@ -44,8 +44,8 @@ pub fn encode_batch(parts: [bytes], vocab: bytes) -> Result<[[int]], str> {
     if part.len() > LIMIT - size { return Result::Err("batch exceeds 2 MiB"); }
     size += part.len();
   }
-  let input = "\0".join(parts.try_map(symbols)?);
-  let (text, _) = replay(input, pairs, vocab, b"", true)?;
+  let input = "\0".join(parts.try_map(symbols)!);
+  let (text, _) = replay(input, pairs, vocab, b"", true)!;
   Result::Ok([[int(ord(s) - OFFSET) for s in row] for row in text.split("\0")])
 }
 
@@ -54,7 +54,7 @@ pub fn encode_batch(parts: [bytes], vocab: bytes) -> Result<[[int]], str> {
 pub fn encode_chunk(
   data: bytes, vocab: bytes, state: bytes = b"", final: bool = false,
 ) -> Result<([int], bytes), str> {
-  let (text, next, _) = chunk(data, vocab, state, final)?;
+  let (text, next, _) = chunk(data, vocab, state, final)!;
   Result::Ok(([int(ord(s) - OFFSET) for s in text], next))
 }
 
@@ -63,13 +63,13 @@ pub fn encode_chunk(
 pub fn encode_packed_chunk(
   data: bytes, vocab: bytes, state: bytes = b"", final: bool = false,
 ) -> Result<(bytes, bytes), str> {
-  let (text, next, size) = chunk(data, vocab, state, final)?;
+  let (text, next, size) = chunk(data, vocab, state, final)!;
   Result::Ok((packed(text, size), next))
 }
 
 #[python(raises)]
 pub fn decode(ids: [int], vocab: bytes) -> Result<bytes, str> {
-  let pairs = read(vocab)?;
+  let pairs = read(vocab)!;
   if ids.len() > LIMIT { return Result::Err("more than 2097152 IDs"); }
   let size = BASE + pairs.len();
   for (i, id) in ids.enumerate() {

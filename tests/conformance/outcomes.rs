@@ -1,6 +1,24 @@
 use super::{expect, run};
 
 #[test]
+fn postfix_propagation_precedes_access_and_keeps_prefix_and_format_operators() {
+  expect(
+    r#"
+    fn read(x: Option<(bool, i32)>) -> Option<str> {
+      let n = x!.1;
+      let flag = !x!.0;
+      Option::Some(f"{flag!s} {n != 2} {x!.1!r}")
+    }
+    fn main() {
+      println(read(Option::Some((false, 3))).unwrap_or("missing"));
+      println(read(Option::None).is_none());
+    }
+    "#,
+    "true true 3\ntrue\n",
+  );
+}
+
+#[test]
 fn defaults_guide() {
   super::expect_guide(include_str!("../../rfcs/0040-option-result-defaults.md"));
 }
@@ -424,11 +442,11 @@ fn chain_inference_uses_unchanged_payloads_and_scopes_return_to_the_callback() {
 
     fn checked_pair(xs: [i32]) -> Checked<i32> {
       let input: Checked<i32> = only(2).and_then(n => {
-        let item = xs.first().ok_or("missing")?;
+        let item = xs.first().ok_or("missing")!;
         if item == 0 { return Checked::Err("zero"); }
         Checked::Ok(item * n)
       });
-      Checked::Ok(input? + 1)
+      Checked::Ok(input! + 1)
     }
     "#,
     concat!(

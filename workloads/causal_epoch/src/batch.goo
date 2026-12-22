@@ -109,13 +109,13 @@ impl Batch {
   }
 
   fn measure(self, scores: Tensor) -> Result<(Metrics, Tensor), str> {
-    self.check_targets(int(scores.size(2)))?;
+    self.check_targets(int(scores.size(2)))!;
     let loss = functional::cross_entropy(
       scores.flatten(0, 1), self.targets.flatten(), reduction: "sum",
     )$Tensor;
     // An argmax is always nonnegative, so ignored labels cannot count.
     let correct = (scores.detach().argmax(-1) == self.targets).sum();
-    let metrics = self.metrics(float(loss.detach().item()), int(correct.item()))?;
+    let metrics = self.metrics(float(loss.detach().item()), int(correct.item()))!;
     Result::Ok((metrics, loss))
   }
 }

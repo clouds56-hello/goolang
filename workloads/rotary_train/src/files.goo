@@ -105,7 +105,7 @@ impl Part {
 fn inputs(path: str, format: str, sources: [str]) -> Result<[Shard], str> {
   if format == "pairs" { return Result::Ok([]); }
   if format == "shards" {
-    let entries = read_manifest(path)?;
+    let entries = read_manifest(path)!;
     for source in sources {
       for shard in entries {
         if source != "" && aliases(shard.path, source) {
@@ -125,7 +125,7 @@ fn inputs(path: str, format: str, sources: [str]) -> Result<[Shard], str> {
 
 impl Files {
   fn open(entries: [Shard], options: Options) -> Result<Self, str> {
-    let parts = entries.try_map(shard => inspect(shard, options))?;
+    let parts = entries.try_map(shard => inspect(shard, options))!;
     let packed = parts[0].width > 1;
     let ends = py::list();
     let identities = py::set();

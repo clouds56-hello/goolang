@@ -19,7 +19,7 @@ impl Element {
 
 fn write_step(indent: str, loss: Option<float>) -> Option<float> {
   with child = element("step", indent), line = element("loss", child) {
-    let value = loss?;
+    let value = loss!;
     println(f"{line}{value:.3f}");
     return Option::Some(value);
   }

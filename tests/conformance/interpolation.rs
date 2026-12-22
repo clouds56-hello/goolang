@@ -74,7 +74,7 @@ fn fields_observe_order_once_and_stop_at_an_early_exit() {
     r#"
     fn mark(n: i32) -> i32 { print(n); n }
     fn some(x: Option<str>) -> Option<str> {
-      Option::Some(f"{mark(1)}:{x?!r}:{mark(2)}")
+      Option::Some(f"{mark(1)}:{x!!r}:{mark(2)}")
     }
     fn early() -> i32 {
       f"{mark(3)}{ { return 7; } }{mark(4)}"

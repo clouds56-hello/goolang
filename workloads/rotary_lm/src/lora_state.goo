@@ -27,7 +27,7 @@ fn read_spec(data: PyObject) -> Result<Adapter, str> {
     py::type(data["factors"]) is not py::dict {
     return Result::Err("invalid LoRA adapter metadata");
   }
-  let targets = strings(data["targets"]).map_err(_ => "invalid LoRA adapter targets")?;
+  let targets = strings(data["targets"]).map_err(_ => "invalid LoRA adapter targets")!;
   Adapter::new(int(data["rank"]), float(data["alpha"]), targets)
 }
 
@@ -77,7 +77,7 @@ impl Adapter {
         (name + ".lora_b", int(layer.out_features), self.rank),
       ] {
         let value = state.get(key);
-        checked(key, value, rows, cols, weight.dtype, device, seen)?;
+        checked(key, value, rows, cols, weight.dtype, device, seen)!;
         result[key] = if saving { value.to("cpu", copy: true) } else { value };
       }
     }
@@ -87,11 +87,11 @@ impl Adapter {
 
 #[python(raises)]
 pub fn lora_state_dict(model: PyObject) -> Result<PyObject, str> {
-  let spec = Adapter::read(model)?;
+  let spec = Adapter::read(model)!;
   with torch::inference_mode(false), torch::no_grad() {
     let state = model.state_dict();
-    let factors = spec.factors(model, state, true)?;
-    let digest = base_digest(model, state, int(py::len(factors)))?;
+    let factors = spec.factors(model, state, true)!;
+    let digest = base_digest(model, state, int(py::len(factors)))!;
     return Result::Ok(py::dict(
       format: FORMAT, version: VERSION, base_sha256: digest, rank: spec.rank,
       alpha: spec.alpha, targets: spec.targets, factors: factors,
@@ -102,11 +102,11 @@ pub fn lora_state_dict(model: PyObject) -> Result<PyObject, str> {
 
 #[python(raises)]
 pub fn load_lora(model: PyObject, state: PyObject) -> Result<PyObject, str> {
-  let spec = read_spec(state)?;
-  spec.validate(model)?;
+  let spec = read_spec(state)!;
+  spec.validate(model)!;
   with torch::inference_mode(false), torch::no_grad() {
-    let factors = spec.factors(model, state["factors"], false)?;
-    let digest = base_digest(model, model.state_dict(), 0n)?;
+    let factors = spec.factors(model, state["factors"], false)!;
+    let digest = base_digest(model, model.state_dict(), 0n)!;
     if str(state["base_sha256"]) != digest {
       return Result::Err("LoRA adapter needs the original base decoder");
     }

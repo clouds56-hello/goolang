@@ -24,7 +24,7 @@ fn together<T>(result: Result<T, str>, action: str = "validate training state") 
 
 // Preserve validation messages and convert Python errors at the same boundary.
 fn checked(run: () => Result<(), str>) -> Result<(), str> {
-  PyObject::attempt(run).map_err(error => str(error))?
+  PyObject::attempt(run).map_err(error => str(error))!
 }
 
 // Handle a Python serialization or rename failure on the writer before
@@ -134,7 +134,7 @@ fn load_parameters(
   check_embedding(weights, model["head"].weight is embedding);
   check_optimizer(optimizer, saved["optimizer"], step, rates);
   model.load_state_dict(weights, strict: true);
-  check_weights(model)?;
+  check_weights(model)!;
   optimizer.load_state_dict(saved["optimizer"]);
   Result::Ok(())
 }
@@ -146,7 +146,7 @@ fn restore(
   if path == "" { return Result::Ok(Progress::initial()); }
   let read = () => torch::load(path, weights_only: true, map_location: "cpu");
   let saved = PyObject::attempt(read)
-    .map_err(error => f"could not read parallel state {str(error)}")?;
+    .map_err(error => f"could not read parallel state {str(error)}")!;
   if !bool(py::isinstance(saved, py::dict)) || str(saved.get("format")) != FORMAT ||
     number(saved, "version") != VERSION {
     return Result::Err("expected a parallel training state");
@@ -168,7 +168,7 @@ fn restore(
       .and_then(t => t.require_shape([workers, 2n])).is_err() {
     return Result::Err("invalid parallel progress or run limit");
   }
-  check_progress(settings, positions, workers, step, epoch, rows)?;
+  check_progress(settings, positions, workers, step, epoch, rows)!;
   let offset = int(positions[rank, 0].item());
   let line = int(positions[rank, 1].item());
   let size = int(file.seek(0, 2));
@@ -180,7 +180,7 @@ fn restore(
   // Normalize exceptions from PyTorch and the shared model validators
   // before the caller asks every worker whether the load succeeded.
   checked(() => load_parameters(saved, model, optimizer, step, rates))
-    .map_err(error => f"invalid parallel model or optimizer state {error}")?;
+    .map_err(error => f"invalid parallel model or optimizer state {error}")!;
   Result::Ok(Progress { epoch, step, rows, tokens, line, offset })
 }
 
@@ -188,7 +188,7 @@ fn save(
   path: str, settings: PyObject, model: PyObject, optimizer: PyObject, progress: Progress, rates: Schedule,
 ) -> Result<(), str> {
   if path == "" { return Result::Ok(()); }
-  together(check_weights(model))?;
+  together(check_weights(model))!;
   let local = torch::tensor([progress.offset, progress.line], dtype: torch::int64, device: "cpu");
   let positions = local.new_empty([int(dist::get_world_size()) * 2]);
   dist::all_gather_into_tensor(positions, local);

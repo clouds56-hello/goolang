@@ -113,7 +113,7 @@ fn captures_defaults_and_propagation_follow_written_order() {
     }
     fn pick<T>(value: Option<T>, other: T) -> T { value.unwrap_or(other) }
     fn stop(arg: Option<i32>) -> Option<i32> {
-      let answer = pick({ println("first"); Option::None }, { println("second"); arg? });
+      let answer = pick({ println("first"); Option::None }, { println("second"); arg! });
       println("body");
       Option::Some(answer)
     }

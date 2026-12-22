@@ -6,7 +6,7 @@
 
 ## Problem
 
-Validating a batch of strings often means returning all the converted numbers or reporting the first bad input. `map` runs the converter on every row. `filter_map` drops missing values. A loop with `?` can already stop on failure, but repeatedly appending to an immutable list copies the successful prefix.
+Validating a batch of strings often means returning all the converted numbers or reporting the first bad input. `map` runs the converter on every row. `filter_map` drops missing values. A loop with `!` can already stop on failure, but repeatedly appending to an immutable list copies the successful prefix.
 
 ## Guide
 
@@ -32,7 +32,7 @@ fn score(name: str) -> Checked<i32> {
 }
 
 fn total(names: [str]) -> Checked<i32> {
-  names.try_fold(0, (sum, name) => Checked::Ok(sum + score(name)?))
+  names.try_fold(0, (sum, name) => Checked::Ok(sum + score(name)!))
 }
 ```
 
@@ -64,9 +64,9 @@ The following table uses `F<T>` for either `Option<T>` or `Result<T, E>` with a 
 - Follow the input's ordinary iteration order. On `Some` or `Ok`, retain the payload and continue. On `None` or `Err`, return that failure immediately with its original error payload. No later step or converter runs. Earlier effects remain visible. A trap remains a trap.
 - `try_map` and `try_collect` produce an ordered list inside a single success. Only one layer is unwrapped. If an item is `Some(Option::None)`, the inner missing option is a successful list element. On empty input both operations succeed with an empty list.
 - `try_fold` starts with the seed and supplies the current accumulator first. Each successful result becomes the next accumulator. Empty input succeeds with the original seed. The callback must preserve the accumulator type.
-- An expected result can supply the wrapper and payload for a callback, input items for `try_collect` and the seed type for `try_fold`. Typed callbacks can supply the element type for an empty list. The checker still validates all callbacks on empty inputs. Use an explicit result annotation when a callback needs context for `?`, `return` or an otherwise undetermined type argument.
+- An expected result can supply the wrapper and payload for a callback, input items for `try_collect` and the seed type for `try_fold`. Typed callbacks can supply the element type for an empty list. The checker still validates all callbacks on empty inputs. Use an explicit result annotation when a callback needs context for `!`, `return` or an otherwise undetermined type argument.
 - Direct ranges, windows, reversals and composed enumerations or zips can stop without collecting all input rows. The mapping loop grows the result as values arrive. A failure after a few items must work even if the remaining input would exceed the target's memory.
-- The operations use the existing list and enum layouts on both backends. An error exits the operation. Use `?` on its result to propagate a failure from the enclosing function.
+- The operations use the existing list and enum layouts on both backends. An error exits the operation. Use `!` on its result to propagate a failure from the enclosing function.
 
 ## Alternatives and costs
 

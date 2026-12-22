@@ -18,7 +18,7 @@ fn divide(n: i32, by: i32) -> Reply<i32> {
 }
 
 fn scaled(n: i32, by: i32) -> Reply<i32> {
-  Reply::Ok(10 * divide(n, by)?)
+  Reply::Ok(10 * divide(n, by)!)
 }
 
 fn main() {
@@ -31,7 +31,7 @@ fn main() {
 Result::Ok(40) Result::Err("zero") Result::Err(7)
 ```
 
-In the two functions, `Reply<i32>` expands to `Result<i32, str>`. The `?` operator can pass the text error straight through. The third call sets the error type to `i32`. You can also write `Reply::<_>::Ok(42)` to infer the success type while choosing the usual error type.
+In the two functions, `Reply<i32>` expands to `Result<i32, str>`. The `!` operator can pass the text error straight through. The third call sets the error type to `i32`. You can also write `Reply::<_>::Ok(42)` to infer the success type while choosing the usual error type.
 
 A default can refer to earlier parameters. For `struct Entry<K, V = K> { key: K, value: V }`, the annotation `Entry<str>` gives both fields type `str`. A value with a string key and an integer count needs `Entry<str, i32>`. Writing `Entry<K = V, V>` would depend on a later choice. Put the required parameters first.
 

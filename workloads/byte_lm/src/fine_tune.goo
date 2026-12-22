@@ -70,14 +70,14 @@ impl Training {
     let limit = norm_limit(false);
     torch::manual_seed(setting("GOO_SEED", 42, 0, 9223372036854775807n));
     let model = load_model(base, device).train();
-    let records = Records::environment(model)?;
+    let records = Records::environment(model)!;
     let size = int(records.size);
     let rows = setting("GOO_MICRO_BATCH_SIZE", size, 1, size);
     set_loss_layout(model, algorithms.layout);
     if recompute { set_activation_checkpointing(model, true); }
-    if limit > 0.0 { set_max_grad_norm(model, limit)?; }
+    if limit > 0.0 { set_max_grad_norm(model, limit)!; }
     if rows < size { set_micro_batch_size(model, rows); }
-    let adapters = Adapters::new(model)?;
+    let adapters = Adapters::new(model)!;
     let optimizer = optim::AdamW(adapters.parameters(model), lr: rates.peak);
     Result::Ok(Self { device, model, optimizer, adapters, records, rates, bf16 })
   }
@@ -124,12 +124,12 @@ fn fit(
   let path = args[2];
   let identity = file_id(path);
   let validation = file_id(valid);
-  let job = Training::new(args[1], algorithms)?;
+  let job = Training::new(args[1], algorithms)!;
   let mut steps = 0n;
   let mut selected = 0;
   let mut lowest = float("inf");
   for i in range(epochs) {
-    let stats = job.epoch(path, steps)?;
+    let stats = job.epoch(path, steps)!;
     if !bool(operator::eq(identity, file_id(path))) {
       return Result::Err(f"{path} changed during fine-tuning");
     }
@@ -141,7 +141,7 @@ fn fit(
     with job.adapters {
       job.adapters.merge();
       if valid != "" {
-        let scores = evaluate(job.model, valid, job.records)?;
+        let scores = evaluate(job.model, valid, job.records)!;
         if !bool(operator::eq(validation, file_id(valid))) {
           return Result::Err(f"{valid} changed during validation");
         }
@@ -149,17 +149,17 @@ fn fit(
         println(f"epoch {i + 1} validation {data}");
         let loss = float(scores["loss"]);
         if output.best && loss < lowest {
-          check_weights(job.model)?;
+          check_weights(job.model)!;
           // Release the previous private copy before writing another.
           if selected != 0 { Path(output.path).unlink(); }
-          output.save(job)?;
+          output.save(job)!;
           selected = i + 1;
           lowest = loss;
         }
       }
       if last && selected != epochs {
-        check_weights(job.model)?;
-        if !output.best { output.save(job)?; }
+        check_weights(job.model)!;
+        if !output.best { output.save(job)!; }
       }
     }
   }
@@ -167,7 +167,7 @@ fn fit(
 }
 
 fn train(args: [str], algorithms: Algorithms) -> Result<(), str> {
-  check_options(args)?;
+  check_options(args)!;
   let epochs = i32(setting("GOO_EPOCHS", 1, 1, 2147483647));
   let valid = var("GOO_EVAL_RECORDS").unwrap_or("");
   if conflicts(valid, args[1]) || conflicts(valid, args[2]) || conflicts(valid, args[3]) {
@@ -179,14 +179,14 @@ fn train(args: [str], algorithms: Algorithms) -> Result<(), str> {
   }
   let compact = choice("GOO_LORA_OUTPUT", ["merged", "adapter"]) == "adapter";
   if !best && !compact {
-    fit(args, algorithms, epochs, valid, Output { path: args[3], best, digest: "" })?;
+    fit(args, algorithms, epochs, valid, Output { path: args[3], best, digest: "" })!;
     return Result::Ok(());
   }
   let source = if compact {
     if setting("GOO_LORA_RANK", 0n, 0n, 2147483647n) == 0 {
       return Result::Err("GOO_LORA_OUTPUT=adapter requires a positive GOO_LORA_RANK");
     }
-    Option::Some(BaseFile::inspect(args[1])?)
+    Option::Some(BaseFile::inspect(args[1])!)
   } else {
     Option::None
   };
@@ -196,11 +196,11 @@ fn train(args: [str], algorithms: Algorithms) -> Result<(), str> {
   with folder = TemporaryDirectory(dir: target.parent) {
     let file = Path(folder).joinpath("epoch.pt");
     let digest = source.map(base => base.digest).unwrap_or("");
-    let selected = fit(args, algorithms, epochs, valid, Output { path: str(file), best, digest })?;
+    let selected = fit(args, algorithms, epochs, valid, Output { path: str(file), best, digest })!;
     if best && selected == 0 {
       return Result::Err("no completed epoch to select");
     }
-    if let Option::Some(base) = source { base.verify()?; }
+    if let Option::Some(base) = source { base.verify()!; }
     file.replace(target);
     if best { println(f"selected epoch {selected}"); }
     return Result::Ok(());

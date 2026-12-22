@@ -32,7 +32,7 @@ fn read(vocab: bytes) -> Result<[(i32, i32)], str> {
       return Result::Err(f"token {BASE + i} must use two earlier IDs");
     }
     Result::Ok((left, right))
-  })?;
+  })!;
   let unique = set([key(a, b) for (a, b) in pairs]);
   if unique.len() != count { return Result::Err("duplicate byte pair"); }
   Result::Ok(pairs)

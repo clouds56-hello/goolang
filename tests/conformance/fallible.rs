@@ -40,7 +40,7 @@ fn evaluation_preserves_factory_effects_snapshots_and_early_propagation() {
         if n < 0 { return Checked::Err("bad"); }
         Checked::Ok(n + 1)
       });
-      let values = nums?;
+      let values = nums!;
       print("sum");
       Checked::Ok(values.sum())
     }
@@ -150,7 +150,7 @@ fn large_ranges_and_windows_stop_at_the_first_failure() {
       println(range(n).try_map(limited));
       let fst: Checked<[i32]> = zip(range(n), range(n)).reversed().drop(3).try_map(p => limited(n - p.0 - 4));
       println(fst);
-      let stop: Checked<i32> = range(n).enumerate().try_fold(0, (a, p) => Checked::Ok(a + limited(p.1)?));
+      let stop: Checked<i32> = range(n).enumerate().try_fold(0, (a, p) => Checked::Ok(a + limited(p.1)!));
       println(stop);
       println(range(n).reversed().try_fold(0, (a, i) => {
         if i == n - 4 { Option::None } else { Option::Some(a + 1) }
@@ -308,7 +308,7 @@ fn one_layer_of_success_keeps_nested_errors_unit_and_false_values() {
       if n == 3 { return Row::Err(Option::Some("bad")); }
       Row::Ok(if n == 0 { Option::None } else { Option::Some(n > 1) })
     }
-    fn count(xs: [i32]) -> Row<i32> { Row::Ok(xs.try_map(classify)?.len()) }
+    fn count(xs: [i32]) -> Row<i32> { Row::Ok(xs.try_map(classify)!.len()) }
     fn main() {
       println([true, true].try_map(allowed), [true, false].try_map(allowed));
       println([0, 1, 2].try_map(classify), [0, 1, 3].try_map(classify));

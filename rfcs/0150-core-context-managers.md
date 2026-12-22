@@ -10,7 +10,7 @@ A training loop can use `with torch::no_grad()` to bracket a probe.
 A Goo library should be able to bracket a stage of the same loop, even
 when compiled to WebAssembly with no Python imports. Manually pairing
 calls in the caller makes it easy to miss a return, a loop transfer or
-an error propagated by `?`.
+an error propagated by `!`.
 
 ## Guide
 
@@ -56,7 +56,7 @@ literal, as in `with (Stage { name: "probe" }) { measure(); }`.
 
 An exit method such as `fn exit(self) -> bool { true }` is rejected.
 Give it the result type `()` by omitting the return annotation. Use
-`Result` and `?` in the caller for recoverable errors.
+`Result` and `!` in the caller for recoverable errors.
 
 ## Rules
 
@@ -80,14 +80,14 @@ Give it the result type `()` by omitting the return annotation. Use
   the source variable cannot redirect cleanup.
 - Call `exit` when execution leaves the block, with the lexical bindings
   of the header. Evaluate its defaults at exit. Its result must be `()`.
-  Run exits innermost first on fallthrough, `return`, `?`, `break` and
+  Run exits innermost first on fallthrough, `return`, `!`, `break` and
   `continue`, including labeled transfers. Evaluate a return or break
   value before cleanup. A transfer inside a block that stays within
   that block leaves the manager active.
 - A Goo exit cannot suppress a transfer. A body that always returns
   also makes the whole statement return. A failed entry skips its own
   exit. A returned `Option` or `Result` is an ordinary entry value.
-  To propagate a factory error before entry, write `with x = open()?`.
+  To propagate a factory error before entry, write `with x = open()!`.
 - A manager of type `PyObject` keeps [the Python protocol](0148-python-contexts.md)
   including exception suppression and possible fallthrough. Goo and
   Python managers can nest. An escaping Python exception runs intervening

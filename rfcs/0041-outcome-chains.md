@@ -66,7 +66,7 @@ Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. 
 - Evaluate the receiver, then the function expression, exactly once. Capture values at the ordinary point of function creation. Test the variant before reading a payload or invoking the function. The untouched branch retains its original value. Each stage finishes before the next function expression runs.
 - `map` and `map_err` wrap the callback result in the same variant. A callback returning another option or result therefore creates a nested value. `and_then` and `or_else` forward the callback result directly. `filter` keeps a present item when the predicate is true and returns a missing option otherwise. A failed predicate cannot invent a result error.
 - Check the complete callback type even on a branch that cannot be taken. For results, `and_then` preserves the error type and `or_else` preserves the success type. Transparent aliases follow the same rules.
-- A compatible expected wrapper gives context to a lambda's output. The receiver supplies the callback parameter type. An annotation or named function can also supply a parameter type for an incomplete receiver. Use explicit type arguments when neither the receiver nor the callback nor the surrounding type determines a component. An explicit `return` or `?` in the lambda needs a known return type and returns from that lambda.
+- A compatible expected wrapper gives context to a lambda's output. The receiver supplies the callback parameter type. An annotation or named function can also supply a parameter type for an incomplete receiver. Use explicit type arguments when neither the receiver nor the callback nor the surrounding type determines a component. An explicit `return` or `!` in the lambda needs a known return type and returns from that lambda.
 - Use free calls or methods. Keep existing package functions, overloads, local variables and callable fields. For iterable inputs, `map` and `filter` retain their list operations.
 
 ## Alternatives and costs
@@ -75,7 +75,7 @@ A match can handle several payload fields or change both branches at once. These
 
 ## Compatibility
 
-There are no new keywords or host types. Both targets reuse ordinary enum tags, payloads and garbage collection. Existing list processing and `?` propagation keep their behavior.
+There are no new keywords or host types. Both targets reuse ordinary enum tags, payloads and garbage collection. Existing list processing and `!` propagation keep their behavior.
 
 ## Verification
 

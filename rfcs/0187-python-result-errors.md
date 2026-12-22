@@ -45,7 +45,7 @@ else:
 ```
 
 The Goo expression `token_id(300).is_err()` is still true. A Goo
-function can propagate the error with `?`. For a Python binding
+function can propagate the error with `!`. For a Python binding
 returning an exception object, use `Result<T, PyObject>` on the
 annotated public wrapper to pass the exception back to Python.
 

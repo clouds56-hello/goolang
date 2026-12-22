@@ -262,7 +262,7 @@ fn json_documents_match_python_after_syntax_mutations() {
     r#"
     use std::json::{loads, dumps, JsonError};
     pub fn normalize(text: str) -> Result<str, JsonError> {
-      dumps(loads(text)?)
+      dumps(loads(text)!)
     }
     "#,
     r#"

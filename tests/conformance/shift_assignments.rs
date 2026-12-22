@@ -85,7 +85,7 @@ fn read_once_before_effects_and_skip_writes_on_early_exit() {
     }
     fn update(xs: [int], exponent: Option<i32>) -> Option<int> {
       let mut active = xs;
-      active[mark("k", 0)] **= exponent?;
+      active[mark("k", 0)] **= exponent!;
       print("p");
       Option::Some(active[0])
     }

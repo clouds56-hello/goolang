@@ -39,7 +39,7 @@ fn check_state(state: bytes, vocab: bytes, count: i32) -> Result<(), str> {
 fn replay(
   input: str, pairs: [(i32, i32)], vocab: bytes, state: bytes, final: bool,
 ) -> Result<(str, bytes), str> {
-  check_state(state, vocab, pairs.len())?;
+  check_state(state, vocab, pairs.len())!;
   let mut text = input;
   let mut pending = b"";
   let mut bits = 0;
@@ -66,9 +66,9 @@ fn replay(
 }
 
 fn chunk(data: bytes, vocab: bytes, state: bytes, final: bool) -> Result<(str, bytes, i32), str> {
-  let pairs = read(vocab)?;
+  let pairs = read(vocab)!;
   if data.len() > MAX_CHUNK { return Result::Err("input chunk exceeds 256 KiB"); }
-  let (text, next) = replay(symbols(data)?, pairs, vocab, state, final)?;
+  let (text, next) = replay(symbols(data)!, pairs, vocab, state, final)!;
   Result::Ok((text, next, BASE + pairs.len()))
 }
 

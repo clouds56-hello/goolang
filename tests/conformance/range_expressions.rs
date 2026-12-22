@@ -170,7 +170,7 @@ fn bounds_run_once_in_order_with_ordinary_control_flow() {
       numbers.sum()
     }
     fn read(lower: Option<i32>, upper: Option<i32>) -> Option<range> {
-      Option::Some(note(lower?)..=note(upper?))
+      Option::Some(note(lower!)..=note(upper!))
     }
     fn main() {
       println(note(1)..note(6));

@@ -12,7 +12,7 @@ fn parse(input: str) -> Parsed<i32> {
     return Parsed::Err(ParseError::Empty);
   }
   input.try_fold(0, (value, ch) => {
-    let next = digit(ch)?;
+    let next = digit(ch)!;
     if value > (2147483647 - next) / 10 {
       return Parsed::Err(ParseError::Overflow);
     }

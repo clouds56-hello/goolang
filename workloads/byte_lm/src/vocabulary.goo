@@ -76,7 +76,7 @@ fn resolve_vocabulary(model: PyObject, supplied: bytes, count: i32) -> Result<by
     return Result::Err("vocabulary differs from the saved vocabulary");
   }
   let rules = if supplied.len() == 0 { saved } else { supplied };
-  if rules.len() != 0 && vocab_size(rules)? != count {
+  if rules.len() != 0 && vocab_size(rules)! != count {
     return Result::Err("byte-pair vocabulary size mismatch");
   }
   Result::Ok(rules)

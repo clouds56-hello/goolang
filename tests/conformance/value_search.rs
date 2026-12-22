@@ -141,7 +141,7 @@ fn arguments_keep_order_and_earlier_mutable_reads_are_snapshots() {
     fn skip() -> i32 { data().index({ return 6; }, note(1), note(2)) }
     fn early() -> i32 { data().count(note(4), { return 5; }, note(2)) }
     fn stop(n: Option<i32>) -> Option<i32> {
-      Option::Some(index(data(), note(7), n?, note(3)))
+      Option::Some(index(data(), note(7), n!, note(3)))
     }
     fn main() {
       println(data().index(note(7), note(1), note(3)));

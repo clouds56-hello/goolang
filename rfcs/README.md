@@ -325,3 +325,6 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0295](0295-python-i32-addition.md) | Automatic i32 addition on CPython | Implemented |
 | [0296](0296-typed-hir.md) | Typed high-level intermediate representation | Implemented |
 | [0297](0297-standard-namespace.md) | The standard namespace and explicit calls | Implemented |
+| [0298](0298-nullable-values.md) | Nullable values and safe navigation | Accepted |
+| [0299](0299-failure-propagation.md) | Failure propagation and Result returns | Accepted |
+| [0300](0300-transparent-enums.md) | Transparent enums | Accepted |

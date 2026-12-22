@@ -26,7 +26,7 @@ fn update(hash: PyObject, weight: PyObject) -> bool {
 fn base_digest(
   model: PyObject, state: PyObject, extras: int,
 ) -> Result<str, str> {
-  let dims = Dimensions::local(model)?;
+  let dims = Dimensions::local(model)!;
   let c = model.config;
   let first = model.tokens.weight;
   let dtype = first.dtype;

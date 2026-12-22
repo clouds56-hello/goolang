@@ -29,7 +29,7 @@ fn arguments_preserve_effects_snapshots_loop_control_and_propagation() {
     fn tap(n: i32) -> i32 { print(f"<{n}>"); n }
     fn pick(n: i32) -> Maybe<i32> { print(f"<{n}>"); if n < 0 { Maybe::None } else { Maybe::Some(n) } }
     fn probe(n: i32) -> Maybe<i32> {
-      Maybe::Some(digits(c: pick(3)?, b: pick(n)?, a: pick(1)?))
+      Maybe::Some(digits(c: pick(3)!, b: pick(n)!, a: pick(1)!))
     }
     fn leave(n: i32) -> i32 {
       digits(c: tap(3), b: { if n == 0 { return 99; } tap(2) }, a: tap(1))

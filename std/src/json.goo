@@ -75,7 +75,7 @@ const BACKSLASH: i32 = 92;
 type Parsed<T> = Result<(T, i32), JsonError>;
 
 pub fn load(path: str) -> Result<Value, JsonError> {
-  loads(read_text(path).map_err(e => JsonError::Io(e))?)
+  loads(read_text(path).map_err(e => JsonError::Io(e))!)
 }
 
 pub fn read_lines(path: str) -> Iter<LineState, Result<Value, JsonError>> {
@@ -83,13 +83,13 @@ pub fn read_lines(path: str) -> Iter<LineState, Result<Value, JsonError>> {
 }
 
 pub fn dump(value: Value, path: str) -> Result<(), JsonError> {
-  write_text(path, dumps(value)?).map_err(e => JsonError::Io(e))
+  write_text(path, dumps(value)!).map_err(e => JsonError::Io(e))
 }
 
 pub fn loads(text: str) -> Result<Value, JsonError> {
   let data = text.encode();
   if data.len() > MAX_BYTES { return Result::Err(JsonError::TooLarge); }
-  let (value, end) = parse_value(data, spaces(data, 0), 0)?;
+  let (value, end) = parse_value(data, spaces(data, 0), 0)!;
   let tail = spaces(data, end);
   if tail != data.len() { return Result::Err(JsonError::TrailingData(tail)); }
   Result::Ok(value)
@@ -112,17 +112,17 @@ fn spaces(data: bytes, start: i32) -> i32 {
 fn parse_value(data: bytes, start: i32, depth: i32) -> Parsed<Value> {
   let ch = peek(data, start);
   if ch == QUOTE {
-    let (text, end) = parse_string(data, start)?;
+    let (text, end) = parse_string(data, start)!;
     return Result::Ok((Value::String(text), end));
   }
   if ch == 45 || digit(ch) { return number(data, start); }
   if ch == 91 || ch == 123 {
     if depth >= MAX_DEPTH { return Result::Err(JsonError::TooDeep); }
     if ch == 91 {
-      let (items, end) = series(data, start + 1, depth + 1, 93, parse_value)?;
+      let (items, end) = series(data, start + 1, depth + 1, 93, parse_value)!;
       return Result::Ok((Value::Array(items), end));
     }
-    let (fields, end) = series(data, start + 1, depth + 1, 125, member)?;
+    let (fields, end) = series(data, start + 1, depth + 1, 125, member)!;
     return Result::Ok((Value::Object({key: val for (key, val) in fields}), end));
   }
   if data.startswith(b"true", start) { return Result::Ok((Value::Bool(true), start + 4)); }
@@ -132,10 +132,10 @@ fn parse_value(data: bytes, start: i32, depth: i32) -> Parsed<Value> {
 }
 
 fn member(data: bytes, start: i32, depth: i32) -> Parsed<(str, Value)> {
-  let (key, end) = parse_string(data, start)?;
+  let (key, end) = parse_string(data, start)!;
   let colon = spaces(data, end);
   if peek(data, colon) != 58 { return Result::Err(JsonError::InvalidSyntax(colon)); }
-  let (value, next) = parse_value(data, spaces(data, colon + 1), depth)?;
+  let (value, next) = parse_value(data, spaces(data, colon + 1), depth)!;
   Result::Ok(((key, value), next))
 }
 
@@ -161,7 +161,7 @@ fn series<T>(data: bytes, start: i32, depth: i32, close: i32,
       },
     }
   });
-  let rows = [row? for row in pieces];
+  let rows = [row! for row in pieces];
   let (_, end) = rows[rows.len() - 1];
   Result::Ok(([value for (value, _) in rows], end))
 }
@@ -180,20 +180,20 @@ fn finite(n: float) -> bool { n > float("-inf") && n < float("inf") }
 fn number(data: bytes, start: i32) -> Parsed<Value> {
   let negative = data[start] == 45;
   let first = start + i32(negative);
-  let mut i = digits(data, first)?;
+  let mut i = digits(data, first)!;
   if i > first + 1 && data[first] == 48 {
     return Result::Err(JsonError::InvalidNumber(first + 1));
   }
   let mut decimal = false;
   if peek(data, i) == 46 {
     decimal = true;
-    i = digits(data, i + 1)?;
+    i = digits(data, i + 1)!;
   }
   if peek(data, i) == 101 || peek(data, i) == 69 {
     decimal = true;
     i += 1;
     if peek(data, i) == 43 || peek(data, i) == 45 { i += 1; }
-    i = digits(data, i)?;
+    i = digits(data, i)!;
   }
   if decimal {
     let n = float(data[start..i]);
@@ -248,13 +248,13 @@ fn hex_quad(data: bytes, start: i32) -> Result<i32, JsonError> {
 fn escape(data: bytes, slash: i32, block_start: bool) -> Parsed<str> {
   let ch = peek(data, slash + 1);
   if ch == 117 {
-    let first = hex_quad(data, slash + 2)?;
+    let first = hex_quad(data, slash + 2)!;
     if first >= 0xd800 && first <= 0xdbff {
       let next = slash + 6;
       if !data.startswith(b"\\u", next) {
         return Result::Err(JsonError::InvalidEscape(slash));
       }
-      let second = hex_quad(data, next + 2)?;
+      let second = hex_quad(data, next + 2)!;
       if second < 0xdc00 || second > 0xdfff {
         return Result::Err(JsonError::InvalidEscape(next));
       }
@@ -326,7 +326,7 @@ fn parse_string(data: bytes, start: i32) -> Parsed<str> {
     };
     Option::Some((block, next))
   });
-  let parts = [block? for block in blocks];
+  let parts = [block! for block in blocks];
   let (_, end) = parts[parts.len() - 1];
   let prefix = data[start + 1..first].decode();
   Result::Ok((prefix + "".join([piece for (piece, _) in parts]), end + 1))
@@ -342,7 +342,7 @@ fn string_block(data: bytes, start: i32) -> Parsed<str> {
     if ch == QUOTE { break; }
     if ch < 32 { return Result::Err(JsonError::InvalidSyntax(at)); }
     let (piece, next) = if ch == BACKSLASH {
-      escape(data, at, at == start)?
+      escape(data, at, at == start)!
     } else {
       let end = plain_end(data, at);
       (data[at..end].decode(), end)
@@ -404,7 +404,7 @@ fn reserve(remaining: i32, count: i32) -> Result<i32, JsonError> {
 }
 
 pub fn dumps(value: Value) -> Result<str, JsonError> {
-  let (text, _) = render(value, 0, MAX_BYTES)?;
+  let (text, _) = render(value, 0, MAX_BYTES)!;
   Result::Ok(text)
 }
 
@@ -412,7 +412,7 @@ fn render(value: Value, depth: i32, remaining: i32) -> Rendered {
   match value {
     Value::Null => ascii_token("null", remaining),
     Value::Bool(b) => ascii_token(if b { "true" } else { "false" }, remaining),
-    Value::Integer(n) => ascii_token(integer_text(n)?, remaining),
+    Value::Integer(n) => ascii_token(integer_text(n)!, remaining),
     Value::Float(n) => {
       if !finite(n) { return Result::Err(JsonError::NonFinite); }
       ascii_token(str(n), remaining)
@@ -420,9 +420,9 @@ fn render(value: Value, depth: i32, remaining: i32) -> Rendered {
     Value::String(s) => quote(s, remaining),
     Value::Array(items) => {
       if depth >= MAX_DEPTH { return Result::Err(JsonError::TooDeep); }
-      let mut left = reserve(remaining, items.len())?;
+      let mut left = reserve(remaining, items.len())!;
       let parts = [{
-        let (text, rest) = render(item, depth + 1, left)?;
+        let (text, rest) = render(item, depth + 1, left)!;
         left = rest;
         text
       } for item in items];
@@ -430,10 +430,10 @@ fn render(value: Value, depth: i32, remaining: i32) -> Rendered {
     },
     Value::Object(fields) => {
       if depth >= MAX_DEPTH { return Result::Err(JsonError::TooDeep); }
-      let mut left = reserve(remaining - fields.len(), fields.len())?;
+      let mut left = reserve(remaining - fields.len(), fields.len())!;
       let parts = [{
-        let (name, available) = quote(key, left)?;
-        let (text, rest) = render(item, depth + 1, available)?;
+        let (name, available) = quote(key, left)!;
+        let (text, rest) = render(item, depth + 1, available)!;
         left = rest;
         name + ":" + text
       } for (key, item) in fields.items()];

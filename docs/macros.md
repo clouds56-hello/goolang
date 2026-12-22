@@ -129,7 +129,7 @@ to the method. These attributes work in either order.
 
 For two user-defined attributes, the top one wraps the lower one.
 Two traces that print before `$f.body` log their messages top to bottom.
-An explicit `return` or a failing `?` in `$f.body` exits the function.
+An explicit `return` or a failing `!` in `$f.body` exits the function.
 For cleanup on early exits, put `$f.body` inside a [`with` block](language.md#context-managers)
 and handle cleanup in `exit`.
 

@@ -25,8 +25,8 @@ fn local_batch(file: PyObject, records: Records, line: int) -> Result<Option<Exa
     let number = line + i + 1;
     if data.len() > MAX_READ { return Result::Err(f"line {number} exceeds 16 MiB"); }
     if !data.is_utf8() { return Result::Err(f"line {number} invalid UTF-8"); }
-    let row = loads(data.decode()).map_err(error => f"line {number} {error}")?;
-    let pair = records.select(row).map_err(reason => f"line {number} {reason}")?;
+    let row = loads(data.decode()).map_err(error => f"line {number} {error}")!;
+    let pair = records.select(row).map_err(reason => f"line {number} {reason}")!;
     for value in pair {
       if value.len() > remaining { return Result::Err(f"line {number} batch exceeds 2 MiB"); }
       remaining -= value.len();
@@ -59,7 +59,7 @@ fn next_batch(file: PyObject, records: Records, line: int) -> Result<Option<Shar
   let rows = int(totals[1].item());
   if rows == 0 { return Result::Ok(Option::None); }
   let tokens = int(totals[2].item());
-  let (inputs, targets, local_rows) = if let Option::Some(batch) = local? {
+  let (inputs, targets, local_rows) = if let Option::Some(batch) = local! {
     (batch.inputs, batch.labels, batch.rows)
   } else {
     // A short shard still needs DDP's gradient hooks, even after EOF.

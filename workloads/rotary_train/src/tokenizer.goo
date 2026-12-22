@@ -36,12 +36,12 @@ impl Tokenizer {
       if aliases(other, path) { return Result::Err("keep GOO_TOKENIZER separate from other files"); }
     }
     PyObject::attempt(() => Tokenizer::open(path, special))
-      .map_err(err => f"could not open GOO_TOKENIZER ({str(err)})")?
+      .map_err(err => f"could not open GOO_TOKENIZER ({str(err)})")!
   }
 
   fn open(path: str, special: bool) -> Result<Self, str> {
     let lib = PyObject::attempt(() => importlib::import_module("tokenizers"))
-      .map_err(e => f"install tokenizers to read tokenizer.json ({str(e)})")?;
+      .map_err(e => f"install tokenizers to read tokenizer.json ({str(e)})")!;
     let data = Path(path).read_bytes();
     let codec = lib.Tokenizer.from_buffer(data);
     if bool(py::getattr(codec.model, "dropout", None)) {
@@ -83,7 +83,7 @@ impl Tokenizer {
     for group in itertools::batched(lines, 256) {
       let texts = [line(raw) for raw in group];
       let records = self.codec.encode_batch(texts, add_special_tokens: self.special);
-      tokens += self.write(records, output, width)?;
+      tokens += self.write(records, output, width)!;
     }
     Result::Ok((int(py::len(lines)), tokens))
   }
@@ -104,7 +104,7 @@ impl Tokenizer {
       } else {
         let record = self.encode(input.read());
         count = 1n;
-        tokens = self.write(py::tuple([record]), output, width)?;
+        tokens = self.write(py::tuple([record]), output, width)!;
       }
     }
     if tokens == 0 { return Result::Err("expected at least one encoded token"); }
@@ -129,20 +129,20 @@ fn prepare(paths: [str]) -> Result<(), str> {
   if !bool(Path(path).is_file()) || !bool(Path(input).is_file()) {
     return Result::Err("expected a local tokenizer and input file");
   }
-  check_output(output, "OUTPUT")?;
-  protect_tokenizer(output)?;
+  check_output(output, "OUTPUT")!;
+  protect_tokenizer(output)!;
   if aliases(path, input) || aliases(output, path) || aliases(output, input) {
     return Result::Err("keep tokenizer, input and output separate");
   }
-  let tokenizer = Tokenizer::open(path, flag("GOO_ADD_SPECIAL_TOKENS", true)?)?;
+  let tokenizer = Tokenizer::open(path, flag("GOO_ADD_SPECIAL_TOKENS", true)!)!;
   if width == 2 && tokenizer.size > 65536 { return Result::Err("use u32le for this tokenizer"); }
   let (records, tokens) = replace_checked(output, (file: PyObject) =>
-    tokenizer.convert(input, file, command == "encode_lines", width))?;
+    tokenizer.convert(input, file, command == "encode_lines", width))!;
   println(f"encoded {tokens} tokens in {records} records as {format}");
   println(f"vocab_size {tokenizer.size} tokenizer_sha256 {tokenizer.digest}");
   Result::Ok(())
 }
 
 fn prepare_ids(paths: [str]) -> Result<(), str> {
-  PyObject::attempt(() => prepare(paths)).map_err(err => f"could not encode input ({str(err)})")?
+  PyObject::attempt(() => prepare(paths)).map_err(err => f"could not encode input ({str(err)})")!
 }

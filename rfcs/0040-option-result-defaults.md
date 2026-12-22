@@ -6,7 +6,7 @@
 
 ## Problem
 
-A lookup returns an option. Many callers need a default, a boolean test or a useful error to propagate with `?`. Writing a match for each conversion can obscure the code that consumes the value. The distinction between an absent item and a present item with value `None` must survive these operations.
+A lookup returns an option. Many callers need a default, a boolean test or a useful error to propagate with `!`. Writing a match for each conversion can obscure the code that consumes the value. The distinction between an absent item and a present item with value `None` must survive these operations.
 
 ## Guide
 
@@ -14,7 +14,7 @@ A lookup returns an option. Many callers need a default, a boolean test or a use
 type Checked<T> = Result<T, str>;
 
 fn greeting(names: [str]) -> Checked<str> {
-  let name = names.first().ok_or("missing name")?;
+  let name = names.first().ok_or("missing name")!;
   Checked::Ok(f"Hello, {name}")
 }
 
@@ -62,7 +62,7 @@ true true
 - Evaluate the input and then the argument once, in that order. A value argument is eager, even on success. For a callback argument, evaluating the expression that produces the function is also eager. Only invoke the function on the missing or error branch. An option callback takes no arguments. A result recovery callback takes one error. A callback has ordinary capture and return rules.
 - Read only the active payload. A missing option, an error and a success with a false or empty value stay distinct. `Option::Some(None).is_some()` is true. The singleton `None` has no option methods.
 - The success type supplies context to the fallback. For an incomplete constructor the expected return type or known fallback can supply the missing success type, as in `Option::None.unwrap_or(7)`. An expected `Result<T, E>` supplies context to both sides of `ok_or`. Use a type alias, annotation or explicit type arguments when a type is still unknown.
-- Conversions preserve ordinary enum layout, including generic payloads. Values remain usable after a test or conversion. Error propagation by `?` keeps its existing rules.
+- Conversions preserve ordinary enum layout, including generic payloads. Values remain usable after a test or conversion. Error propagation by `!` keeps its existing rules.
 
 ## Alternatives and costs
 
@@ -78,4 +78,4 @@ Run the guide on both targets. Check all variants including present `None`, empt
 
 ## Decision and evidence
 
-Use separate names for eager values and lazy callbacks. Keep `?` for propagation and let `ok_or` attach the error at the lookup. [Executable examples](../tests/conformance/outcomes.rs) check both paths, argument order, present false and empty values, failure behavior, alias context and callback inference. The [import tests](../tests/cli/dependencies.rs) and [permutation tests](../tests/order.rs) exercise resolution across files. [CPython](../tests/python.rs) uses native tuples and booleans. The [Wasm tests](../tests/wasm.rs) retain 20,000 alternating outcomes and check that the collector frees them after release.
+Use separate names for eager values and lazy callbacks. Keep `!` for propagation and let `ok_or` attach the error at the lookup. [Executable examples](../tests/conformance/outcomes.rs) check both paths, argument order, present false and empty values, failure behavior, alias context and callback inference. The [import tests](../tests/cli/dependencies.rs) and [permutation tests](../tests/order.rs) exercise resolution across files. [CPython](../tests/python.rs) uses native tuples and booleans. The [Wasm tests](../tests/wasm.rs) retain 20,000 alternating outcomes and check that the collector frees them after release.

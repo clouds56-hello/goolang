@@ -19,9 +19,9 @@ fn group(settings: Settings, plan: Plan) -> Result<PyObject, str> {
       plan.exhausted = true;
       break;
     }
-    let batch = Batch::new(row)?;
+    let batch = Batch::new(row)!;
     if batch.device != "cpu" { return Result::Err("expected CPU batches"); }
-    let item = backward(settings.model, batch, settings.chunk, settings.project_targets_only)?;
+    let item = backward(settings.model, batch, settings.chunk, settings.project_targets_only)!;
     metrics = metrics.add(item);
   }
   let counts = py::list([metrics.batches, metrics.rows, metrics.tokens, metrics.correct]);
@@ -73,7 +73,7 @@ pub fn train_parallel_epoch(
   // must reach the same failure reduction before any broadcast.
   let setup = PyObject::attempt(() => settings.prepare())
     .and_then(result => result.map_err(message => py::ValueError(message)));
-  let (plan, steps) = coordinate("setup", setup)?;
+  let (plan, steps) = coordinate("setup", setup)!;
   if !agree(plan.signature) {
     return Result::Err(py::ValueError("workers need matching models, optimizer groups and options"));
   }
@@ -84,10 +84,10 @@ pub fn train_parallel_epoch(
     plan.source = together("loader setup", () => {
       steps.start();
       Result::Ok(py::iter(batches))
-    })?;
+    })!;
     broadcast(plan.weights);
     loop {
-      let local = together("batch processing", () => group(settings, plan))?;
+      let local = together("batch processing", () => group(settings, plan))!;
       let combined = totals(local.counts, local.loss);
       if combined.batches == 0 { break; }
       if combined.tokens == 0 {
@@ -97,9 +97,9 @@ pub fn train_parallel_epoch(
       updates += 1;
       let number = updates;
       together("optimizer update", () => {
-        steps.step(combined, number)?;
+        steps.step(combined, number)!;
         Result::Ok(types::NoneType())
-      })?;
+      })!;
       total = total.add(combined);
     }
   }

@@ -77,12 +77,12 @@ pub fn generate(
   max_new_tokens: int = 32n, use_cache: bool = true,
   temperature: float = 0.0, top_k: int = 0n, seed: int = 42n, stop_id: int = -1n,
 ) -> Result<PyObject, str> {
-  check_sharing(model.tokens, model.head, bool(model.config.get("tie_embeddings", false)))?;
+  check_sharing(model.tokens, model.head, bool(model.config.get("tie_embeddings", false)))!;
   let options = Sampling::new(
     int(model.tokens.num_embeddings), max_new_tokens, temperature, top_k, seed, stop_id,
-  )?;
+  )!;
   let limit = int(model.config["max_length"]);
-  let present = validate(input_ids, attention_mask, model.tokens, limit)?;
+  let present = validate(input_ids, attention_mask, model.tokens, limit)!;
   if let Option::Some(real) = present {
     if !bool(real.any(1).all().item()) {
       return Result::Err("each prompt needs at least one present token");
@@ -91,7 +91,7 @@ pub fn generate(
   if max_new_tokens == 0 { return Result::Ok(input_ids.clone()); }
   let heads = Heads::new(
     int(model.config["width"]), int(model.config["heads"]), int(model.config.get("kv_heads", 0)),
-  )?;
+  )!;
   let prompt = Prompt::new(input_ids, present, max_new_tokens);
   let mut columns = prompt.width;
   let device = input_ids.device;

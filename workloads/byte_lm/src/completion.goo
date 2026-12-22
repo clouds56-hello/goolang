@@ -29,7 +29,7 @@ pub fn generate_bytes(
 ) -> Result<(bytes, [int]), str> {
   if prompt.len() == 0 { return Result::Err("expected a nonempty prompt"); }
   let size = i32(model["tokens"].num_embeddings);
-  Sampling::new(int(size), max_new_tokens, temperature, top_k, seed, stop_id)?;
+  Sampling::new(int(size), max_new_tokens, temperature, top_k, seed, stop_id)!;
   let vocab = bpe_vocabulary(model);
   let device = model["tokens"].weight.device;
   let input = if vocab.len() == 0 {
@@ -38,8 +38,8 @@ pub fn generate_bytes(
     }
     storage(py::bytearray(prompt), 1).long().unsqueeze(0).to(device)
   } else {
-    if vocab_size(vocab)? != size { return Result::Err("byte-pair vocabulary size mismatch"); }
-    let ids = encode_ids(prompt, vocab)?;
+    if vocab_size(vocab)! != size { return Result::Err("byte-pair vocabulary size mismatch"); }
+    let ids = encode_ids(prompt, vocab)!;
     if int(ids.len()) + max_new_tokens > 2097152 {
       return Result::Err("prompt and generation budget exceed 2097152 IDs");
     }
@@ -52,7 +52,7 @@ pub fn generate_bytes(
     return Result::Ok((data, [int(b) for b in data]));
   }
   let ids = token_ids(output[0]);
-  Result::Ok((decode_ids(ids, vocab)?, ids))
+  Result::Ok((decode_ids(ids, vocab)!, ids))
 }
 
 fn complete(args: [str], device: str) {

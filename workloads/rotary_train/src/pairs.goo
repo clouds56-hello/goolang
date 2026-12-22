@@ -44,17 +44,17 @@ struct Writer {
 }
 
 fn integers(values: [Value]) -> Result<PyObject, str> {
-  let ids = values.try_map(v => v.as_int().ok_or("expected integer token IDs"))?;
+  let ids = values.try_map(v => v.as_int().ok_or("expected integer token IDs"))!;
   Result::Ok(py::list(ids))
 }
 
 impl Writer {
   fn record(self, raw: PyObject) -> Result<(), str> {
     let text = str(raw.decode("utf-8"));
-    let row = loads(text).map_err(err => f"invalid JSON ({err})")?;
+    let row = loads(text).map_err(err => f"invalid JSON ({err})")!;
     let fields = self.reader.fields;
-    let prompt = row.get(fields.prompt).ok_or(f"missing field {fields.prompt}")?;
-    let answer = row.get(fields.completion).ok_or(f"missing field {fields.completion}")?;
+    let prompt = row.get(fields.prompt).ok_or(f"missing field {fields.prompt}")!;
+    let answer = row.get(fields.completion).ok_or(f"missing field {fields.completion}")!;
     let (left, right) = match (prompt, answer) {
       (Value::String(p), Value::String(a)) => {
         let Option::Some(tokenizer) = self.reader.tokenizer else {
@@ -64,7 +64,7 @@ impl Writer {
         let codec = tokenizer.codec;
         (codec.encode(p, add_special_tokens: false).ids, codec.encode(a, add_special_tokens: false).ids)
       },
-      (Value::Array(p), Value::Array(a)) => (integers(p)?, integers(a)?),
+      (Value::Array(p), Value::Array(a)) => (integers(p)!, integers(a)!),
       _ => { return Result::Err("expected two strings or two arrays of token IDs"); },
     };
     let prefix = int(py::len(left));
@@ -96,7 +96,7 @@ impl Writer {
     let lines = input.readlines(65536);
     for raw in lines {
       PyObject::attempt(() => self.record(raw)).map_err(err => str(err))
-        .and_then(result => result).map_err(err => f"line {int(py::len(self.ends))} {err}")?;
+        .and_then(result => result).map_err(err => f"line {int(py::len(self.ends))} {err}")!;
     }
     Result::Ok(bool(lines))
   }
@@ -135,7 +135,7 @@ impl PairReader {
     // The outer stack closes each file after training or on any earlier
     // error. Setup can discard its saved checkpoint before the first step.
     let file = PyObject::attempt(() => stack.enter_context(TemporaryFile()))
-      .map_err(err => f"could not open temporary token file ({str(err)})")?;
+      .map_err(err => f"could not open temporary token file ({str(err)})")!;
     let writer = Writer {
       reader: self, file,
       ends: array("q", [0]), scores: array("q", [0]),

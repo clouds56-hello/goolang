@@ -116,7 +116,7 @@ impl Dimensions {
   }
 
   fn translate(self, weights: PyObject, importing: bool) -> Result<PyObject, str> {
-    let entries = self.checked(weights, importing)?;
+    let entries = self.checked(weights, importing)!;
     let result = py::dict();
     for item in entries {
       let (source, target) = if importing {

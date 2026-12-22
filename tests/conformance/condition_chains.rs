@@ -191,7 +191,7 @@ fn propagation_tail_calls_and_labeled_exits_preserve_their_targets() {
   expect(
     r#"
     fn advance(v: Result<Option<i32>, str>, enabled: bool) -> Result<i32, str> {
-      if enabled && let Option::Some(n) = v? && n > 2 {
+      if enabled && let Option::Some(n) = v! && n > 2 {
         Result::Ok(n + 1)
       } else {
         Result::Ok(0)

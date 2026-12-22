@@ -143,7 +143,7 @@ fn propagation_and_loop_exits_stop_only_the_intended_work() {
       if v == 0 { Option::None } else { Option::Some(v) }
     }
     fn gather(rows: [i32]) -> Option<[i32]> {
-      Option::Some([read(x)? for x in rows])
+      Option::Some([read(x)! for x in rows])
     }
     fn early() -> i32 {
       let nums = [{ if x > 4 { return x; } x } for x in 1..=2147483647];

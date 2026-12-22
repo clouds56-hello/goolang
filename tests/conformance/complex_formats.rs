@@ -110,7 +110,7 @@ fn formatting_respects_early_exits_and_capture_order() {
     r#"
     fn mark(x: complex) -> complex { print(x); x }
     fn render(item: Option<complex>) -> Option<str> {
-      Option::Some(f"{mark(1j):.0f} {item?:.2g} {mark(2j):.0e}")
+      Option::Some(f"{mark(1j):.0f} {item!:.2g} {mark(2j):.0e}")
     }
     fn main() {
       println(render(Option::None));

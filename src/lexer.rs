@@ -189,7 +189,8 @@ fn permits_leading_dot(previous: Option<&Token<'_>>) -> bool {
     None => true,
     Some(Token::Text("return" | "break" | "if" | "else" | "in" | "while" | "match")) => true,
     Some(Token::Text(word)) => {
-      !matches!(*word, ")" | "]" | "}" | "?") && !word.chars().next().is_some_and(is_ident_start)
+      !matches!(*word, ")" | "]" | "}" | "!" | "?")
+        && !word.chars().next().is_some_and(is_ident_start)
     }
     _ => false,
   }

@@ -34,7 +34,7 @@ fn flag(value: bool) -> i32 {
 
 #[python(raises)]
 pub fn data_parallel(model: PyObject) -> Result<PyObject, str> {
-  check_group()?;
+  check_group()!;
   let dims = Dimensions::from_options(model_config(model));
   let mut valid = true;
   for p in model.parameters() {
@@ -152,9 +152,9 @@ impl Update {
 pub fn train_parallel_adamw(
   replica: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool = false,
 ) -> Result<PyObject, str> {
-  check_group()?;
+  check_group()!;
   let model = replica.module.model;
-  let tokens = global_count(model, inputs, targets, bf16)?;
+  let tokens = global_count(model, inputs, targets, bf16)!;
   let workers = int(dist::get_world_size());
   let limit = start(model);
   let update = Update { replica, model, bf16, workers, tokens };

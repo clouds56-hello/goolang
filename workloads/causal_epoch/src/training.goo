@@ -5,9 +5,9 @@ use metrics::{EpochReport, Metrics};
 use optimizer::Updates;
 
 fn backward(model, batch: Batch, size: int, project_targets_only: bool) -> Result<Metrics, str> {
-  if size > 0 { return Chunks::new(batch, model, true, project_targets_only)?.run(size); }
-  let scores = batch.scores(model)?;
-  let (metrics, loss) = batch.measure(scores)?;
+  if size > 0 { return Chunks::new(batch, model, true, project_targets_only)!.run(size); }
+  let scores = batch.scores(model)!;
+  let (metrics, loss) = batch.measure(scores)!;
   loss.backward();
   Result::Ok(metrics)
 }
@@ -37,19 +37,19 @@ impl Progress {
     if !bool(model.training) || !bool(torch::is_grad_enabled()) {
       return Result::Err("expected a training model with gradients enabled");
     }
-    check_chunks(model, loss_chunk_size, project_targets_only)?;
-    let steps = Updates::new(model, optimizer, max_grad_norm, scheduler, on_update)?;
+    check_chunks(model, loss_chunk_size, project_targets_only)!;
+    let steps = Updates::new(model, optimizer, max_grad_norm, scheduler, on_update)!;
     let mut total = self.metrics;
     let mut group = Metrics::zero();
     let mut updates = self.updates;
     with steps {
       for row in batches {
-        let item = backward(model, Batch::new(row)?, loss_chunk_size, project_targets_only)?;
+        let item = backward(model, Batch::new(row)!, loss_chunk_size, project_targets_only)!;
         total = total.add(item);
         group = group.add(item);
         if group.batches == accumulate {
           updates += 1;
-          steps.step(group, updates)?;
+          steps.step(group, updates)!;
           if let Option::Some(save) = after_step { save(Self { metrics: total, updates }); }
           group = Metrics::zero();
           if updates == until { break; }
@@ -57,7 +57,7 @@ impl Progress {
       }
       if group.batches != 0 {
         updates += 1;
-        steps.step(group, updates)?;
+        steps.step(group, updates)!;
         if let Option::Some(save) = after_step { save(Self { metrics: total, updates }); }
       }
     }
@@ -74,5 +74,5 @@ pub fn train_epoch(
   Progress::start().advance(
     model, optimizer, batches, accumulate, max_grad_norm, scheduler, on_update,
     loss_chunk_size: loss_chunk_size, project_targets_only: project_targets_only,
-  )?.report()
+  )!.report()
 }

@@ -79,7 +79,7 @@ Expose it to a dependent package with `pub macro`.
 - Apply the closest attribute first so the topmost macro wraps the
   result. For instance, two prefix traces print in source order.
   Code in a template executes only where it expands. A `return` or
-  `?` in the original body still exits the function. Use `with`
+  `!` in the original body still exits the function. Use `with`
   around `$fn.body` for cleanup across early exits.
 
 ### Expansion, scope and checking

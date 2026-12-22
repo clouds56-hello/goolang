@@ -183,7 +183,7 @@ fn propagation_and_early_returns_skip_only_later_arguments() {
     fn sum4(a: i32, b: i32, c: i32, d: i32) -> i32 { a + b + c + d }
 
     fn visit(n: i32) -> Option<i32> {
-      Option::Some(sum4(tap(1), ...pair(n)?, tap(4)))
+      Option::Some(sum4(tap(1), ...pair(n)!, tap(4)))
     }
 
     fn early(n: i32) -> i32 {

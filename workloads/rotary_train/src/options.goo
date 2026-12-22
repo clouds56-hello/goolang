@@ -121,7 +121,7 @@ fn distinct(train: str, held_out: str, save: str, resume: str, initial: str) -> 
   if resume != "" && !bool(Path(resume).is_file()) {
     return Result::Err("GOO_RESUME must name an existing file");
   }
-  if save != "" { check_output(save, "GOO_SAVE_STATE")?; }
+  if save != "" { check_output(save, "GOO_SAVE_STATE")!; }
   Result::Ok(())
 }
 
@@ -137,7 +137,7 @@ fn dimension(
   config: PyObject, name: str, key: str, fallback: int, maximum: int, minimum: int = 1n,
 ) -> Result<int, str> {
   let expected = int(config.get(name, fallback));
-  let value = integer(key, expected, minimum, maximum)?;
+  let value = integer(key, expected, minimum, maximum)!;
   if name in config && expected != value {
     return Result::Err(f"{key} conflicts with the imported model");
   }
@@ -151,19 +151,19 @@ impl Options {
     let save = var("GOO_SAVE_STATE").unwrap_or("");
     let resume = var("GOO_RESUME").unwrap_or("");
     let initial = var("GOO_INIT_LLAMA").unwrap_or("");
-    distinct(train, held_out, save, resume, initial)?;
+    distinct(train, held_out, save, resume, initial)!;
     let sampler = var("GOO_SAMPLER").unwrap_or("random");
     if sampler != "random" && sampler != "stream" && sampler != "shuffle" {
       return Result::Err("GOO_SAMPLER must be random, stream or shuffle");
     }
-    let train_format = data_format("GOO_CORPUS_FORMAT")?;
-    let eval_format = data_format("GOO_EVAL_FORMAT")?;
+    let train_format = data_format("GOO_CORPUS_FORMAT")!;
+    let eval_format = data_format("GOO_EVAL_FORMAT")!;
     let pairs = if train_format == "pairs" || eval_format == "pairs" {
       if train_format != "pairs" || eval_format != "pairs" {
         return Result::Err("select pairs for both training and validation");
       }
       if sampler == "random" { return Result::Err("pairs require GOO_SAMPLER=stream or shuffle"); }
-      Option::Some(Fields::read()?)
+      Option::Some(Fields::read()!)
     } else { Option::None };
     if sampler == "random" && (train_format == "shards" || eval_format == "shards") {
       return Result::Err("shards require GOO_SAMPLER=stream or shuffle");
@@ -171,8 +171,8 @@ impl Options {
     if sampler == "random" && (train_format != "text" || eval_format != "text") {
       return Result::Err("packed IDs require GOO_SAMPLER=stream or shuffle");
     }
-    let save_every = integer("GOO_SAVE_EVERY", 0n, 0n, 2147483647n)?;
-    let max_updates = integer("GOO_MAX_UPDATES", 0n, 0n, 2147483647n)?;
+    let save_every = integer("GOO_SAVE_EVERY", 0n, 0n, 2147483647n)!;
+    let max_updates = integer("GOO_MAX_UPDATES", 0n, 0n, 2147483647n)!;
     if sampler == "random" && (save_every > 0 || max_updates > 0) {
       return Result::Err("update limits and saves require GOO_SAMPLER=stream or shuffle");
     }
@@ -180,47 +180,47 @@ impl Options {
       return Result::Err("GOO_SAVE_EVERY requires GOO_SAVE_STATE");
     }
     let shuffle_batches = if sampler == "shuffle" {
-      integer("GOO_SHUFFLE_BATCHES", 8n, 1n, 4096n)?
+      integer("GOO_SHUFFLE_BATCHES", 8n, 1n, 4096n)!
     } else { 1n };
-    let device = selected_device()?;
+    let device = selected_device()!;
     let precision = var("GOO_PRECISION").unwrap_or("fp32");
     if precision != "fp32" && precision != "bf16" {
       return Result::Err("GOO_PRECISION must be fp32 or bf16");
     }
-    let loss_chunk_size = integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)?;
-    let project_targets_only = flag("GOO_PROJECT_TARGETS_ONLY", false)?;
+    let loss_chunk_size = integer("GOO_LOSS_CHUNK_SIZE", 0n, 0n, 2147483647n)!;
+    let project_targets_only = flag("GOO_PROJECT_TARGETS_ONLY", false)!;
     if project_targets_only && loss_chunk_size == 0 {
       return Result::Err("GOO_PROJECT_TARGETS_ONLY requires a positive GOO_LOSS_CHUNK_SIZE");
     }
-    let compact_attention = flag("GOO_COMPACT_ATTENTION", false)?;
-    let checkpoint_blocks = flag("GOO_CHECKPOINT_BLOCKS", false)?;
+    let compact_attention = flag("GOO_COMPACT_ATTENTION", false)!;
+    let checkpoint_blocks = flag("GOO_CHECKPOINT_BLOCKS", false)!;
     let sources = [initial, resume];
-    let train_parts = inputs(train, train_format, sources)?;
-    let eval_parts = inputs(held_out, eval_format, sources)?;
+    let train_parts = inputs(train, train_format, sources)!;
+    let eval_parts = inputs(held_out, eval_format, sources)!;
     let paths_in_use = [train, held_out, save, resume] + [part.path for part in train_parts + eval_parts];
-    let tokenizer = Vocabulary::read(paths_in_use + [initial], pairs.is_some())?;
+    let tokenizer = Vocabulary::read(paths_in_use + [initial], pairs.is_some())!;
     if tokenizer.is_some() && (train_format == "text" || eval_format == "text") {
       return Result::Err("GOO_TOKENIZER requires packed training and validation IDs");
     }
-    let base = Base::open(initial, paths_in_use + [configured_path()])?;
-    let start = Start::read(base, resume, compact_attention, checkpoint_blocks)?;
+    let base = Base::open(initial, paths_in_use + [configured_path()])!;
+    let start = Start::read(base, resume, compact_attention, checkpoint_blocks)!;
     let imported = start.decoder.is_some();
     let config = start.config();
     if let Option::Some(saved) = start.saved {
-      check_digest(saved.get("settings"), tokenizer.map(t => t.digest).unwrap_or(""), false)?;
+      check_digest(saved.get("settings"), tokenizer.map(t => t.digest).unwrap_or(""), false)!;
     }
     let minimum = tokenizer.map(t => t.size).unwrap_or(256n);
-    let vocab = dimension(config, "vocab_size", "GOO_VOCAB_SIZE", minimum, 262144n, 2n)?;
+    let vocab = dimension(config, "vocab_size", "GOO_VOCAB_SIZE", minimum, 262144n, 2n)!;
     if tokenizer.is_some() && vocab < minimum {
       return Result::Err("GOO_TOKENIZER exceeds the model vocabulary");
     }
     if vocab != 256 && (train_format == "text" || eval_format == "text") {
       return Result::Err("byte files require GOO_VOCAB_SIZE=256");
     }
-    let heads = dimension(config, "heads", "GOO_HEADS", 4n, 32768n)?;
-    let kv_heads = integer("GOO_KV_HEADS", int(config.get("kv_heads", 0)), 0n, 32768n)?;
-    let tie_embeddings = flag("GOO_TIE_EMBEDDINGS", bool(config.get("tie_embeddings", false)))?;
-    let context = integer("GOO_CONTEXT", int(config.get("max_length", 65)) - 1, 1n, 8192n)?;
+    let heads = dimension(config, "heads", "GOO_HEADS", 4n, 32768n)!;
+    let kv_heads = integer("GOO_KV_HEADS", int(config.get("kv_heads", 0)), 0n, 32768n)!;
+    let tie_embeddings = flag("GOO_TIE_EMBEDDINGS", bool(config.get("tie_embeddings", false)))!;
+    let context = integer("GOO_CONTEXT", int(config.get("max_length", 65)) - 1, 1n, 8192n)!;
     if imported {
       if context + 1 != int(config["max_length"]) {
         return Result::Err("GOO_CONTEXT conflicts with the imported model");
@@ -238,17 +238,17 @@ impl Options {
       vocab, tokenizer, pairs, save, resume, save_every, max_updates, device, bf16: precision == "bf16", strict,
       initial, imported, compact_attention, checkpoint_blocks, tie_embeddings,
       loss_chunk_size, project_targets_only,
-      seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)?,
-      epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)?,
+      seed: integer("GOO_SEED", 42n, 0n, 9223372036854775807n)!,
+      epochs: integer("GOO_EPOCHS", 4n, 1n, 2147483647n)!,
       context,
-      batch_size: integer("GOO_BATCH_SIZE", 8n, 1n, 4096n)?,
-      accumulate: integer("GOO_ACCUMULATE", 3n, 1n, 2147483647n)?,
-      width: dimension(config, "width", "GOO_WIDTH", 64n, 32768n)?,
+      batch_size: integer("GOO_BATCH_SIZE", 8n, 1n, 4096n)!,
+      accumulate: integer("GOO_ACCUMULATE", 3n, 1n, 2147483647n)!,
+      width: dimension(config, "width", "GOO_WIDTH", 64n, 32768n)!,
       heads, kv_heads,
-      layers: dimension(config, "layers", "GOO_LAYERS", 2n, 256n)?,
-      ff_width: dimension(config, "ff_width", "GOO_FF_WIDTH", 128n, 131072n)?,
-      rate: rate("GOO_LEARNING_RATE", 0.004, false)?,
-      limit: rate("GOO_MAX_GRAD_NORM", 1.0, true)?,
+      layers: dimension(config, "layers", "GOO_LAYERS", 2n, 256n)!,
+      ff_width: dimension(config, "ff_width", "GOO_FF_WIDTH", 128n, 131072n)!,
+      rate: rate("GOO_LEARNING_RATE", 0.004, false)!,
+      limit: rate("GOO_MAX_GRAD_NORM", 1.0, true)!,
     }, start))
   }
 }

@@ -95,7 +95,7 @@ fn early_exits_skip_the_write_and_later_expressions() {
     }
     fn try_add(next: Option<i32>) -> Option<[i32]> {
       let mut xs = [1, 2];
-      xs[1] += next?;
+      xs[1] += next!;
       Option::Some(xs)
     }
     fn main() {

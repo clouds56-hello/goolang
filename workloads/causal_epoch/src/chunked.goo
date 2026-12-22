@@ -72,7 +72,7 @@ impl Chunks {
       return Result::Err("project must return floating logits matching positions and device");
     }
     let width = int(logits.size(1));
-    if start == 0 { self.batch.check_targets(width)?; }
+    if start == 0 { self.batch.check_targets(width)!; }
     else if width != vocab { return Result::Err("project changed the vocabulary between chunks"); }
     Result::Ok((leaf, loss_scores(logits), labels, width))
   }
@@ -80,7 +80,7 @@ impl Chunks {
   // Keep the head graph in this call. The detached slice accumulates
   // its derivative without walking the decoder graph for every chunk.
   fn part(self, start: int, count: int, vocab: int) -> Result<int, str> {
-    let (leaf, scores, labels, width) = self.project(start, count, vocab)?;
+    let (leaf, scores, labels, width) = self.project(start, count, vocab)!;
     let loss = functional::cross_entropy(scores, labels, reduction: "sum")$Tensor;
     self.total.add_(loss.detach());
     self.correct.add_((scores.detach().argmax(-1) == labels).sum());
@@ -102,10 +102,10 @@ impl Chunks {
     let mut vocab = 0n;
     while start < positions {
       let count = min(size, positions - start);
-      vocab = self.part(start, count, vocab)?;
+      vocab = self.part(start, count, vocab)!;
       start += count;
     }
-    let stats = self.batch.metrics(float(self.total.item()), int(self.correct.item()))?;
+    let stats = self.batch.metrics(float(self.total.item()), int(self.correct.item()))!;
     if let Option::Some(grad) = self.gradients { self.features.backward(grad); }
     Result::Ok(stats)
   }

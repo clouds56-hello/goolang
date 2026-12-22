@@ -33,10 +33,10 @@ fn check_workers(value: PyObject) {
 fn train(rank: i32) -> Result<(), str> {
   torch::manual_seed(42 + rank);
   let model = create_model();
-  set_attention(model, "sdpa")?;
-  set_max_grad_norm(model, 0.5)?;
+  set_attention(model, "sdpa")!;
+  set_max_grad_norm(model, 0.5)!;
   set_micro_batch_size(model, 2n);
-  let replica = data_parallel(model)?;
+  let replica = data_parallel(model)!;
   let optimizer = optim::AdamW(replica.parameters(), lr: 0.003);
   let records = [
     {"prompt": "sky: ", "completion": "blue\n"},
@@ -46,13 +46,13 @@ fn train(rank: i32) -> Result<(), str> {
     {"prompt": "coal: ", "completion": "black\n"},
   ];
   let local = if rank == 0 { records[..3] } else { records[3..] };
-  let collate = make_text_collator(model)?;
+  let collate = make_text_collator(model)!;
   let (inputs, targets) = collate(local);
   let step = () => train_parallel_adamw(replica, optimizer, inputs, targets);
-  let first = step()?;
+  let first = step()!;
   check_workers(first);
-  for i in range(126) { step()?; }
-  let last = step()?;
+  for i in range(126) { step()!; }
+  let last = step()!;
   check_workers(last);
   check_workers(nn::utils.parameters_to_vector(model.parameters()).detach());
   let start = float(first.item());
@@ -62,7 +62,7 @@ fn train(rank: i32) -> Result<(), str> {
   println(f"rank {rank} rows {local.len()} labels {labels} updates 128 loss {start:.6f} -> {end:.6f}");
   for row in records {
     let prompt = row["prompt"];
-    let (text, _) = generate_bytes(model, prompt.encode(), max_new_tokens: 8n, stop_id: 10n)?;
+    let (text, _) = generate_bytes(model, prompt.encode(), max_new_tokens: 8n, stop_id: 10n)!;
     assert(text == (prompt + row["completion"]).encode());
   }
   Result::Ok(())

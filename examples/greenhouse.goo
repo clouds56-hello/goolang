@@ -2,7 +2,7 @@ type Sample = (str, Option<i32>);
 
 fn greenhouse(samples: [Sample], low: i32, high: i32) -> [str] {
   let inspect = (value: Option<i32>) -> Result<i32, str> {
-    let degrees = value.ok_or("offline")?;
+    let degrees = value.ok_or("offline")!;
     if degrees < low { return Result::Err("too cold"); }
     if degrees > high { return Result::Err("too warm"); }
     Result::Ok(degrees)

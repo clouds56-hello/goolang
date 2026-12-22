@@ -241,7 +241,7 @@ fn propagation_can_exit_before_any_callback_invocation() {
     r#"
     fn invoke(x: i32, using score: (i32) => i32) -> i32 { x.score() }
     fn test(opt: Option<i32>, using score: (i32) => i32) -> Option<i32> {
-      Option::Some(invoke(opt?))
+      Option::Some(invoke(opt!))
     }
     fn main() {
       let score = (x: i32) => { print("called"); x * 2 };

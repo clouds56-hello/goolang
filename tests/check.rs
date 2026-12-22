@@ -169,6 +169,7 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
 #[test]
 fn type_arguments_and_propagation_must_be_consistent() {
   for (source, error) in [
+    ("fn f(x: Option<int>) -> Option<int> { x? }", "postfix `!`"),
     ("fn f(x: Option) {}", "expects 1 type arguments"),
     ("fn f(x: Result<i32>) {}", "expects 2 type arguments"),
     ("fn f(x: i32<bool>) {}", "expects 0 type arguments"),
@@ -185,21 +186,21 @@ fn type_arguments_and_propagation_must_be_consistent() {
       "fn f() -> Result<i32, bool> { Result::Err(1) }",
       "expected bool",
     ),
-    ("fn f() { let _ = 1?; }", "requires an Option or Result"),
+    ("fn f() { let _ = 1!; }", "requires an Option or Result"),
     (
-      "fn f(x: Option<i32>) -> i32 { x? }",
+      "fn f(x: Option<i32>) -> i32 { x! }",
       "requires an Option or Result",
     ),
     (
-      "fn f(x: Result<i32, str>) -> Result<i32, i32> { Result::Ok(x?) }",
+      "fn f(x: Result<i32, str>) -> Result<i32, i32> { Result::Ok(x!) }",
       "cannot propagate",
     ),
     (
-      "fn f(x: Option<i32>) -> Result<i32, bool> { Result::Ok(x?) }",
+      "fn f(x: Option<i32>) -> Result<i32, bool> { Result::Ok(x!) }",
       "cannot propagate",
     ),
     (
-      "enum User<T> { Some(T) } fn f(x: User<i32>) -> User<i32> { User::Some(x?) }",
+      "enum User<T> { Some(T) } fn f(x: User<i32>) -> User<i32> { User::Some(x!) }",
       "cannot propagate",
     ),
     (
@@ -705,7 +706,7 @@ fn interpolation_reports_the_original_field_location() {
     ),
     (r#"f"{1+}""#, "expected an expression", "}"),
     (r#"f"hello {f"内側 {missing}"}""#, "unknown name", "missing"),
-    (r#"f"{x!}""#, "unsupported interpolation conversion", "}"),
+    (r#"f"{1=!}""#, "unsupported interpolation conversion", "}"),
     (
       r#"f"{=}""#,
       "expected an expression in an interpolation",
@@ -2311,8 +2312,8 @@ fn partial_callback_context_stays_on_the_value_paths() {
       "`return` in a lambda needs a known result type",
     ),
     (
-      "[1].map({ n => Option::Some(Option::Some(n)?) });",
-      "`?` requires",
+      "[1].map({ n => Option::Some(Option::Some(n)!) });",
+      "`!` requires",
     ),
     (
       "[].map({ let f = (n: str) => n; y => y });",
@@ -9164,14 +9165,14 @@ fn declared_results_constrain_the_body_and_must_agree_with_the_context() {
       "i32",
     ),
     (
-      "let f = (r: Option<i32>) -> Result<i32, str> { Result::Ok(r?) };",
+      "let f = (r: Option<i32>) -> Result<i32, str> { Result::Ok(r!) };",
       "cannot propagate Option",
-      "r?",
+      "r!",
     ),
     (
-      "let f = (r: Result<i32, i32>) -> Result<str, str> { Result::Ok(str(r?)) };",
+      "let f = (r: Result<i32, i32>) -> Result<str, str> { Result::Ok(str(r!)) };",
       "cannot propagate Result",
-      "r?",
+      "r!",
     ),
     (
       "let f = () -> i32 { return 0; 1 };",
@@ -9200,7 +9201,7 @@ fn declared_results_constrain_the_body_and_must_agree_with_the_context() {
 fn an_unconstrained_exit_points_to_the_lambda_result_syntax() {
   for body in [
     "(n: i32) => { return n; }",
-    "(n: Option<i32>) => Option::Some(n?)",
+    "(n: Option<i32>) => Option::Some(n!)",
   ] {
     let pkg = Package::single(format!("fn main() {{ let f = {body}; }}"));
     let err = pkg.check().unwrap_err();

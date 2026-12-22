@@ -94,7 +94,7 @@ fn generic_conditional_bindings_with_return_propagation_and_tail_calls() {
       other
     }
     fn next(x: Result<Option<i32>, str>) -> Result<i32, str> {
-      if let Option::Some(n) = x? { Result::Ok(n + 1) } else { Result::Err("empty") }
+      if let Option::Some(n) = x! { Result::Ok(n + 1) } else { Result::Err("empty") }
     }
     fn count(n: i32, acc: i32) -> i32 {
       if let 0 = n { acc } else { count(n - 1, acc + 1) }
@@ -197,7 +197,7 @@ fn let_else_supports_exhaustive_exits_propagation_and_tail_recursion() {
       17
     }
     fn parse<T>(input: Result<Option<T>, str>) -> Result<T, str> {
-      let Option::Some(item) = input? else { return Result::Err("empty"); };
+      let Option::Some(item) = input! else { return Result::Err("empty"); };
       Result::Ok(item)
     }
     fn describe(x: str | int | None) -> str {

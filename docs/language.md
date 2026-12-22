@@ -238,7 +238,7 @@ fn main() {
 }
 ```
 
-The first line prints `"tea" × 3 = 375 cents`. The second prints `{tags} ["green", "tea"]`. Use `{{` and `}}` for literal braces. Inside a field use ordinary expressions, including quotes, method calls, blocks and `?`. Put a space after the opening delimiter when a field starts with a block or dictionary, as in `f"{ { let n = 2; n * n } }"`.
+The first line prints `"tea" × 3 = 375 cents`. The second prints `{tags} ["green", "tea"]`. Use `{{` and `}}` for literal braces. Inside a field use ordinary expressions, including quotes, method calls, blocks and `!`. Put a space after the opening delimiter when a field starts with a block or dictionary, as in `f"{ { let n = 2; n * n } }"`.
 
 A plain field or a field with `!s` displays its value like `str`. Add `!r` for a representation with quotes around strings. Use `!a` to [escape non-ASCII characters](primitives.md#ascii-representations) in that representation. For example, when `name` is `"café"`, `f"{name!a}"` produces `"caf\xe9"` including the quotes. Field conversions keep their meaning even when a local name shadows a built-in function.
 
@@ -951,7 +951,7 @@ free functions from a sibling module with `use stages::{enter, exit};`.
 The entry result can be any type. The exit result must be `()`.
 
 After successful entry, cleanup runs once when the block ends or when
-`return`, `?`, `break` or `continue` leaves it. The return or break
+`return`, `!`, `break` or `continue` leaves it. The return or break
 value is evaluated first. Nested scopes close from the inside out.
 
 When several managers cover the same body, separate them with commas.
@@ -987,7 +987,7 @@ binding. Write `with _ = (Stage { name: "train" }), next { ... }`
 to discard its result. This keeps `{with(a), b}` available for a
 set containing a call to a function named `with`.
 
-The [training report](../examples/training_report.goo) uses `loss?`
+The [training report](../examples/training_report.goo) uses `loss!`
 inside one header's two scopes. A missing loss closes both tags and
 returns `Option::None`. The enclosing report stays open for the next
 step. See [RFC 0224](../rfcs/0224-multiple-context-managers.md).
@@ -1286,7 +1286,7 @@ Use labels on declared functions, including imports and overloads. An alias chan
 
 Write `= expression` after a parameter's type to make it optional. Place all required parameters first. In the example above, `page(edits, count: 1)` starts at zero and `page(edits, skip: 3)` takes every remaining item. The [history example](../examples/history.goo) also keeps the original edit numbers.
 
-The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the file that declared the function. The caller's local names are outside that scope. A `return` or `?` in a default finishes just that initializer, using the parameter type as its result type.
+The caller evaluates the arguments it supplies, then fills any gaps from left to right. Each missing value is computed anew. A default can read earlier parameters and names in the file that declared the function. The caller's local names are outside that scope. A `return` or `!` in a default finishes just that initializer, using the parameter type as its result type.
 
 A direct Goo call can omit arguments. After `let f = page::<str>;`, call `f(edits, 0, 2)` with all three values. Host calls supply every parameter unless a Python export selects [per-call defaults](python.md#offer-defaults-to-python-callers). Generic arguments can come from supplied values, the expected result or explicit type arguments. An omitted default supplies no type information. When overloads have equally specific input types, the one needing fewer defaults wins. See [RFC 0044](../rfcs/0044-default-parameters.md).
 
@@ -1368,7 +1368,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 
 | Operation | Operators |
 | --- | --- |
-| Calls, field access, indexing, propagation | `f(x)`, `x.name`, `x[0]`, `x?` |
+| Calls, field access, indexing, propagation | `f(x)`, `x.name`, `x[0]`, `x!` |
 | Exponentiation | `**` |
 | Prefix operations | `-`, `!`, `~` |
 | Multiplication and division | `*`, `/`, `%` |
@@ -1461,7 +1461,7 @@ fn main() {
 }
 ```
 
-Use `..point` at the end of a constructor to fill in any fields you left out. The written fields run first, then the base runs once. Both records stay available. In `Player { scores: [], ..player }`, the base also tells the compiler the type of the empty list. Use the same struct and type arguments on both sides. A base can be an expression such as `..load_player(id)?`. See the [leaderboard example](../examples/leaderboard.goo) and [RFC 0047](../rfcs/0047-record-updates.md).
+Use `..point` at the end of a constructor to fill in any fields you left out. The written fields run first, then the base runs once. Both records stay available. In `Player { scores: [], ..player }`, the base also tells the compiler the type of the empty list. Use the same struct and type arguments on both sides. A base can be an expression such as `..load_player(id)!`. See the [leaderboard example](../examples/leaderboard.goo) and [RFC 0047](../rfcs/0047-record-updates.md).
 
 `match` evaluates the subject once and tests arms in order. A pattern can be a literal, a binding, `_`, an enum variant with payload bindings, or a typed union binding. Tuples, structs and lists can be unpacked directly or inside selected cases, as in `Option::Some((name, _)) => name`. A guard runs after binding the pattern. Parenthesize a struct literal immediately before a condition's opening brace.
 
@@ -2105,7 +2105,7 @@ Use `items.append(value)` or `append(items, value)` to return a new list with on
 
 A list and an `i32` or `int` count can appear on either side of `*`. Zero or negative counts give an empty list. In `[next()] * 3` the call to `next()` runs once and all three slots contain that value. Use `[next() for _ in range(3)]` for three calls. The [playlist example](../examples/playlist.goo) combines both operators. See [RFC 0048](../rfcs/0048-list-operators.md) for the [size limit](targets.md#resource-behavior) and the rules for shared elements.
 
-A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `?` inside a lambda requires a known result type.
+A lambda captures the values it uses at creation. Captures are immutable. Annotate parameters when context does not determine them, as in `let inc = (x: i32) => x + 1;`. Use a tail expression for an inferred result. An explicit `return` or `!` inside a lambda requires a known result type.
 
 A lambda can unpack a tuple or record in its parameter list. In `((i, n)) => i * n` the inner parentheses unpack a single pair. In `(acc, n) => acc + n` the comma separates two arguments. For a standalone function, annotate the whole tuple as in `let area = ((w, h): (i32, i32)) => w * h;`.
 
@@ -2127,7 +2127,7 @@ fn main() {
 }
 ```
 
-The output is `[0, 0, 8]`. Each `return` ends one callback. The other elements still run. A callback returning `Option` or `Result` can also use `?` to leave early. See the [greenhouse readings](../examples/greenhouse.goo) and [RFC 0133](../rfcs/0133-lambda-results.md).
+The output is `[0, 0, 8]`. Each `return` ends one callback. The other elements still run. A callback returning `Option` or `Result` can also use `!` to leave early. See the [greenhouse readings](../examples/greenhouse.goo) and [RFC 0133](../rfcs/0133-lambda-results.md).
 
 Use parentheses around the inputs, including `()` for no arguments. A standalone declaration can give both types, as in `let double = (n: int) -> int { n * 2 };`. For a function-valued result, write `let add = (x: i32) -> (i32) => i32 { y => x + y };`. The block begins after the complete result type. The shorter `x => expression` form still works when inference or a caller supplies the result.
 
@@ -2456,14 +2456,14 @@ fn main() {
   println(order.try_map(name => prices.get(name)));
   println(["tea", "mint"].try_map(name => prices.get(name)));
   let total: Option<i32> = order.try_fold(0, (sum, name) => {
-    Option::Some(sum + prices.get(name)?)
+    Option::Some(sum + prices.get(name)!)
   });
   println(total);
   println([Option::Some(0), Option::Some(2)].try_collect());
 }
 ```
 
-With `try_fold`, the first parameter is the running total and the second is the current item. Its success type must match the starting value. The annotation on `total` gives `?` the return type of the callback. An empty fold succeeds with its starting value.
+With `try_fold`, the first parameter is the running total and the second is the current item. Its success type must match the starting value. The annotation on `total` gives `!` the return type of the callback. An empty fold succeeds with its starting value.
 
 Use `try_collect` on options or results you already have. A preceding `map` runs to completion before `try_collect` starts. To stop the converter itself, use `try_map`. To drop missing items and keep going, use `filter_map`. The [decimal parser](../examples/decimal/src/main.goo) checks each digit and returns the first parsing error in a batch. [RFC 0045](../rfcs/0045-fallible-iteration.md) includes an execution trace.
 
@@ -2497,8 +2497,8 @@ The compiler looks for local evidence such as literals, known names, constructor
 struct Pair<T> { left: T, right: T }
 
 fn first_two<T>(xs: [T]) -> Option<Pair<T>> {
-  let left = xs.get(0)?;
-  let right = xs.get(1)?;
+  let left = xs.get(0)!;
+  let right = xs.get(1)!;
   Option::Some(Pair { left, right })
 }
 
@@ -2606,7 +2606,7 @@ A type already determined by a literal or a stored value keeps its meaning. For 
 
 ### Propagating a failure
 
-The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `?` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
+The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `!` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
 
 ```rust
 type Checked<T> = Result<T, str>;
@@ -2616,7 +2616,7 @@ fn checked(n: i32) -> Checked<i32> {
 }
 
 fn label(n: i32) -> Checked<str> {
-  let value = checked(n)?;
+  let value = checked(n)!;
   Checked::Ok("value " + str(value))
 }
 
@@ -2635,7 +2635,7 @@ fn main() {
 | --- | --- |
 | Did the lookup find anything? | `item.is_some()` or `item.is_none()` |
 | Did a computation succeed? | `result.is_ok()` or `result.is_err()` |
-| How do I report a missing key? | `let id = ids.get(key).ok_or("missing id")?;` |
+| How do I report a missing key? | `let id = ids.get(key).ok_or("missing id")!;` |
 | How do I compute a message only when needed? | `ids.get(key).ok_or_else(() => f"unknown {key}")` |
 | How do I keep just the successes or errors? | `result.ok()` or `result.err()`, each returning an option |
 

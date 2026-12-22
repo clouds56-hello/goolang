@@ -140,7 +140,7 @@ fn guards_keep_propagation_returns_loop_results_and_tail_calls() {
     r#"
     fn filter(value: Result<Option<i32>, str>, flag: bool) -> Result<i32, str> {
       match flag {
-        true if let Option::Some(n) = value? && n > 0 => Result::Ok(n),
+        true if let Option::Some(n) = value! && n > 0 => Result::Ok(n),
         _ => Result::Ok(0),
       }
     }

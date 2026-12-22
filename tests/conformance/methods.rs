@@ -237,7 +237,7 @@ fn propagation_stops_before_arguments_and_named_callbacks_use_earlier_slots() {
       if n == 0 { Option::None } else { Option::Some(Item { n }) }
     }
     fn combine_items(a: i32, b: i32) -> Option<i32> {
-      Option::Some(next(a)?.combine(other: next(b)?.n))
+      Option::Some(next(a)!.combine(other: next(b)!.n))
     }
     fn score(it: Item | None) -> i32 {
       if it is Item { it.choose(None) } else { 0 }

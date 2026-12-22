@@ -63,7 +63,7 @@ impl Updates {
     if scheduler is not None && !bool(py::callable(py::getattr(scheduler, "step", None))) {
       return Result::Err("scheduler must provide step()");
     }
-    let parameters = parameters(model, optimizer)?;
+    let parameters = parameters(model, optimizer)!;
     Result::Ok(Self { optimizer, scheduler, on_update: report, parameters, limit })
   }
 
@@ -101,12 +101,12 @@ impl Updates {
 
   fn step(self, group: Metrics, number: int) -> Result<(), str> {
     if group.tokens == 0 { return Result::Err("an update needs at least one scored target"); }
-    with torch::no_grad() { self.normalize(group.tokens)?; }
+    with torch::no_grad() { self.normalize(group.tokens)!; }
     self.optimizer.step();
     if self.scheduler is not None { self.scheduler.step(); }
     let on_update = self.on_update;
     if on_update is not None {
-      on_update(group.report(number)?);
+      on_update(group.report(number)!);
     }
     self.optimizer.zero_grad(set_to_none: true);
     Result::Ok(())

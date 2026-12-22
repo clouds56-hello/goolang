@@ -25,18 +25,18 @@ fn block_size(text: str) -> Result<i32, str> {
 }
 
 fn encode_file(model: str, source: str, output: str, size: i32) -> Result<(), str> {
-  let vocab = read(model)?;
+  let vocab = read(model)!;
   let mut offset = 0n;
   let mut tokens = 0n;
   let mut state = b"";
   loop {
-    let data = read_at(source, offset, size).map_err(error => f"{source} {error}")?;
+    let data = read_at(source, offset, size).map_err(error => f"{source} {error}")!;
     let final = data.len() < size;
-    let (packed, next) = encode_packed_chunk(data, vocab, state, final)?;
+    let (packed, next) = encode_packed_chunk(data, vocab, state, final)!;
     if offset == 0n {
-      write(output, packed)?;
+      write(output, packed)!;
     } else if packed.len() != 0 {
-      append_bytes(output, packed).map_err(error => f"{output} {error}")?;
+      append_bytes(output, packed).map_err(error => f"{output} {error}")!;
     }
     offset += int(data.len());
     tokens += int(packed.len() / 2);
@@ -53,13 +53,13 @@ fn run(args: [str]) -> Result<(), str> {
       if !limit.encode().isdigit() || limit.len() > 5 {
         return Result::Err("expected a vocabulary limit from 256 to 65536");
       }
-      let vocab = train(read(source)?, int(limit))?;
-      let size = vocab_size(vocab)?;
-      write(output, vocab)?;
+      let vocab = train(read(source)!, int(limit))!;
+      let size = vocab_size(vocab)!;
+      write(output, vocab)!;
       println(f"vocabulary size {size}");
     },
-    ["encode", model, source, output] => encode_file(model, source, output, 65536)?,
-    ["encode", model, source, output, size] => encode_file(model, source, output, block_size(size)?)?,
+    ["encode", model, source, output] => encode_file(model, source, output, 65536)!,
+    ["encode", model, source, output, size] => encode_file(model, source, output, block_size(size)!)!,
     _ => { return Result::Err("expected fit INPUT LIMIT OUTPUT or encode VOCAB INPUT OUTPUT [CHUNK_BYTES]"); },
   };
   Result::Ok(())

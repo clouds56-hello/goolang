@@ -20,15 +20,15 @@ fn window(length: int, saved: int) -> Result<int, str> {
   if saved > length { return Result::Err("base is too short for the saved context"); }
   if saved > 0 { return Result::Ok(saved); }
   // Packed windows keep one extra token for the final shifted target.
-  let context = integer("GOO_CONTEXT", min(64n, length - 1), 1n, min(8192n, length - 1))?;
+  let context = integer("GOO_CONTEXT", min(64n, length - 1), 1n, min(8192n, length - 1))!;
   Result::Ok(context + 1)
 }
 
 impl Base {
   fn open(path: str, others: [str]) -> Result<Self, str> {
     if path != "" && bool(Path(path).is_dir()) {
-      let directory = LlamaDirectory::open(path)?;
-      directory.protect(others)?;
+      let directory = LlamaDirectory::open(path)!;
+      directory.protect(others)!;
       return Result::Ok(Self { path, directory: Option::Some(directory) });
     }
     if path != "" {
@@ -46,18 +46,18 @@ impl Base {
 
   fn load(self, compact: bool, replay: bool, saved_length: int = 0n) -> Result<PyObject, str> {
     if let Option::Some(source) = self.directory {
-      let length = window(source.length, saved_length)?;
+      let length = window(source.length, saved_length)!;
       return source.read(length, compact, replay);
     }
     let read = () => torch::load(self.path, map_location: "cpu", weights_only: true);
     let data = PyObject::attempt(read)
-      .map_err(err => f"could not read GOO_INIT_LLAMA weights ({str(py::type(err).__name__)})")?;
+      .map_err(err => f"could not read GOO_INIT_LLAMA weights ({str(py::type(err).__name__)})")!;
     if !exact(data, py::dict) || int(py::len(data)) != 2 ||
       !exact(data.get("config"), py::dict) || "model" not in data {
       return Result::Err("expected a Llama bundle with config and model");
     }
     let config = data["config"].copy();
-    config["max_position_embeddings"] = window(count(config, "max_position_embeddings"), saved_length)?;
+    config["max_position_embeddings"] = window(count(config, "max_position_embeddings"), saved_length)!;
     from_llama(config, data["model"], compact, replay)
   }
 }

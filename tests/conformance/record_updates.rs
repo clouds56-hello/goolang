@@ -19,14 +19,14 @@ fn written_values_then_base_run_once_and_stop_on_exit() {
     }
     fn trial(n: i32) -> Option<Triple> {
       Option::Some(Triple {
-        c: check("C", n > 0, 30)?,
-        a: check("A", n > 1, 10)?,
-        ..produce(check("V", n > 2, 5)?),
+        c: check("C", n > 0, 30)!,
+        a: check("A", n > 1, 10)!,
+        ..produce(check("V", n > 2, 5)!),
       })
     }
     fn from_base(n: i32) -> Option<Triple> {
       let base = if n > 0 { Option::Some(produce(n)) } else { Option::None };
-      Option::Some(Triple { b: mark("W", 9), ..base? })
+      Option::Some(Triple { b: mark("W", 9), ..base! })
     }
     fn early(stop: bool) -> Triple {
       Triple {

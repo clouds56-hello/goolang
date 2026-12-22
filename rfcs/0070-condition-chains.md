@@ -43,7 +43,7 @@ Write `if let Option::Some(n) = item && (n == 1 || n == 2)`. Writing `if let Opt
 - Check every operand. At runtime visit operands from left to right once each, stopping on the first false result or failed match. Evaluate each subject before introducing its names. A name in a later pattern can shadow an earlier name. Duplicates within one pattern retain the existing diagnostic.
 - The remaining tests and successful body can use the new names. A direct `x is T` in a chain narrows an immutable union binding in the same scope. The alternative and code after the conditional keep the outer names and types. A failure can have come from any operand. A lone type test retains its existing branch and continuation rules.
 - A failed `while` test ends the loop. Each new attempt, including after `continue`, starts with the first operand and fresh bindings. In a comprehension, failure skips the current row. Success supplies bindings to later clauses and the output.
-- Effects on outer variables persist even if a later operand fails. Capturing a binding in a lambda keeps the value at capture time. Ordinary `?` propagation, returns, loop exits, branch inference and tail calls keep their meaning. A conditional binding remains specific to condition positions.
+- Effects on outer variables persist even if a later operand fails. Capturing a binding in a lambda keeps the value at capture time. Ordinary `!` propagation, returns, loop exits, branch inference and tail calls keep their meaning. A conditional binding remains specific to condition positions.
 
 ## Alternatives and costs
 

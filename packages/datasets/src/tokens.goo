@@ -10,7 +10,7 @@ fn pack(ids: [int], width: i32, limit: int) -> Result<bytes, str> {
       return Result::Err(f"token {i} has ID {id} outside 0..={limit}");
     }
     Result::Ok(id.to_bytes(width, "little"))
-  })?;
+  })!;
   Result::Ok(b"".join(pieces))
 }
 

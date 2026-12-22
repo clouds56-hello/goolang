@@ -42,7 +42,7 @@ A step like `names.reduce((total, name) => total + name.len())` would start with
 
 ## Alternatives and costs
 
-A required seed makes the empty result explicit and can give the accumulator its own type. Keep `fold` for that case. Taking the first item and folding the rest by hand can require a saved collection or a second traversal. Failing on empty input would force callers to guard the same traversal. An option costs one wrapper per result and lets callers handle empty input with matching, `?` or `unwrap_or`.
+A required seed makes the empty result explicit and can give the accumulator its own type. Keep `fold` for that case. Taking the first item and folding the rest by hand can require a saved collection or a second traversal. Failing on empty input would force callers to guard the same traversal. An option costs one wrapper per result and lets callers handle empty input with matching, `!` or `unwrap_or`.
 
 ## Compatibility
 

@@ -22,7 +22,7 @@ use python::PyObject;
 use tensors::torch::{Tensor, Int64, TensorError, int64};
 
 fn tokens(data: PyObject) -> Result<Tensor<Int64>, TensorError> {
-  int64(data)?.require_shape([-1n, 4n])
+  int64(data)!.require_shape([-1n, 4n])
 }
 
 fn first(ids: Tensor<Int64>) -> int {
@@ -79,7 +79,7 @@ copy, cast or device transfer is intended.
   `NotContiguous` on failure.
 
 The three requirements return the original checked value on success.
-Chain them with `?`. Each check crosses the Python boundary and the
+Chain them with `!`. Each check crosses the Python boundary and the
 shape check reads one value per dimension. The
 [trainer](../../workloads/byte_lm/src/batches.goo) checks its fixed
 input and label pair before the first update. Overlapping windows
@@ -171,7 +171,7 @@ use tensors::sampling::Sampling;
 
 fn pick(ids: PyObject, scores: PyObject) -> Result<PyObject, str> {
   let size = int(scores.size(1));
-  let options = Sampling::new(size, 1n, 0.8, 0n, 42n, -1n)?;
+  let options = Sampling::new(size, 1n, 0.8, 0n, 42n, -1n)!;
   let sampler = options.start(ids);
   let (tokens, _) = sampler.next(scores);
   Result::Ok(tokens)

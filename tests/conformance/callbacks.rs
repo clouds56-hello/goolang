@@ -17,7 +17,7 @@ fn generic_calls_retain_known_inputs_and_results() {
     fn source(n: i32) -> Checked<i32> { if n == 0 { Checked::Err("bad") } else { Checked::Ok(n) } }
     fn parse(n: i32) -> Checked<i32> {
       fixed(Checked::<i32>::Ok(4), (x: i32) => {
-        let value = source(x)?;
+        let value = source(x)!;
         if value == 1 { return Checked::Ok(9); }
         Checked::Ok(value + 2)
       }, n)

@@ -51,7 +51,7 @@ impl Windows {
       let available = files.ends[index] - position;
       let take = min(available, rows - filled);
       let count = min(part.tokens - offset, take * self.context + 1);
-      let values = part.read(offset, count)?;
+      let values = part.read(offset, count)!;
       let full = floor_div(count - 1, self.context);
       if full > 0 {
         data[filled..filled + full, ..] = values.unfold(0, self.context + 1, self.context);
@@ -119,11 +119,11 @@ impl Windows {
         let dtype = if files.packed { torch::int32 } else { torch::uint8 };
         let data = torch::zeros([rows, self.context + 1], dtype: dtype);
         let lengths = torch::full([rows], self.context + 1, dtype: torch::long);
-        self.fill(files, data, lengths, start, rows)?;
+        self.fill(files, data, lengths, start, rows)!;
         cache["data"] = data;
         cache["lengths"] = lengths;
       },
-      Layout::Pairs(data) => { data.load(cache, start, rows)?; },
+      Layout::Pairs(data) => { data.load(cache, start, rows)!; },
     }
     if self.shuffle {
       cache["order"] = self.order(epoch, number, rows);
@@ -135,7 +135,7 @@ impl Windows {
   fn collate(self, cache: PyObject, epoch: int, indices: Sequence<int>) -> Result<PyObject, str> {
     let first = indices[0];
     let number = floor_div(first, self.group);
-    if int(cache.get("number", -1)) != number { self.load(cache, epoch, number)?; }
+    if int(cache.get("number", -1)) != number { self.load(cache, epoch, number)!; }
     let offset = first % self.group;
     let end = offset + int(py::len(indices));
     let select = (values: PyObject) => {

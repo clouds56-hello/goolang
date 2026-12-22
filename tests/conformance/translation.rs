@@ -97,7 +97,7 @@ fn operands_run_once_in_order_and_early_exits_and_snapshots_survive() {
       raw("s").translate({ return 8; }, raw("d"))
     }
     fn exit_text(m: Option<dict<i32, str>>) -> Option<str> {
-      Option::Some(mark(2, "a").translate(m?))
+      Option::Some(mark(2, "a").translate(m!))
     }
     fn exit_make() -> i32 { bytes::maketrans({ return 9; }, raw("to")) }
     fn exit_pairs() -> i32 { str::maketrans({ return 6; }) }

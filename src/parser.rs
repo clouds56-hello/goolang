@@ -1783,8 +1783,17 @@ impl<'s> Parser<'s> {
     loop {
       let kind = if self.eat("(") {
         self.call(lhs)?
-      } else if self.eat("?") {
+      } else if self.text() == "!"
+        && (!valid_identifier(self.tokens[self.pos + 1].value.text())
+          || self.tokens[self.pos + 1].value.text() == "not"
+            && self.tokens[self.pos + 2].value.text() == "in")
+      {
+        // A following identifier belongs to a format conversion, e.g.
+        // `f"{item!r}"`. Propagate before that conversion with `item!!r`.
+        self.pos += 1;
         ExprKind::Try(Box::new(lhs))
+      } else if self.text() == "?" {
+        return Err(self.span().error("use postfix `!` to propagate a failure"));
       } else if self.eat("[") {
         self.subscript(lhs)?
       } else if self.eat(".") {

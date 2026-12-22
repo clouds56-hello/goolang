@@ -43,7 +43,7 @@ fn shared_labels_preserve_captures_exits_and_default_order() {
       let n = quote(
         title: { print("A"); false },
         apply: { print("B"); x => x - 1 },
-        entries: { print("C"); [cut?, 2] },
+        entries: { print("C"); [cut!, 2] },
       );
       Option::Some(n)
     }

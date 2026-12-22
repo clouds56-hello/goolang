@@ -1,7 +1,7 @@
 // A correction replaces a reading while keeping the day's position.
 // In a tie the first day with the highest reading wins.
 fn wettest(rain: dict<str, i32>) -> Option<str> {
-  let peak = rain.values().max()?;
+  let peak = rain.values().max()!;
   if peak == 0 { return Option::None; }
   let index = rain.values().index(peak);
   rain.keys().get(index)

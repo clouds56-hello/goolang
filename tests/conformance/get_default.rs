@@ -45,7 +45,7 @@ fn the_default_runs_once_after_the_key_and_before_lookup() {
     fn index() -> i32 { row().get({ return 9; }, code(5)) }
     fn early() -> i32 { row().get(name("a"), { return 8; }) }
     fn source() -> i32 { { return 7; }.get(code(3), code(7)) }
-    fn stop(s: Option<i32>) -> Option<i32> { Option::Some([9].get(code(0), s?)) }
+    fn stop(s: Option<i32>) -> Option<i32> { Option::Some([9].get(code(0), s!)) }
     fn main() {
       println(row().get(name("a"), code(7)));
       println(get(row(), name("b"), code(6)));

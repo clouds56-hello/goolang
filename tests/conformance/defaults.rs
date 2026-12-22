@@ -72,11 +72,11 @@ fn defaults_run_after_explicit_arguments_and_have_their_own_return_scope() {
     }
     fn probe(
       n: i32,
-      item: Option<i32> = { let x = maybe(n)?; Option::Some(mark("!", x + 1)) },
+      item: Option<i32> = { let x = maybe(n)!; Option::Some(mark("!", x + 1)) },
       tag: i32 = mark("T", 9),
     ) -> (Option<i32>, i32) { print("="); (item, tag) }
     fn get(n: i32) -> Option<i32> {
-      Option::Some(packed(b: maybe(n)?, d: mark("d", 8)))
+      Option::Some(packed(b: maybe(n)!, d: mark("d", 8)))
     }
     fn local(n: i32, y: i32 = { if n < 0 { return 5; } n }, z: i32 = y * 2) -> i32 { y + z }
     fn main() {

@@ -37,20 +37,20 @@ impl Corpus {
         fields, vocab: options.vocab, limit: options.context + 1,
         tokenizer: options.tokenizer.and_then(value => value.codec),
       };
-      let train = reader.read(options.train, stack)?;
-      let valid = reader.read(options.held_out, stack)?;
+      let train = reader.read(options.train, stack)!;
+      let valid = reader.read(options.held_out, stack)!;
       return Result::Ok((
         Self::stream(Layout::Pairs(train), options, true),
         Self::stream(Layout::Pairs(valid), options, false),
       ));
     }
     if options.sampler == "random" {
-      let train = Self::memory(options.train, options, true)?;
-      let held_out = Self::memory(options.held_out, options, false)?;
+      let train = Self::memory(options.train, options, true)!;
+      let held_out = Self::memory(options.held_out, options, false)!;
       return Result::Ok((train, held_out));
     }
-    let train = Files::open(options.train_parts, options)?;
-    let held_out = Files::open(options.eval_parts, options)?;
+    let train = Files::open(options.train_parts, options)!;
+    let held_out = Files::open(options.eval_parts, options)!;
     if train.packed != held_out.packed {
       return Result::Err("keep byte files and packed IDs separate");
     }

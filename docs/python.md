@@ -2107,7 +2107,7 @@ autograd graph. To constrain dtype or shape, add an explicit check.
 
 The optional [tensors package](../packages/tensors/README.md) checks
 the dtype of a `PyObject` and keeps the same object in a Goo
-`Tensor<D>`. For example, `int64(data)?.require_shape([-1n, 4n])`
+`Tensor<D>`. For example, `int64(data)!.require_shape([-1n, 4n])`
 requires a matrix of 64-bit integers with four columns. Handle a
 `TensorError` at the boundary and use `Tensor<Int64>` in the rest of
 the package. The `raw` field passes the original object back to Python.
@@ -2120,7 +2120,7 @@ Python environment needs PyTorch.
 
 Return `Result<T, PyObject>` from a binding to handle a failure at the
 call site. For example, a corpus inspector can keep its Python JSON
-decoder while using Goo's `?` operator for bad records.
+decoder while using Goo's `!` operator for bad records.
 
 ```rust
 use python::json;
@@ -2131,7 +2131,7 @@ fn parse(line: str) -> Result<PyObject, PyObject> = json::loads;
 fn field_text(record: PyObject, key: str) -> Result<str, PyObject> = operator::getitem;
 
 fn read_text(line: str) -> Result<str, PyObject> {
-  let record = parse(line)?;
+  let record = parse(line)!;
   field_text(record, "text")
 }
 ```
@@ -2160,7 +2160,7 @@ The boundary catches what Python's `except Exception` catches.
 `KeyboardInterrupt`, `SystemExit` and other exceptions outside that class
 still propagate. An outer `with` sees an ordinary return for `Err`. To let
 the manager handle an exception instead, use a direct binding. See
-[RFC 0166](../rfcs/0166-python-results.md) for a runnable `?` example.
+[RFC 0166](../rfcs/0166-python-results.md) for a runnable `!` example.
 
 ### Check a whole operation
 
@@ -2197,7 +2197,7 @@ error. The same exceptions propagate as for checked bindings.
 If the function returns a Goo `Result`, both layers remain visible.
 A validation error becomes `Ok(Err(message))`. See
 [parallel checkpoint handling](../workloads/byte_lm/src/parallel_state.goo)
-for a wrapper that converts Python errors to strings and uses `?`
+for a wrapper that converts Python errors to strings and uses `!`
 to return the inner result.
 
 ## Pass a Goo callback to Python
@@ -2617,7 +2617,7 @@ and [the installed trainer](../workloads/byte_lm/README.md#run-from-a-python-env
 ## Return a checked error to Python
 
 Use `#[python(raises)]` on a public function returning `Result`. A
-Goo caller can still match the result or use `?`. Bytecode and
+Goo caller can still match the result or use `!`. Bytecode and
 extension clients receive the success value directly. A string
 error becomes a `ValueError` carrying the original message.
 

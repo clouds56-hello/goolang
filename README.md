@@ -81,7 +81,7 @@ function in a chain. `cart.sum()` prefers a method, `cart.::sum()` calls
 the function in scope and `cart.prices.std::iter::sum()` selects the
 [standard operation](docs/standard_library.md#choosing-a-function).
 
-The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `?`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads) to share an overload group with another package. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
+The design starts with Rust's typed signatures, block expressions, enums, [associated functions](docs/language.md#associated-functions), pattern matching and `!`. It adds Scala-style arrow functions and collection operations, TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#uniform-calls). Both `sum(items)` and `items.sum()` prefer a receiver method to a free function. Free functions must be in scope. Rakudo's multiple dispatch inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads) to share an overload group with another package. Goolang resolves those calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo) brings these ideas together.
 
 ## Run a portable package
 

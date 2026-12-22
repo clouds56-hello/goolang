@@ -63,7 +63,7 @@ fn aliases_in_generic_functions_and_recursive_enums_preserve_parameter_order() {
       Checked::Err("missing")
     }
     fn apply<A, B>(rows: Records<str, A>, f: Func<A, B>, key: str) -> Checked<B> {
-      let value = lookup(rows, key)?;
+      let value = lookup(rows, key)!;
       Outcome::Ok(f(value))
     }
     fn first<T>(d: ByName<T>, name: str) -> Option<T> { d.get(name) }

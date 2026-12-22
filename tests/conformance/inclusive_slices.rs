@@ -71,11 +71,11 @@ fn exits_can_skip_an_inclusive_read_or_write_and_supply_a_loop_result() {
   expect(
     r#"
     fn pick(last: Option<i32>) -> Option<str> {
-      Option::Some("Moon"[{ print("r"); 1 }..={ print("s"); last? }])
+      Option::Some("Moon"[{ print("r"); 1 }..={ print("s"); last! }])
     }
     fn patch(i: Option<i32>, j: Option<i32>, items: Option<[i32]>) -> Option<[i32]> {
       let mut xs = [1, 2, 3];
-      xs[{ print("a"); i? }..={ print("b"); j? }] = { print("c"); items? };
+      xs[{ print("a"); i! }..={ print("b"); j! }] = { print("c"); items! };
       Option::Some(xs)
     }
     fn main() {

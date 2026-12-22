@@ -39,7 +39,7 @@ fn each_step_runs_only_when_the_loop_demands_an_item() {
       for x in source(10) {
         if x == 0 { continue; }
         let value: Option<i32> = Option::None;
-        return Option::Some(x + value?);
+        return Option::Some(x + value!);
       }
       Option::Some(0)
     }
@@ -142,7 +142,7 @@ fn nested_guards_generic_pattern_captures_and_inference() {
     impl<T> Seq<T> {
       #[protocol(next)]
       fn pull(self) -> Option<((i32, T), Self)> {
-        let x = self.data.get(self.i)?;
+        let x = self.data.get(self.i)!;
         Option::Some(((self.i, x), Self { i: self.i + 1, ..self }))
       }
     }

@@ -104,7 +104,7 @@ fn exit_values_run_once_and_can_return_continue_or_break_early() {
     r#"
     fn project(value: Option<i32>) -> Option<i32> {
       let doubled = loop {
-        let n = value?;
+        let n = value!;
         if n < 0 { return Option::Some(0); }
         break 2 * n
       };

@@ -11,9 +11,9 @@ struct Documents {
 }
 
 fn document(row: Result<Value, JsonError>, field: str) -> Result<bytes, str> {
-  let doc = row.map_err(error => str(error))?;
+  let doc = row.map_err(error => str(error))!;
   let text = doc.get(field).and_then(v => v.as_str())
-    .ok_or(f"expected a string field named {field}")?;
+    .ok_or(f"expected a string field named {field}")!;
   let normalized = text.replace("\r\n", "\n").replace("\r", "\n");
   Result::Ok((normalized + "\n").encode())
 }
@@ -27,7 +27,7 @@ impl Documents {
 
   fn read(self) -> Result<Option<(bytes, Self)>, str> {
     let Option::Some((row, rows)) = self.rows.next() else { return Result::Ok(Option::None); };
-    let data = document(row, self.field).map_err(reason => f"{self.path} line {self.line} {reason}")?;
+    let data = document(row, self.field).map_err(reason => f"{self.path} line {self.line} {reason}")!;
     Result::Ok(Option::Some((data, Self { rows, line: self.line + 1n, ..self })))
   }
 

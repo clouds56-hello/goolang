@@ -23,7 +23,7 @@ impl BaseFile {
     with file = py::open(path, "rb") {
       let digest = str(hashlib::file_digest(file, "sha256").hexdigest());
       let base = Self { path, stamp, digest };
-      base.verify()?;
+      base.verify()!;
       return Result::Ok(base);
     }
     Result::Err("cannot read adapter base")
@@ -97,8 +97,8 @@ fn read_adapter(model: PyObject, data: PyObject) -> Result<Adapters, str> {
   let mut projections: [Projection] = [];
   for (name, linear) in layers {
     let weight = linear.weight;
-    let down = factor(factors, seen, f"{name}.down", rank, int(weight.size(1)), weight.device)?;
-    let up = factor(factors, seen, f"{name}.up", int(weight.size(0)), rank, weight.device)?;
+    let down = factor(factors, seen, f"{name}.down", rank, int(weight.size(1)), weight.device)!;
+    let up = factor(factors, seen, f"{name}.up", int(weight.size(0)), rank, weight.device)!;
     projections = projections.append(Projection { name, linear, original: weight, down, up, scale });
   }
   Result::Ok(Adapters { projections })
@@ -124,14 +124,14 @@ pub fn load_adapted_model(
     !exact_type(data["version"], py::int) || int(data["version"]) != VERSION {
     return Result::Err("invalid adapter format or version");
   }
-  let source = BaseFile::inspect(base)?;
+  let source = BaseFile::inspect(base)!;
   if !exact_type(data["base_sha256"], py::str) || str(data["base_sha256"]) != source.digest {
     return Result::Err("adapter needs the original base file");
   }
   let model = load_model(base, device);
-  read_adapter(model, data)?.merge();
-  check_weights(model)?;
-  source.verify()?;
+  read_adapter(model, data)!.merge();
+  check_weights(model)!;
+  source.verify()!;
   Result::Ok(model)
 }
 
@@ -142,7 +142,7 @@ fn write_merged(args: [str], device: str) -> Result<(), str> {
   if conflicts(args[1], args[3]) || conflicts(args[2], args[3]) {
     return Result::Err("merge_adapter needs distinct files");
   }
-  let model = load_adapted_model(args[1], args[2], device)?;
+  let model = load_adapted_model(args[1], args[2], device)!;
   save_model(model, args[3])
 }
 

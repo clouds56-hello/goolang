@@ -92,7 +92,7 @@ fn append_runs_the_saved_argument_after_the_receiver_once() {
         .append({ print("R"); if k == 2 { return [20]; }; choose(k) })
     }
     fn lift(v: Option<i32>) -> Option<[i32]> {
-      Option::Some([].append(v?))
+      Option::Some([].append(v!))
     }
     fn main() {
       let mut n = 1;

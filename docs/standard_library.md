@@ -283,7 +283,7 @@ use std::fs::{read_chunks, IoError};
 fn byte_count(path: str) -> Result<int, IoError> {
   let mut total = 0n;
   for chunk in read_chunks(path, 65536) {
-    total += int(chunk?.len());
+    total += int(chunk!.len());
   }
   Result::Ok(total)
 }
@@ -293,7 +293,7 @@ fn main() {
 }
 ```
 
-Each read yields a `Result`. The `?` in this loop returns the first
+Each read yields a `Result`. The `!` in this loop returns the first
 error to the caller. The [corpus tool](../examples/corpus_stats.goo)
 counts lines and training windows across chunk boundaries and reports
 errors separately for each shard.
@@ -377,7 +377,7 @@ counts tokens across full batches, accumulation and replicas.
 Use `std::fs::read_lines(path)` for strict UTF-8 lines and
 `std::json::read_lines(path)` for one JSON document per line.
 Both return a [lazy cursor](#lazy-cursors). A module import lets one
-file use both names. Each item is a `Result`. Use `?` to stop on the
+file use both names. Each item is a `Result`. Use `!` to stop on the
 first error or handle bad records individually.
 
 ```rust
@@ -489,7 +489,7 @@ Write `use std::logging::{trace, debug};` to import the
   and support `println`. For an empty list, give a local its type first.
 
 In the [gradient update](../examples/trace_training.goo), a nonempty
-batch prints `debug 2.0`. An empty batch exits through `?` before the
+batch prints `debug 2.0`. An empty batch exits through `!` before the
 print. Both paths log `call close` as the context ends. See the
 [macro guide](macros.md) to write your own instrumentation.
 

@@ -15,7 +15,7 @@ pub type GroupState<S, I, U> = (S, Option<Iter<I, U>>);
 impl<S, T> Iter<S, T> {
   #[protocol(next)]
   pub fn next(self) -> Option<(T, Self)> {
-    let (item, state) = self.step(self.state)?;
+    let (item, state) = self.step(self.state)!;
     Option::Some((item, Self { state, ..self }))
   }
 
@@ -34,7 +34,7 @@ impl<S, T> Iter<S, T> {
         if let Option::Some(items) = inner && let Option::Some((value, rest)) = items.next() {
           return Option::Some((value, (outer, Option::Some(rest))));
         }
-        let (item, rest) = step(outer)?;
+        let (item, rest) = step(outer)!;
         outer = rest;
         inner = Option::Some(cursor(transform(item)));
       }
@@ -44,7 +44,7 @@ impl<S, T> Iter<S, T> {
   pub fn map<U>(self, transform: (T) => U) -> Iter<S, U> {
     let step = self.step;
     unfold(self.state, (state) -> Option<(U, S)> {
-      let (item, next) = step(state)?;
+      let (item, next) = step(state)!;
       Option::Some((transform(item), next))
     })
   }
@@ -54,7 +54,7 @@ impl<S, T> Iter<S, T> {
     unfold(self.state, (state) -> Option<(T, S)> {
       let mut cursor = state;
       loop {
-        let (item, next) = step(cursor)?;
+        let (item, next) = step(cursor)!;
         if keep(item) { return Option::Some((item, next)); }
         cursor = next;
       }
@@ -66,7 +66,7 @@ impl<S, T> Iter<S, T> {
     let step = self.step;
     unfold((self.state, count), ((state, left)) -> Option<(T, (S, i32))> {
       if left == 0 { return Option::None; }
-      let (item, next) = step(state)?;
+      let (item, next) = step(state)!;
       Option::Some((item, (next, left - 1)))
     })
   }
@@ -74,31 +74,31 @@ impl<S, T> Iter<S, T> {
 
 pub multi fn cursor<T>(items: [T]) -> Iter<i32, T> {
   unfold(0, (i) -> Option<(T, i32)> {
-    Option::Some((items.get(i)?, i + 1))
+    Option::Some((items.get(i)!, i + 1))
   })
 }
 
 pub multi fn cursor(items: range) -> Iter<i32, i32> {
   unfold(0, (i) -> Option<(i32, i32)> {
-    Option::Some((items.get(i)?, i + 1))
+    Option::Some((items.get(i)!, i + 1))
   })
 }
 
 pub multi fn cursor(items: bytes) -> Iter<i32, i32> {
   unfold(0, (i) -> Option<(i32, i32)> {
-    Option::Some((items.get(i)?, i + 1))
+    Option::Some((items.get(i)!, i + 1))
   })
 }
 
 pub multi fn cursor(items: bytearray) -> Iter<i32, i32> {
   unfold(0, (i) -> Option<(i32, i32)> {
-    Option::Some((items.get(i)?, i + 1))
+    Option::Some((items.get(i)!, i + 1))
   })
 }
 
 pub multi fn cursor(items: memoryview) -> Iter<i32, i32> {
   unfold(0, (i) -> Option<(i32, i32)> {
-    Option::Some((items.get(i)?, i + 1))
+    Option::Some((items.get(i)!, i + 1))
   })
 }
 
@@ -107,7 +107,7 @@ pub multi fn cursor(items: memoryview) -> Iter<i32, i32> {
 pub multi fn cursor(items: str) -> Iter<i32, str> {
   let data = items.encode();
   unfold(0, (i) -> Option<(str, i32)> {
-    let lead = data.get(i)?;
+    let lead = data.get(i)!;
     let width = if lead < 0x80 { 1 }
       else if lead < 0xe0 { 2 }
       else if lead < 0xf0 { 3 }

@@ -39,8 +39,8 @@ fn default_expressions_are_checked_at_declaration_including_unused_ones() {
       "expected i32, found bool",
     ),
     (
-      "fn f(a: i32 = Option::Some(3)?) {}",
-      "`?` requires an Option or Result",
+      "fn f(a: i32 = Option::Some(3)!) {}",
+      "`!` requires an Option or Result",
     ),
     (
       "fn bad() { let f = (a: i32 = 2) => a; }",

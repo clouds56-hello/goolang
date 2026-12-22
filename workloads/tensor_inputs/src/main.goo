@@ -2,7 +2,7 @@ use python::{PyObject, torch};
 use tensors::torch::{Tensor, Int64, TensorError, int64};
 
 fn tokens(data: PyObject) -> Result<Tensor<Int64>, TensorError> {
-  int64(data)?.require_shape([-1n, 4n])
+  int64(data)!.require_shape([-1n, 4n])
 }
 
 fn first(ids: Tensor<Int64>) -> int {

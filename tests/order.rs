@@ -409,7 +409,7 @@ fn permuting_declarations_preserves_every_artifact() {
       labels.try_map(key => inventory().get(key))
     }",
     "pub fn allocated(counts: [Checked<Count>]) -> Checked<Count> {
-      counts.try_fold(0, (n, next) => Checked::Ok(n + next?))
+      counts.try_fold(0, (n, next) => Checked::Ok(n + next!))
     }",
     "pub fn batch(items: [Checked<Count>]) -> Checked<[Count]> { items.try_collect() }",
     "pub fn first_available(labels: [str]) -> Option<int> {

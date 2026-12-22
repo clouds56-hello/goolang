@@ -100,7 +100,7 @@ fn publish(
       // group so even a single large Python tensor cannot stay live
       // until the next collection in the publishing loop.
       let save = PyObject::callback(() => write_group(writer, folder.joinpath(name), group, state, owners));
-      invoke(save).map_err(err => f"could not write {name} ({str(err)})")?;
+      invoke(save).map_err(err => f"could not write {name} ({str(err)})")!;
     }
     if count > 1 {
       let totals = py::dict(total_size: plan.bytes, total_parameters: plan.parameters);
@@ -118,24 +118,24 @@ pub fn save_llama_dir(
   model: PyObject, path: PyObject, max_shard_bytes: int = LIMIT,
 ) -> Result<(), str> {
   if max_shard_bytes < 1 { return Result::Err("expected a positive max_shard_bytes"); }
-  let text = path_text(path).map_err(_ => "expected a local directory path")?;
+  let text = path_text(path).map_err(_ => "expected a local directory path")!;
   let dest = Path(text);
   if text == "" || !bool(dest.parent.is_dir()) || !vacant(dest) {
     return Result::Err("expected a new model directory with an existing parent");
   }
   if "lora_rank" in model.config { return Result::Err("use merge_lora before directory export"); }
-  let dims = Dimensions::local(model)?;
+  let dims = Dimensions::local(model)!;
   let config = configuration(dims, model.config, model.tokens.weight.dtype);
-  Llama::new(config)?;
+  Llama::new(config)!;
   let writer = optional("safetensors.torch")
-    .map_err(err => f"install safetensors to export a local Llama directory ({str(err)})")?;
+    .map_err(err => f"install safetensors to export a local Llama directory ({str(err)})")!;
   with torch::inference_mode(false), torch::no_grad() {
     let state = model.state_dict();
-    let entries = dims.checked(state, false)?;
+    let entries = dims.checked(state, false)!;
     let plan = Plan::new(entries, state, dims.tied, max_shard_bytes);
     PyObject::attempt(() => publish(writer, dest, config, state, plan))
       .map_err(err => str(err)).and_then(result => result)
-      .map_err(message => f"could not export model directory ({message})")?;
+      .map_err(message => f"could not export model directory ({message})")!;
     return Result::Ok(());
   }
   Result::Err("directory export did not complete")
