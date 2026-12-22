@@ -5,6 +5,8 @@ use super::*;
 use crate::types::substitute;
 
 mod defaults;
+mod python_errors;
+pub(super) use python_errors::python_errors;
 pub(super) mod references;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,7 +88,8 @@ impl Generated {
         parameter_labels: vec![],
         python_defaults: Default::default(),
         python_method: false,
-        python_raises: false,
+        python_error_formats: vec![],
+        result_slots: vec![],
         params: sig.params[1..].to_vec(),
         result: sig.result.clone(),
         locals: result + 1,
@@ -124,7 +127,8 @@ impl Generated {
       parameter_labels: vec![],
       python_defaults: Default::default(),
       python_method: false,
-      python_raises: false,
+      python_error_formats: vec![],
+      result_slots: vec![],
       params,
       result,
       locals: 0,

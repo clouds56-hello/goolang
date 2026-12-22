@@ -44,7 +44,6 @@ fn evaluate(model: PyObject, path: str, records: Records) -> Result<PyObject, st
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn evaluate_records(
   model: PyObject, path: str, batch_size: int = 16n, prompt_field: str = "prompt",
   completion_field: str = "completion", vocab: bytes = b"",

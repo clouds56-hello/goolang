@@ -11,7 +11,6 @@ fn distributed(model: PyObject, optimizer: PyObject, batches: PyObject)
   train_parallel_epoch(model, optimizer, batches)
 }
 
-#[python(raises)]
 pub fn cycle(model: PyObject, optimizer: PyObject, batches: PyObject, observer: PyObject)
   -> Result<(EpochReport, EpochReport), str> {
   let training = train_epoch(model, optimizer, batches, on_update: observer)!;

@@ -23,6 +23,20 @@ def fail(call, kind, message=None):
 assert str(signature(api.token_id)) == "(id, size=Ellipsis)"
 assert api.ValueError == 2 and api.BaseException == 3 and api.issubclass() == 4
 assert api.annotation() == 42 and api.internal()
+assert api.advance(41) == 42
+fail(lambda: api.advance(None), ValueError, "n is None")
+assert api.code(3) == 3 and api.callback()(3) == 3
+fail(lambda: api.code(-(2**90)), ValueError, -(2**90))
+fail(lambda: api.callback()(-7), ValueError, -7)
+fail(api.location, ValueError, ("file", 12))
+assert fail(api.absent, ValueError).args == (None,)
+assert api.domain(1) == 1
+fail(lambda: api.domain(0), ValueError, "InputError::Missing")
+message = 'InputError::Invalid(Position { row: -2, name: "tokens" })'
+fail(lambda: api.domain(-2), ValueError, message)
+fail(lambda: api.domain_callback()(-2), ValueError, message)
+fail(api.problems, ValueError, '[Position { row: 7, name: "label" }]')
+fail(api.opaque, ValueError, "Goo error of type Retry")
 assert api.advance_or_raise(41) == 42
 fail(lambda: api.advance_or_raise(None), ValueError, "n is None")
 data = object()
@@ -76,6 +90,11 @@ def throws():
   raise original
 
 
+assert api.combined(7, lambda: 42) == 7
+fail(lambda: api.combined(None, throws), ValueError, "value is None")
+assert fail(lambda: api.combined(1, throws), Marker) is original
+
+
 def invoke():
   return api.run(throws)
 
@@ -111,3 +130,83 @@ for _ in range(20):
 gc.collect()
 assert len(seen) == 21 and all(ref() is None for ref in seen)
 assert api.run(lambda: 7) == 7
+
+
+def check_order():
+  events = []
+  outer = sys.exception()
+  foreign = ValueError("negative")
+  later = Marker("later")
+
+  def reader(value):
+    def call():
+      events.append("read")
+      if value is None:
+        raise foreign
+      return value
+    return call
+
+  def notify():
+    assert sys.exception() is outer
+    events.append("finished")
+
+  def interrupt():
+    notify()
+    raise later
+
+  def apply(n):
+    events.append(n)
+    return n + 1
+
+  def explain(message):
+    assert sys.exception() is outer
+    events.append(message)
+    return "changed"
+
+  class Suppress:
+    def __enter__(self):
+      events.append("enter")
+
+    def __exit__(self, kind, error, trace):
+      assert sys.exception() is (outer if error is None else error)
+      events.append(("exit", error))
+      return True
+
+  assert api.delayed(reader(41), notify) == 42
+  conflict = fail(lambda: api.delayed(reader(-1), notify), ValueError, "negative")
+  assert conflict.__context__ is outer
+  assert events == ["read", "finished"] * 2
+  events.clear()
+  assert fail(lambda: api.delayed(reader(None), notify), ValueError) is foreign
+  assert events == ["read"]
+  events.clear()
+  assert fail(lambda: api.delayed(reader(-1), interrupt), Marker) is later
+  assert later.__context__ is outer
+  assert events == ["read", "finished"]
+  events.clear()
+  fail(lambda: api.managed(Suppress(), reader(-1), notify), ValueError, "negative")
+  assert events == ["enter", "read", "finished", ("exit", None)]
+  events.clear()
+  assert api.managed(Suppress(), reader(None), notify) == -1
+  assert events == ["enter", "read", ("exit", foreign)]
+  events.clear()
+  assert api.mapped(reader(41), apply) == 42
+  fail(lambda: api.mapped(reader(-1), apply), ValueError, "negative")
+  assert api.remapped(reader(4), explain) == 4
+  fail(lambda: api.remapped(reader(-1), explain), ValueError, "changed")
+  assert fail(lambda: api.remapped(reader(None), explain), ValueError) is foreign
+  assert events == ["read", 41, "read", "read", "read", "negative", "read"]
+  events.clear()
+  api.discarded(reader(-1), notify)
+  assert fail(lambda: api.discarded(reader(None), notify), ValueError) is foreign
+  assert api.observed(reader(-1), events.append)
+  assert not api.observed(reader(2), events.append)
+  assert events == ["read", "finished", "read", "read", True, "read", False]
+  assert sys.exception() is outer
+
+
+check_order()
+try:
+  raise Marker("active")
+except Marker:
+  check_order()

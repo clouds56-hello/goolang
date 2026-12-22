@@ -542,10 +542,6 @@ fn python_callbacks_require_concrete_supported_functions() {
       "unsupported Python callback parameter 2",
     ),
     (
-      "PyObject::callback(() -> Result<int, int> { Result::Err(2n) })",
-      "unsupported Python callback result",
-    ),
-    (
       "PyObject::callback(() -> Result<[Result<i32, str>], str> { Result::Ok([]) })",
       "unsupported Python callback result",
     ),

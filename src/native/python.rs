@@ -207,31 +207,68 @@ pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) ->
   }
 }
 
-// Keep the Python exception boundary identical for an exported function
-// and a callback invoked later through a retained closure.
-pub(super) fn return_value(out: &mut String, converter: &str, call: &str, error: Option<&Ty>) {
-  let Some(error) = error else {
-    writeln!(out, "  return {converter}({call});").unwrap();
-    return;
-  };
-  writeln!(out, "  W *outcome = data({call});\n  if (outcome[0]) {{").unwrap();
-  if *error == Ty::Str {
-    out.push_str("    PyErr_SetObject(PyExc_ValueError, py_text(outcome[1]));\n");
-  } else {
-    out.push_str(
-      "    PyObject *exception = py_get(outcome[1]);
-    if (PyExceptionInstance_Check(exception))
-      PyErr_SetRaisedException(Py_NewRef(exception));
+impl Conversions {
+  // Keep the Python exception boundary identical for an exported function
+  // and a callback invoked later through a retained closure.
+  pub(super) fn return_value(
+    &mut self,
+    out: &mut String,
+    converter: &str,
+    call: &str,
+    function: &Function,
+  ) {
+    let Some(error) = function.python_result().1 else {
+      writeln!(out, "  return {converter}({call});").unwrap();
+      return;
+    };
+    writeln!(out, "  W *outcome = data({call});\n  if (outcome[0]) {{").unwrap();
+    self.raise_export(out, function, error, "outcome[1]");
+    writeln!(out, "  }}\n  return {converter}(outcome[1]);").unwrap();
+  }
+
+  fn raise_export(&mut self, out: &mut String, function: &Function, error: &Ty, value: &str) {
+    if let Ty::Union(arms) = error {
+      writeln!(out, "    switch (data({value})[0]) {{").unwrap();
+      for (tag, arm) in arms.iter().enumerate() {
+        writeln!(out, "    case {tag}: {{").unwrap();
+        self.raise_export(out, function, arm, &format!("data({value})[1]"));
+        out.push_str("    }\n");
+      }
+      out.push_str("    default: trap(\"invalid Result error tag\");\n    }\n");
+      return;
+    }
+    if *error == Ty::PyObject {
+      writeln!(out, "    PyObject *exception = py_get({value});").unwrap();
+      out.push_str(
+        "    if (PyExceptionInstance_Check(exception))
+      PyErr_SetObject((PyObject *)Py_TYPE(exception), exception);
     else
       PyErr_SetString(PyExc_TypeError, \"expected an exception instance in Result::Err\");
 ",
-    );
+      );
+    } else if error.is_none_error() {
+      writeln!(
+        out,
+        "    PyErr_SetObject(PyExc_ValueError, py_text(data({value})[0]));"
+      )
+      .unwrap();
+    } else if error.python_output() {
+      // Pass tuple payloads as one argument, like ValueError(payload).
+      // SetObject also chains the handled exception of the Python caller.
+      let convert = self.converter(error);
+      writeln!(out, "    PyErr_SetObject(PyExc_ValueError, checked(PyObject_CallOneArg(PyExc_ValueError, {convert}({value}))));").unwrap();
+    } else if let Some(id) = function.python_error_format(error) {
+      writeln!(
+        out,
+        "    PyErr_SetObject(PyExc_ValueError, py_text(f{id}(0, &{value})));"
+      )
+      .unwrap();
+    } else {
+      let message = escape(format!("Goo error of type {error}").as_bytes());
+      writeln!(out, "    PyErr_SetString(PyExc_ValueError, {message});").unwrap();
+    }
+    out.push_str("    py_error();\n");
   }
-  writeln!(
-    out,
-    "    py_error();\n  }}\n  return {converter}(outcome[1]);"
-  )
-  .unwrap();
 }
 
 /// Sort the keyword lookup table once, while preserving the argument
@@ -280,7 +317,7 @@ pub(super) struct Conversions {
 
 impl Conversions {
   pub fn callback(&mut self, out: &mut String, id: usize, f: &Function) {
-    let (output, error) = f.python_result();
+    let (output, _) = f.python_result();
     let result = self.converter(output);
     writeln!(
       out,
@@ -289,7 +326,7 @@ impl Conversions {
       f.params.len()
     )
     .unwrap();
-    return_value(out, &result, &format!("f{id}(slots[0], slots + 1)"), error);
+    self.return_value(out, &result, &format!("f{id}(slots[0], slots + 1)"), f);
     let params = crate::python::Parameters::new(f);
     let named = params.names.len() > params.positional_only;
     let (extra, cast, flags) = if named {

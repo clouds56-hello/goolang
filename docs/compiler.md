@@ -472,7 +472,27 @@ A compact range has at most one matching row. `RangePosition` yields the origina
 
 The [nullable layout helpers](../src/check/nullable.rs) use the tag order of `T | None`. Adding `None` to a union preserves its other tags. A generic function that needs this information receives a hidden integer describing the actual argument. Zero denotes the singleton, negative values select a plain or opaque Python payload, and positive values count the present union members. The [requirements pass](../src/check/requirements.rs) forwards that information through calls and captures.
 
-The [return checker](../src/check/returns.rs) passes a `Result` context down value-producing paths of blocks, branches, matches and loop exits. It wraps a plain success once. Widening a result converts the active field and preserves its outer tag. Postfix `!` branches to the nearest status hook or returns the failure to the caller. Stored results and ordinary Goo calls retain their tagged representation.
+The [return checker](../src/check/returns.rs) passes a `Result` context down value-producing paths of blocks, branches, matches and loop exits. It wraps a plain success once. Widening a result converts the active field and preserves its outer tag. Postfix `!` branches to the nearest status hook or returns the failure to the caller. HIR preserves the checked type. The shared IR describes the ordinary tagged value.
+
+The [linker](../src/link/results.rs) follows calls, copies, joins and
+returns before reusing local slots. It records `result_slots` for
+locals whose tag and payload can stay separate. A whole-value load in
+the [CPython emitter](../src/python/emit/failures.rs) constructs the
+pair. A field read needs only its local. When the
+[local allocator](../src/link/locals.rs) proves that a payload read
+is the last use of a result, `TakePayload` also drops the reference
+from that slot. This lets a tensor be collected after destructuring,
+even if no other result reuses the slot. Indirect calls with an
+erased result keep a value adapter.
+
+The [forwarding pass](../src/python/emit/failures/forwarding.rs)
+recognizes direct propagation and success maps whose error paths
+forward the original failure. A private exception carries that
+failure across calls. The delayed case shares intervening work between
+the success and failure paths, then reraises the pending exception.
+An unrelated Python exception unwinds immediately. Protected scopes
+keep their own exit order. Python exports and callbacks translate the
+error only at the boundary. See [RFC 0302](../rfcs/0302-python-result-propagation.md).
 
 The [transparent enum layout](../src/resolve/transparent.rs) associates each variant with its positions in a canonical union. [Projections](../src/check/transparent.rs) can use the original register for a single variant or narrow a subset of union members after testing their tags. HIR keeps the nominal type. The host signature describes the payload representation. A nested Python conversion checks the object's type once and builds the tags along its path.
 

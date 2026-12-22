@@ -113,7 +113,6 @@ fn publish(
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn save_llama_dir(
   model: PyObject, path: PyObject, max_shard_bytes: int = LIMIT,
 ) -> Result<(), str> {

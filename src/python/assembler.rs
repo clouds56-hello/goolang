@@ -294,6 +294,12 @@ impl Assembler {
     self.handler.is_some()
   }
 
+  pub fn protection(&self) -> (Option<Label>, u32) {
+    self
+      .handler
+      .map_or((None, 0), |(_, handler, depth)| (Some(handler), depth))
+  }
+
   // Each new EXTENDED_ARG can stretch other jumps. Starting at the
   // smallest width makes all updates monotonic until the layout is stable.
   fn resolve(&mut self) -> Result<Vec<u32>> {

@@ -27,7 +27,6 @@ pub fn context(manager: Items, rows: Items, visit: Items) -> i32 {
   2
 }
 
-#[python(raises)]
 pub fn checked(rows: Items) -> Result<int, str> {
   let mut total = 0n;
   for item in rows {

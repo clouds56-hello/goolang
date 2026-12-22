@@ -32,7 +32,6 @@ fn flag(value: bool) -> i32 {
   if value { 1 } else { 0 }
 }
 
-#[python(raises)]
 pub fn data_parallel(model: PyObject) -> Result<PyObject, str> {
   check_group()!;
   let dims = Dimensions::from_options(model_config(model));
@@ -148,7 +147,6 @@ impl Update {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn train_parallel_adamw(
   replica: PyObject, optimizer: PyObject, inputs: PyObject, targets: PyObject, bf16: bool = false,
 ) -> Result<PyObject, str> {

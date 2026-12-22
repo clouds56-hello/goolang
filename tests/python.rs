@@ -213,6 +213,14 @@ import importlib.util
 spec = importlib.util.spec_from_file_location("fixture", "fixture.pyc")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+def value_error_payload(fn, *args):
+  try:
+    fn(*args)
+  except ValueError as error:
+    assert type(error) is ValueError and len(error.args) == 1, error
+    return error.args[0]
+  raise AssertionError((fn, args, "expected ValueError"))
 "#;
   let run = Command::new(python::interpreter())
     .current_dir(dir.path())
@@ -271,8 +279,8 @@ import random
 import sys
 sys.set_int_max_str_digits(640)
 large = "-" + "30219" * 860
-assert m.normalize(large) == (0, large)
-assert m.normalize(large + "0")[0] == 1
+assert m.normalize(large) == large
+assert value_error_payload(m.normalize, large + "0").startswith("JsonError::")
 rng = random.Random(160)
 alphabet = ' \r\t\n{}[]:,"/\\+-.e01atnullf春🌍'
 seeds = ['{"a":[-1.0e+2, null, true, "é"]}', r'"\ud83d\ude00\\end"', '0',
@@ -288,9 +296,10 @@ for i in range(3000):
     ref = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     ref.encode('utf-8')
   except ValueError:
-    assert m.normalize(doc)[0] == 1, doc
+    assert value_error_payload(m.normalize, doc).startswith("JsonError::"), doc
   else:
-    assert m.normalize(doc) == (0, ref), (doc, m.normalize(doc), ref)
+    normalized = m.normalize(doc)
+    assert normalized == ref, (doc, normalized, ref)
 "#,
   );
 }
@@ -310,10 +319,10 @@ import random
 from unittest.mock import patch
 path = "corpus"
 assert m.write(path, b"abc", False) == 0
-assert m.read(path, 1, -1) == (0, b"bc")
-assert m.read(path, 1 << 200, 5) == (1, 22)
-assert m.read(path, 0, 1 << 28) == (1, 22)
-assert m.read(path + "\0x", 0, -1) == (1, 22)
+assert m.read(path, 1, -1) == b"bc"
+assert value_error_payload(m.read, path, 1 << 200, 5) == 22
+assert value_error_payload(m.read, path, 0, 1 << 28) == 22
+assert value_error_payload(m.read, path + "\0x", 0, -1) == 22
 assert m.write(path + "\0x", b"x", True) == 22
 close = os.close
 closed = []
@@ -331,11 +340,11 @@ with patch.object(os, "close", track):
     raise ValueError("outer")
   except ValueError as outer:
     with patch.object(os, "read", denied):
-      assert m.read(path, 0, 3) == (1, 13)
+      assert value_error_payload(m.read, path, 0, 3) == 13
     with patch.object(os, "write", no_code):
       assert m.write(path, b"x", True) == 5
     with patch.object(os, "read", lambda fd, n: b""):
-      assert m.read(path, 0, 3) == (1, 5)
+      assert value_error_payload(m.read, path, 0, 3) == 5
     with patch.object(os, "write", lambda fd, data: 0):
       assert m.write(path, b"x", True) == 5
     with patch.object(os, "fstat", stop):
@@ -352,8 +361,8 @@ def fail_close(fd):
   raise OSError(28, "no space")
 with patch.object(os, "close", fail_close):
   assert m.write(path, b"", True) == 28
-  assert m.read(path, 0, 3) == (1, 28)
-assert m.read(path, 0, -1) == (0, b"abc")
+  assert value_error_payload(m.read, path, 0, 3) == 28
+assert m.read(path, 0, -1) == b"abc"
 rng = random.Random(27)
 for i in range(8192):
   data = rng.randbytes(i % 48)
@@ -978,7 +987,46 @@ for count in (0, 1, 20000):
 }
 
 #[test]
-fn imported_outcomes_use_native_tuples_booleans_and_payloads() {
+fn propagated_results_release_their_payload_after_destructuring() {
+  check_import(
+    r#"
+    use python::PyObject;
+
+    fn fetch(make: PyObject) -> Result<(PyObject, i32), str> {
+      (make(), 40)
+    }
+
+    pub fn run(make: PyObject, probe: PyObject) -> Result<i32, str> {
+      let (item, n) = fetch(make)!;
+      item.touch();
+      let total = n + 2;
+      probe();
+      total
+    }
+    "#,
+    r#"
+import weakref
+
+class Item:
+  def touch(self):
+    assert held() is self
+
+def make():
+  global held
+  item = Item()
+  held = weakref.ref(item)
+  return item
+
+def probe():
+  assert held() is None, "the unpacked Result kept a dead Python object alive"
+
+assert m.run(make, probe) == 42
+"#,
+  );
+}
+
+#[test]
+fn imported_outcomes_raise_on_return_and_keep_tags_in_arguments_and_lists() {
   check_import(
     include_str!("fixtures/outcomes.goo"),
     r#"
@@ -990,14 +1038,14 @@ for name in ("", "海🌙"):
 
 for value in (-2147483648, 0, 2147483647):
   result = m.convert(value, "missing")
-  assert type(result) is tuple and result == (0, value)
-  ok, err, success, failure, recovered = m.inspect(result)
+  assert type(result) is int and result == value
+  ok, err, success, failure, recovered = m.inspect((0, result))
   assert ok is True and err is False
   assert success == value and failure is None and recovered == value
 for message in ("", "missing", "🌙海"):
-  result = m.convert(None, message)
-  assert type(result) is tuple and result == (1, message)
-  ok, err, success, failure, recovered = m.inspect(result)
+  error = value_error_payload(m.convert, None, message)
+  assert type(error) is str and error == message
+  ok, err, success, failure, recovered = m.inspect((1, error))
   assert ok is False and err is True
   assert success is None and failure == message and recovered == -len(message)
 
@@ -1107,22 +1155,22 @@ for n in range(24):
   for stop in range(-1, n + 2):
     items = [None if i == stop else i for i in range(n)]
     if 0 <= stop < n:
-      assert m.labels(n, stop) == (1, (stop, f"stop{stop}"))
-      assert m.total(n, stop) == (1, (stop, f"stop{n - stop - 1}"))
+      assert value_error_payload(m.labels, n, stop) == (stop, f"stop{stop}")
+      assert value_error_payload(m.total, n, stop) == (stop, f"stop{n - stop - 1}")
       assert m.collect(items) is m.collect_rows(n, stop) is None
     else:
-      assert m.labels(n, stop) == (0, [(i, f"item{i}") for i in range(n)])
-      assert m.total(n, stop) == (0, n * (n - 1))
+      assert m.labels(n, stop) == [(i, f"item{i}") for i in range(n)]
+      assert m.total(n, stop) == n * (n - 1)
       assert m.collect(items) == m.collect_rows(n, stop) == list(range(n))
 
 rows = m.labels(20000, -1)
-error = m.labels(20001, 20000)
-early = m.total(2147483647, 3)
+error = value_error_payload(m.labels, 20001, 20000)
+early = value_error_payload(m.total, 2147483647, 3)
 gc.collect()
-assert rows == (0, [(i, f"item{i}") for i in range(20000)])
-assert error == (1, (20000, "stop20000"))
-assert early == (1, (3, "stop2147483643"))
-assert m.labels(2147483647, 4) == (1, (4, "stop4"))
+assert rows == [(i, f"item{i}") for i in range(20000)]
+assert error == (20000, "stop20000")
+assert early == (3, "stop2147483643")
+assert value_error_payload(m.labels, 2147483647, 4) == (4, "stop4")
 "#,
   );
 }

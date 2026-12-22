@@ -72,16 +72,15 @@ available for another use.
   from a capture must remain usable and unchanged by later Python
   edits to an earlier result. Use normal Goo limits for a result
   built by the callback. No implicit conversion of a general iterable.
-- Accept an outer `Result<T, str>` or `Result<T, PyObject>` as the
-  callback's return type. On `Ok`, return the supported result `T`
-  using the same rules. On `Err`, raise `ValueError` with the message
-  or raise the original Python exception instance. Reject an object
-  that is not an exception instance with `TypeError`. A Python exception
-  raised inside the callback continues to propagate unchanged.
+- Accept an outer `Result<T, E>` as the callback's return type.
+  On `Ok`, return the supported result `T` using the same rules.
+  On `Err`, apply the [Python error rules](0187-python-result-errors.md).
+  A Python exception raised inside the callback continues to propagate
+  unchanged.
 - `PyObject::callback` explicitly requests the Python boundary.
   Apply the same rules to named functions, bound methods and lambdas
-  of the same type. A direct Goo call retains its `Result`. Keep the
-  explicit `#[python(raises)]` rule for ordinary exported functions.
+  of the same type. A direct Goo call retains its `Result`. Ordinary
+  exports follow the same Python convention automatically.
 - Preserve capture lifetime and Python references, including on
   failure, nested entry and use from other threads in the same
   interpreter. Do not make multiprocessing or serialization promises.
@@ -120,8 +119,8 @@ separate designs.
 
 Implemented the [callback adapter](../src/check/python.rs) with
 [bytecode converters](../src/python/emit/results.rs) and shared
-[native boundary code](../src/native/python.rs). Only the Python
-adapter unwraps errors. Ordinary Goo calls preserve their result.
+[native boundary code](../src/native/python.rs). Python adapters
+translate errors. Ordinary Goo calls preserve their result.
 
 The [guide and rejection tests](../tests/cli/python_bindings.rs)
 and [Python clients](../tests/fixtures/python_batch_callbacks.py)

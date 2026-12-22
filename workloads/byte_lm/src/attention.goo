@@ -4,7 +4,6 @@ use python::builtins as py;
 use python::torch::nn::functional;
 use cursor::require;
 
-#[python(raises)]
 pub fn set_attention(model: PyObject, mode: str) -> Result<(), str> {
   if mode != "masked" && mode != "sdpa" {
     return Result::Err("attention must be masked or sdpa");

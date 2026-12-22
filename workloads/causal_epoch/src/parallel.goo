@@ -56,7 +56,6 @@ impl Pending {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn train_parallel_epoch(
   model, optimizer, batches, accumulate: int = 1n, max_grad_norm: float = 0.0,
   scheduler = None, on_update = None, loss_chunk_size: int = 0n, project_targets_only: bool = false,

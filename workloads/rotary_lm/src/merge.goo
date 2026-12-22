@@ -71,7 +71,6 @@ impl Adapter {
   }
 }
 
-#[python(raises)]
 pub fn merge_lora(model: PyObject) -> Result<PyObject, str> {
   let spec = Adapter::read(model)!;
   let tied = bool(model.config.get("tie_embeddings", false));

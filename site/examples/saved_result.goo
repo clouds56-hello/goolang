@@ -1,0 +1,25 @@
+fn read(path: str) -> Result<str, str> {
+  if path == "notes" { "Goo" } else { Result::Err("missing " + path) }
+}
+
+fn direct(path: str) {
+  read(path)!.len()
+}
+
+fn mapped(path: str) -> Result<i32, str> {
+  let saved = read(path);
+  saved.map(text => text.len())
+}
+
+fn delayed(path: str) {
+  let saved = read(path);
+  println("finished reading");
+  let content = saved!;
+  content.len()
+}
+
+fn main() {
+  println(direct("notes"), mapped("notes"));
+  println(delayed("notes"));
+  println(delayed("draft"));
+}

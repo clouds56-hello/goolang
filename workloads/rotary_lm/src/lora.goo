@@ -108,7 +108,6 @@ impl Adapter {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn add_lora(
   model: PyObject, rank: int, alpha: float = float(rank), targets: [str] = ["q_proj", "v_proj"],
 ) -> Result<PyObject, str> {

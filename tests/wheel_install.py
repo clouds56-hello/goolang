@@ -63,7 +63,6 @@ pub fn keyword_counter() -> PyObject {
   PyObject::named_callback((rows: [Record]) => [lengths(row) for row in rows])
 }
 
-#[python(raises)]
 #[python(defaults)]
 pub fn positive(n: int = 1n) -> Result<int, str> {
   if n > 0 { Result::Ok(n) } else { Result::Err("choose a positive number") }

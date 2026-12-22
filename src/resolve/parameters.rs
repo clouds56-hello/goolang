@@ -146,27 +146,6 @@ impl Signature<'_> {
     Ok(())
   }
 
-  pub(super) fn check_python_raises(&self) -> Result<()> {
-    if !self.generics.is_empty() {
-      return Err(
-        self
-          .name
-          .span
-          .error("`#[python(raises)]` needs a non-generic function"),
-      );
-    }
-    if !matches!(
-      self.result.outcome().and_then(|out| out.error),
-      Some(Ty::Str | Ty::PyObject)
-    ) {
-      return Err(self.name.span.error(format!(
-        "`#[python(raises)]` requires Result<T, str> or Result<T, PyObject>, found {}",
-        self.result
-      )));
-    }
-    Ok(())
-  }
-
   pub(super) fn check_python_defaults(&self) -> Result<()> {
     if !self.generics.is_empty() || self.defaults.is_empty() {
       return Err(

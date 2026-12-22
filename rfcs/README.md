@@ -214,7 +214,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0184](0184-python-default-arguments.md) | Opt-in Goo defaults for Python calls | Implemented |
 | [0185](0185-learning-rate-schedules.md) | Learning rates for restartable training | Implemented |
 | [0186](0186-token-generation.md) | Generate tokens from a trained model | Implemented |
-| [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Implemented |
+| [0187](0187-python-result-errors.md) | Expose Goo Result errors to Python | Implemented, automatic for outer results under [0302](0302-python-result-propagation.md) |
 | [0188](0188-byte-pair-encoding.md) | Portable byte-pair encoding | Implemented |
 | [0189](0189-python-sequence-inputs.md) | Check typed Python sequence inputs | Implemented, string dictionary checks superseded by [0199](0199-python-dictionaries.md) |
 | [0190](0190-streaming-byte-pairs.md) | Streaming byte-pair encoding | Implemented |
@@ -329,3 +329,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0299](0299-failure-propagation.md) | Failure propagation and Result returns | Implemented |
 | [0300](0300-transparent-enums.md) | Transparent enums | Implemented |
 | [0301](0301-context-outcomes.md) | Context managers that handle failures | Implemented |
+| [0302](0302-python-result-propagation.md) | Result propagation on CPython | Implemented |

@@ -113,12 +113,7 @@ impl<'a> Environment<'a> {
       }
     }
     for sig in &mut self.functions {
-      if !sig.public
-        && sig.binding.is_none()
-        && !sig.python_defaults
-        && !sig.python_method
-        && !sig.python_raises
-      {
+      if !sig.public && sig.binding.is_none() && !sig.python_defaults && !sig.python_method {
         continue;
       }
       let mut hidden = false;
@@ -126,7 +121,7 @@ impl<'a> Environment<'a> {
         names(ty, &mut |name| hidden |= internal.contains(name));
       }
       if hidden {
-        if sig.python_defaults || sig.python_method || sig.python_raises || sig.binding.is_some() {
+        if sig.python_defaults || sig.python_method || sig.binding.is_some() {
           return Err(
             sig
               .name

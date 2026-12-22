@@ -142,7 +142,6 @@ impl LlamaDirectory {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn from_llama_dir(
   path: PyObject, compact_attention: bool = false, checkpoint_blocks: bool = false,
 ) -> Result<PyObject, str> {

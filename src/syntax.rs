@@ -237,7 +237,6 @@ pub enum ItemKind {
     attributes: Vec<MacroCall>,
     python_defaults: bool,
     python_method: bool,
-    python_raises: bool,
     test: bool,
     kernel: Option<KernelOptions>,
     multi: bool,

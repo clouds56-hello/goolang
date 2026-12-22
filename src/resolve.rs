@@ -44,7 +44,6 @@ pub struct Signature<'a> {
   pub public: bool,
   pub(crate) python_defaults: bool,
   pub(crate) python_method: bool,
-  pub(crate) python_raises: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
   pub(crate) binding: Option<&'a FunctionBinding>,
@@ -549,7 +548,6 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           attributes: _,
           python_defaults,
           python_method,
-          python_raises,
           test,
           kernel,
           multi,
@@ -598,7 +596,6 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             public: root && exported && bounds.is_empty(),
             python_defaults: *python_defaults,
             python_method: *python_method,
-            python_raises: *python_raises,
             test: root && *test,
             kernel: *kernel,
             binding: binding.as_ref(),
@@ -773,9 +770,6 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
   crate::check::infer_signatures(&mut env)?;
   for sig in &env.functions {
     protocols::check_exit_result(sig)?;
-    if sig.python_raises {
-      sig.check_python_raises()?;
-    }
   }
   env.infer_data_requirements(module)?;
   env.check_interface_exports()?;

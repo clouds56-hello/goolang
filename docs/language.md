@@ -2748,9 +2748,44 @@ fn main() {
 }
 ```
 
-The calls print `value 7` and `negative`. Storing or printing an error lets the next statement run. Propagation runs cleanup from the inside out until an exit handles the error or the function returns it. A `#[python(raises)]` export raises its returned error at the Python boundary.
+The calls print `value 7` and `negative`. Storing or printing an error lets the next statement run. Propagation runs cleanup from the inside out until an exit handles the error or the function returns it. A [Python caller](python.md#return-a-checked-error-to-python) receives the success value or an exception automatically.
 
 When the result type is omitted and the body uses postfix `!`, Goo infers `Result`. For example, `fn read(x: int?) { x! + 1n }` returns `Result<int, NoneError>`. Different failures contribute to a union of error types. A nested lambda makes its own choice. Give recursive calls a result annotation to break an inference cycle. See [RFC 0299](../rfcs/0299-failure-propagation.md).
+
+#### Saving a result
+
+Calling a function evaluates it immediately. You choose when to
+propagate its failure. In the [saved result example](../site/examples/saved_result.goo),
+`read` can return `Result::Err("missing draft")`.
+
+```rust
+fn read(path: str) -> Result<str, str> {
+  if path == "notes" { "Goo" } else { Result::Err("missing " + path) }
+}
+
+fn delayed(path: str) {
+  let saved = read(path);
+  println("finished reading");
+  let content = saved!;
+  content.len()
+}
+
+fn main() {
+  println(delayed("notes"));
+  println(delayed("draft"));
+}
+```
+
+The message prints once on either outcome. A missing file skips
+`content.len()`. Writing `read(path)!` on the first line would also
+skip the message on failure. An unexpected Python exception during
+`read` leaves the call immediately unless a handler catches it.
+
+`saved.map(f)` applies `f` only to a success. Use `map_err` to
+change the error or `match` to inspect it. You can pass the entire
+`Result` to a function or put it in a collection. The Python backend
+can keep its fields separate until then. See
+[RFC 0302](../rfcs/0302-python-result-propagation.md).
 
 ### Defaults and conversions
 

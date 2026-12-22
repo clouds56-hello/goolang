@@ -85,7 +85,6 @@ impl Adapter {
   }
 }
 
-#[python(raises)]
 pub fn lora_state_dict(model: PyObject) -> Result<PyObject, str> {
   let spec = Adapter::read(model)!;
   with torch::inference_mode(false), torch::no_grad() {
@@ -100,7 +99,6 @@ pub fn lora_state_dict(model: PyObject) -> Result<PyObject, str> {
   Result::Err("adapter export did not complete")
 }
 
-#[python(raises)]
 pub fn load_lora(model: PyObject, state: PyObject) -> Result<PyObject, str> {
   let spec = read_spec(state)!;
   spec.validate(model)!;

@@ -162,7 +162,10 @@ impl<'code> Body<'code> {
             Frame::Numeric { .. } => numeric::expression(op).expect("validated scalar operation"),
             _ => expression(op),
           };
-          self.line(format_args!("r[{dest}] = {value};"))
+          self.line(format_args!("r[{dest}] = {value};"));
+          if let Op::TakePayload(src) = op {
+            self.line(format_args!("r[{src}] = 0;"));
+          }
         }
         Inst::If(test, yes, no) => {
           // After a chain of Python calls the next arm may launch
@@ -277,6 +280,7 @@ fn needs_roots(code: &[Inst]) -> bool {
         | Op::Binary(..)
         | Op::Length(_)
         | Op::Field(..)
+        | Op::TakePayload(_)
         | Op::Index(..)
         | Op::TupleIndex(..)
         | Op::ByteIndex(..)

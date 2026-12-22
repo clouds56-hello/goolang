@@ -71,7 +71,6 @@ impl Prompt {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn generate(
   model: PyObject, input_ids: PyObject, attention_mask: PyObject = types::NoneType(),
   max_new_tokens: int = 32n, use_cache: bool = true,

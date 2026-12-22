@@ -2,13 +2,15 @@
 //! public interface. Semantic checking has already visited every item.
 
 use crate::{
-  ir::{Function, Inst, Op, Program, PythonDefaults, PythonOp},
+  ir::{Code, Function, Inst, Op, Program, PythonDefaults, PythonOp},
   resolve::Environment,
   types::Ty,
 };
 use std::collections::BTreeSet;
 mod locals;
+pub(crate) use locals::inputs;
 mod names;
+mod results;
 mod rows;
 mod tail;
 pub(crate) mod temporaries;
@@ -17,27 +19,44 @@ pub(crate) mod temporaries;
 // member must not force an entire recursive group to grow that wide.
 const MAX_EXPANDED_ARGS: usize = 16;
 
-fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
-  for inst in code {
-    visit(inst);
-    match inst {
-      Inst::If(_, a, b)
-      | Inst::Finally(a, b)
-      | Inst::TryPython {
-        body: a,
-        handler: b,
-        ..
-      } => {
-        walk(a, visit);
-        walk(b, visit);
-      }
-      Inst::Loop(body) | Inst::With(_, _, body) => walk(body, visit),
-      _ => (),
+fn blocks(inst: &mut Inst, mut visit: impl FnMut(&mut Code)) {
+  match inst {
+    Inst::If(_, a, b)
+    | Inst::Finally(a, b)
+    | Inst::TryPython {
+      body: a,
+      handler: b,
+      ..
+    } => {
+      visit(a);
+      visit(b);
     }
+    Inst::Loop(body) | Inst::With(_, _, body) => visit(body),
+    _ => (),
   }
 }
 
+fn walk(code: &mut [Inst], visit: &mut impl FnMut(&mut Inst)) {
+  for inst in code {
+    visit(inst);
+    blocks(inst, |code| walk(code, visit));
+  }
+}
+
+fn retain(code: &mut Code, keep: &impl Fn(&Inst) -> bool) {
+  code.retain_mut(|inst| {
+    if !keep(inst) {
+      return false;
+    }
+    blocks(inst, |code| retain(code, keep));
+    true
+  });
+}
+
 fn targets(function: &mut Function, visit: &mut impl FnMut(&mut usize)) {
+  for (_, formatter) in &mut function.python_error_formats {
+    visit(formatter);
+  }
   match &mut function.python_defaults {
     PythonDefaults::None => {}
     PythonDefaults::Initializers(items) => {
@@ -162,20 +181,23 @@ fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program,
   (linked, references)
 }
 
-/// A default used only by Python may require an otherwise unused host
-/// import. Keep it out of Wasm modules and standalone native programs.
+/// Omit Python export initializers and error formatting from standalone
+/// programs. An embedded Python callback still needs its own converters.
 pub(crate) fn full_arity(program: &Program) -> std::borrow::Cow<'_, Program> {
   use std::borrow::Cow;
   if program
     .functions
     .iter()
-    .all(|f| f.python_defaults.is_empty())
+    .all(|f| f.python_defaults.is_empty() && (!f.public || f.python_error_formats.is_empty()))
   {
     return Cow::Borrowed(program);
   }
   let mut program = program.clone();
   for f in &mut program.functions {
     f.python_defaults = PythonDefaults::None;
+    if f.public {
+      f.python_error_formats.clear();
+    }
   }
   let (live, _) = reachable(&mut program);
   let order = (0..live.len()).filter(|&i| live[i]).collect();
@@ -200,7 +222,9 @@ pub(crate) fn link(
   selected.extend(order.into_iter().filter(|&id| id >= declared));
   let (mut linked, references) = select(program, selected, declared);
   rows::lower(&mut linked, &references);
+  results::direct_calls(&mut linked);
   tail::lower(&mut linked);
+  results::identify(&mut linked);
   for func in &mut linked.functions {
     locals::compact(func);
   }

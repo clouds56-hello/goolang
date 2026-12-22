@@ -5,14 +5,12 @@ use crate::ir::{PythonDefaults, callables};
 use ops::{constant, escape};
 use std::collections::BTreeMap;
 
-fn supported(ty: &Ty, output: bool) -> bool {
+fn supported_input(ty: &Ty) -> bool {
   match ty {
-    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(|t| supported(t, output)),
+    Ty::List(_) | Ty::Tuple(_) => ty.parts().all(supported_input),
     Ty::Union(_) => ty.checked_python_value(),
-    Ty::Dict(key, value) if !output => **key == Ty::Str && supported(value, false),
-    Ty::Dict(..) | Ty::Set(..) | Ty::Range | Ty::MemoryView => {
-      output && ty.parts().all(|t| supported(t, true))
-    }
+    Ty::Dict(key, value) => **key == Ty::Str && supported_input(value),
+    Ty::Set(..) | Ty::Range | Ty::MemoryView => false,
     Ty::ByteArray => true,
     ty if ty.is_python() => true,
     _ => ty.scalar().is_some(),
@@ -25,7 +23,7 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
     for (i, ty) in f.params.iter().enumerate() {
       let callable = matches!(callables::payload(ty), Ty::Function(params, result)
         if !f.kernel && callables::validate(params, result, f.span).is_ok());
-      if !callable && !supported(ty, false) {
+      if !callable && !supported_input(ty) {
         return Err(format!(
           "cannot expose parameter {} of `{}` with type {ty} through a native Python extension. Use a supported value or a PyObject wrapper.",
           i + 1,
@@ -34,7 +32,7 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
       }
     }
     let (output, _) = f.python_result();
-    if !supported(output, true) {
+    if !output.python_output() {
       return Err(format!(
         "cannot return {} from `{}` through a native Python extension. Use a supported value or a PyObject wrapper.",
         output, f.name
@@ -151,7 +149,7 @@ pub(super) fn generate(
       .iter()
       .map(|ty| inputs.converter(out, ty))
       .collect::<Vec<_>>();
-    let (output, error) = f.python_result();
+    let (output, _) = f.python_result();
     let result = conversions.converter(output);
     if f.kernel {
       kernels::bindings(out, id, f);
@@ -220,7 +218,7 @@ pub(super) fn generate(
     } else {
       id
     };
-    python::return_value(out, &result, &format!("f{target}(0, values)"), error);
+    conversions.return_value(out, &result, &format!("f{target}(0, values)"), f);
     out.push_str("}\n");
     let named = params.names.len() > params.positional_only;
     if f.kernel {

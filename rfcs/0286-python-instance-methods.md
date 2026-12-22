@@ -83,8 +83,9 @@ to get binding. Assigning it directly to an instance leaves it unbound.
   overrides and `super()`. The body can call Python methods on its
   receiver. No Goo class, base list or implicit `super` is introduced.
 - Keep Python names, positional arguments, keyword checking and errors.
-  Combine with `#[python(defaults)]` and `#[python(raises)]` in any
-  order. A default may refer to the receiver. A stored bound method
+  Combine with `#[python(defaults)]` in either order. An outer `Result`
+  follows the [Python error rules](0187-python-result-errors.md).
+  A default may refer to the receiver. A stored bound method
   retains its instance as usual. The module does not retain instances
   on account of binding.
 - Goo calls, including calls from dependencies, supply the full argument

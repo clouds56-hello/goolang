@@ -6,33 +6,63 @@ pub const ValueError: i32 = 2;
 pub const BaseException: i32 = 3;
 pub fn issubclass() -> i32 { 4 }
 
-#[python(raises)]
 pub fn label(v1: str) -> Checked<int> { Result::Err(v1) }
 
-fn advance(n: i32?) { n! + 1 }
+pub fn advance(n: i32?) { n! + 1 }
 
-#[python(raises)]
+pub fn code(value: int) -> Result<int, int> {
+  if value < 0 { return Result::Err(value); }
+  value
+}
+
+pub fn callback() -> PyObject { PyObject::callback(code) }
+
+pub fn location() -> Result<i32, (str, int)> {
+  Result::Err(("file", 12n))
+}
+
+pub fn absent() -> Result<(), ()> { Result::Err(()) }
+
+struct Position { row: i32, name: str }
+enum InputError { Missing, Invalid(Position) }
+struct Retry { run: () => i32 }
+
+pub fn domain(n: i32) -> Result<i32, InputError> {
+  if n == 0 { return Result::Err(InputError::Missing); }
+  if n < 0 { return Result::Err(InputError::Invalid(Position { row: n, name: "tokens" })); }
+  n
+}
+
+pub fn domain_callback() -> PyObject { PyObject::callback(domain) }
+
+pub fn problems() -> Result<(), [Position]> {
+  Result::Err([Position { row: 7, name: "label" }])
+}
+
+pub fn opaque() -> Result<(), Retry> { Result::Err(Retry { run: () => 3 }) }
+
+pub fn combined(value: i32?, call: PyObject) -> Result<int, NoneError | PyObject> {
+  let n = value!;
+  invoke(call)!;
+  int(n)
+}
+
 pub fn advance_or_raise(n: i32?) -> Checked<i32> {
   advance(n).map_err(e => e.message)
 }
 
 fn invoke(callback: PyObject) -> Attempt<PyObject> = operator::call;
 
-#[python(raises)]
 pub fn run(callback: PyObject) -> Attempt<PyObject> { invoke(callback) }
 
-#[python(raises)]
 pub fn inferred(callback) { invoke(callback)! }
 
-#[python(raises)]
 pub fn reject(value: PyObject) -> Attempt<()> { Result::Err(value) }
 
-#[python(raises)]
 pub fn checked(ok: bool) -> Checked<()> {
   if ok { Result::Ok(()) } else { Result::Err("🦀\x00海") }
 }
 
-#[python(raises)]
 pub fn batch(size: int) -> Checked<([int], bytearray)> {
   let id = token_id(300, size)!;
   Result::Ok(([id, 0n], b"abc"))
@@ -45,7 +75,6 @@ pub fn internal() -> bool {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn call(
   prepare: PyObject, data: PyObject = prepare(), ok: bool = true,
 ) -> Checked<PyObject> {
@@ -56,5 +85,45 @@ pub fn call(
 macro pass($item: FunctionDecl) { $item.body }
 
 #[pass]
-#[python(raises)]
 pub fn annotation() -> Checked<int> { Result::Ok(42n) }
+
+fn read(call: PyObject) -> Checked<int> {
+  let n = call()$int;
+  if n < 0 { return Result::Err("negative"); }
+  n
+}
+
+pub fn delayed(call: PyObject, notify: PyObject) -> Checked<int> {
+  let saved = read(call);
+  notify();
+  let content = saved!;
+  content + 1n
+}
+
+pub fn managed(manager: PyObject, call: PyObject, notify: PyObject) -> Checked<int> {
+  with manager {
+    return delayed(call, notify)!;
+  }
+  -1n
+}
+
+pub fn mapped(call: PyObject, apply: PyObject) -> Checked<int> {
+  let saved = read(call);
+  let changed = saved.map(n => apply(n)$int);
+  changed!
+}
+
+pub fn remapped(call: PyObject, explain: PyObject) -> Checked<int> {
+  read(call).map_err(e => explain(e)$str)
+}
+
+pub fn discarded(call: PyObject, notify: PyObject) {
+  read(call);
+  notify();
+}
+
+pub fn observed(call: PyObject, notify: PyObject) -> bool {
+  let saved = read(call);
+  notify(saved.is_err());
+  saved.is_err()
+}

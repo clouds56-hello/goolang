@@ -105,7 +105,6 @@ fn read_adapter(model: PyObject, data: PyObject) -> Result<Adapters, str> {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn load_adapted_model(
   base: str, adapter: str, device: str = "cpu",
 ) -> Result<PyObject, str> {

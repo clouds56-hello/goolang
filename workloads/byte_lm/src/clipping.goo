@@ -19,7 +19,6 @@ fn environment(replay: bool) -> float {
   limit
 }
 
-#[python(raises)]
 pub fn set_max_grad_norm(model: PyObject, limit: float) -> Result<(), str> {
   if !valid(limit) { return Result::Err("expected a finite nonnegative gradient norm limit"); }
   model.goo_max_grad_norm = limit;

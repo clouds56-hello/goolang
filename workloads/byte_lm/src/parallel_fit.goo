@@ -105,7 +105,6 @@ impl Training {
   }
 }
 
-#[python(raises)]
 pub fn fine_tune_parallel(base: str, shards: [str], output: str) -> Result<(), str> {
   check_group()!;
   together(if shards.len() == i32(dist::get_world_size()) {

@@ -78,9 +78,9 @@ directory can use `--out-dir stubs`.
   prefix. Only defaults offered to Python get `= ...`. Do not evaluate
   expressions. Keep the receiver in a method's signature.
   [RFC 0289](0289-python-assigned-methods.md) adds a comment to
-  preserve instance binding for other Goo callers. A checked
-  error export returns its success type. Runtime exceptions are not
-  extra result types.
+  preserve instance binding for other Goo callers. Every exported
+  `Result<T, E>` shows its success type `T`. Runtime exceptions stay
+  outside the Python return annotation.
 - Describe scalar types with Python built-ins. Both Goo integer types
   map to `int`. Unit and `None` map to `None`. Keep the structure of
   lists, tuples, dictionaries, sets, unions, callbacks and live

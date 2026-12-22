@@ -59,8 +59,8 @@ files. Keep the vocabulary with the resulting weights.
 ## Rules
 
 - Implement a portable library in Goo. Each operation returns
-  `Result<T, str>`. Expose the same functions to Python via
-  `#[python(raises)]`. Pass the vocabulary as `bytes`. Keep model
+  `Result<T, str>`. Python callers receive `T` or a
+  [`ValueError`](0187-python-result-errors.md). Pass the vocabulary as `bytes`. Keep model
   input IDs as `[int]`, including across a Python call. No Python,
   PyTorch or foreign code dependency for preprocessing.
 - `train(data: bytes, limit: int = 512n)` returns the vocabulary.

@@ -156,7 +156,10 @@ fn expand(target: &mut Function, index: usize, width: usize) -> bool {
   for (reg, field) in uses {
     slots[reg as usize] = input + field;
   }
-  remove_fields(&mut target.body, input);
+  super::retain(
+    &mut target.body,
+    &|inst| !matches!(inst, Inst::Set(_, Op::Field(reg, _)) if *reg == input),
+  );
   locals::rename(&mut target.body, &slots);
   let Ty::Tuple(fields) = target.params.remove(index) else {
     unreachable!()
@@ -164,25 +167,4 @@ fn expand(target: &mut Function, index: usize, width: usize) -> bool {
   target.params.splice(index..index, fields);
   target.locals += shift;
   true
-}
-
-fn remove_fields(code: &mut Code, input: Reg) {
-  code.retain_mut(|inst| {
-    match inst {
-      Inst::Set(_, Op::Field(reg, _)) if *reg == input => return false,
-      Inst::If(_, a, b)
-      | Inst::Finally(a, b)
-      | Inst::TryPython {
-        body: a,
-        handler: b,
-        ..
-      } => {
-        remove_fields(a, input);
-        remove_fields(b, input);
-      }
-      Inst::Loop(inner) | Inst::With(_, _, inner) => remove_fields(inner, input),
-      _ => (),
-    }
-    true
-  });
 }

@@ -646,7 +646,6 @@ impl<'s> Parser<'s> {
         transparent,
         python_defaults,
         python_method,
-        python_raises,
         custom,
       } = self.attributes()?;
       if test
@@ -654,7 +653,6 @@ impl<'s> Parser<'s> {
         || transparent.is_some()
         || python_defaults.is_some()
         || python_method.is_some()
-        || python_raises.is_some()
         || !custom.is_empty()
       {
         return Err(start.error("an interface method only accepts `#[protocol]`"));
@@ -703,7 +701,6 @@ impl<'s> Parser<'s> {
       transparent,
       python_defaults,
       python_method,
-      python_raises,
       custom,
     } = self.attributes()?;
     self.macro_calls |= !custom.is_empty();
@@ -716,8 +713,7 @@ impl<'s> Parser<'s> {
     }
     let python = python_defaults
       .map(|span| (span, "defaults"))
-      .or_else(|| python_method.map(|span| (span, "method")))
-      .or_else(|| python_raises.map(|span| (span, "raises")));
+      .or_else(|| python_method.map(|span| (span, "method")));
     if let Some((span, option)) = python
       && (!public
         || self.text() != "fn"
@@ -943,7 +939,6 @@ impl<'s> Parser<'s> {
           attributes: custom,
           python_defaults: python_defaults.is_some(),
           python_method: python_method.is_some(),
-          python_raises: python_raises.is_some(),
           test,
           kernel,
           multi,

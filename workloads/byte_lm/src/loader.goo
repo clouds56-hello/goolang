@@ -40,14 +40,12 @@ impl Collator {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn make_collator(model: PyObject, pad_id: int = 0n) -> Result<PyObject, str> {
   let collator = Collator::new(model, pad_id)!;
   Result::Ok(PyObject::callback(collator.tokens))
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn make_supervised_collator(model: PyObject, pad_id: int = 0n) -> Result<PyObject, str> {
   let collator = Collator::new(model, pad_id)!;
   Result::Ok(PyObject::callback(collator.supervised))
@@ -117,7 +115,6 @@ impl TextCollator {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn make_text_collator(
   model: PyObject, pad_id: int = 0n, prompt_field: str = "prompt",
   completion_field: str = "completion", vocab: bytes = b"",

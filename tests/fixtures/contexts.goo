@@ -67,7 +67,6 @@ pub fn checked(manager: PyObject) -> i32 {
   42
 }
 
-#[python(raises)]
 pub fn checked_exit(manager: PyObject, call: PyObject, observe: PyObject) -> Result<int, PyObject> {
   with manager {
     let saved = PyObject::attempt(() => call()$int);
@@ -77,7 +76,6 @@ pub fn checked_exit(manager: PyObject, call: PyObject, observe: PyObject) -> Res
   -1n
 }
 
-#[python(raises)]
 pub fn unchecked_exit(manager: PyObject, call: PyObject) -> Result<int, PyObject> {
   with manager { return call()$int; }
   -1n
@@ -98,7 +96,6 @@ impl Handler {
   }
 }
 
-#[python(raises)]
 pub fn handle_python(
   manager: PyObject, call: PyObject, observe: PyObject, recover: bool,
 ) -> Result<i32, PyObject> {
@@ -109,7 +106,6 @@ pub fn handle_python(
   -1
 }
 
-#[python(raises)]
 pub fn handle_exit(manager: PyObject, observe: PyObject) -> Result<i32, PyObject> {
   with _ = (Handler { observe, recover: true }), manager {
     return 12;
@@ -117,7 +113,6 @@ pub fn handle_exit(manager: PyObject, observe: PyObject) -> Result<i32, PyObject
   -2
 }
 
-#[python(raises)]
 pub fn interrupted_transfer(
   manager: PyObject, observe: PyObject, record: PyObject, failure: PyObject, fail: bool,
 ) -> Result<i32, PyObject> {
@@ -144,7 +139,6 @@ impl Mixed {
   }
 }
 
-#[python(raises)]
 pub fn mixed_status(value: i32?, call: PyObject, observe: PyObject) -> Result<i32, str> {
   with (Mixed { observe }) {
     return value! + i32(call());
@@ -161,7 +155,6 @@ impl Typed {
   }
 }
 
-#[python(raises)]
 pub fn preserve_python(call: PyObject, observe: PyObject) -> Result<i32, str> {
   with (Typed { observe }) { return i32(call()); }
 }

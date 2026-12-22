@@ -17,13 +17,13 @@ mod version;
 pub use version::Version;
 
 use crate::{
-  ir::{Function, Program, PythonDefaults},
+  ir::{Function, Op, Program, PythonDefaults},
   syntax::Host,
   types::Ty,
 };
 use assembler::{Assembler, Byte::*, Label};
 use marshal::{Code, Constant, Literal};
-use std::{collections::BTreeMap, ffi::OsString};
+use std::{collections::BTreeMap, ffi::OsString, rc::Rc};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -86,6 +86,8 @@ fn emit_module(
     "len",
     "str",
     "type",
+    "issubclass",
+    "BaseException",
     "AssertionError",
     "IndexError",
     "OverflowError",
@@ -100,14 +102,6 @@ fn emit_module(
   module.literal(Literal::None);
   module.asm.op(Call, 1);
   module.store_name("$NoneType");
-  if program
-    .functions
-    .iter()
-    .any(|f| f.python_result().1 == Some(&Ty::PyObject))
-  {
-    module.load_name("BaseException");
-    module.store_name("$BaseException");
-  }
   module.int(0);
   module.literal(Literal::None);
   let sys = module.name("sys");
@@ -125,10 +119,31 @@ fn emit_module(
   }
   module.link_files(program)?;
   let callbacks = program.python_callbacks();
+  let fallible: Rc<[bool]> = program
+    .functions
+    .iter()
+    .map(|f| f.result.result_parts().is_some())
+    .collect();
+  let mut as_value = vec![false; fallible.len()];
+  if fallible.contains(&true) {
+    module.define_failure();
+    program.visit_ops(|op| {
+      if let Op::Closure(id, _) = op {
+        as_value[*id] = true;
+      }
+    });
+    for function in &program.functions {
+      if let PythonDefaults::Initializers(defaults) = &function.python_defaults {
+        for default in defaults {
+          as_value[default.function] = true;
+        }
+      }
+    }
+  }
   if let Some(imports) = &program.python_imports {
     // An attempt can occur under any branch, loop or manager. Bind
     // Exception before a Python import or public name can shadow it.
-    for name in ["repr", "isinstance", "issubclass", "callable", "Exception"] {
+    for name in ["repr", "isinstance", "callable", "Exception"] {
       module.load_name(name);
       module.store_name(&format!("${name}"));
     }
@@ -156,6 +171,9 @@ fn emit_module(
       false,
     );
     let mut flow = emit::Flow::default();
+    f.fallible = fallible.clone();
+    f.split_results(function);
+    f.returns_result = fallible[id] && !callbacks.contains(&id);
     if callbacks.contains(&id) {
       let params = Parameters::new(function);
       f.code.positional_only = params.positional_only as u32 + 1;
@@ -168,7 +186,7 @@ fn emit_module(
         f.code.parameter_names.push(hidden);
         f.code.parameter_names.extend(params.names);
       }
-      flow.callback = Some(function.python_result());
+      flow.callback = Some(function);
     }
     f.block(&function.body, &mut flow);
     // A public Goo declaration can shadow a builtin in the module.
@@ -194,9 +212,12 @@ fn emit_module(
     module.link_translations(&f)?;
     module.link_hex_checks(&f)?;
     module.define(&internal, f.finish_recording(listing.as_deref_mut())?);
+    if fallible[id] && as_value[id] {
+      module.define_result_adapter(function, id)?;
+    }
     if function.public || program.entry == Some(id) {
       inputs.prepare(&mut module, &function.params)?;
-      let public = wrapper(function, &internal, version, &inputs);
+      let public = wrapper(function, &internal, version, &inputs, &fallible);
       module.link_python_results(&public)?;
       module.define_with_defaults(
         &function.name,
@@ -254,6 +275,7 @@ fn wrapper(
   internal: &str,
   version: Version,
   inputs: &inputs::Inputs,
+  fallible: &[bool],
 ) -> Builder {
   let count = function.params.len() as u32;
   let mut f = Builder::new(version, &function.name, count, count, false);
@@ -276,7 +298,7 @@ fn wrapper(
       f.literal(Literal::Ellipsis);
       f.asm.op(IsOp, 0);
       f.asm.jump(PopJumpIfFalse, provided);
-      f.global(&format!("$f{}", default.function), true);
+      f.global(&emit::value_entry(default.function, fallible), true);
       f.literal(Literal::None);
       for &slot in &default.inputs {
         f.load(slot as u32);
@@ -286,28 +308,33 @@ fn wrapper(
       f.asm.mark(provided);
     }
   }
-  let flags = if let PythonDefaults::Bound { entry, count } = &function.python_defaults {
-    f.global(&format!("$f{entry}"), true);
-    *count as u32
-  } else {
-    f.global(internal, true);
-    0
+  let call = |f: &mut Builder| {
+    let flags = if let PythonDefaults::Bound { entry, count } = &function.python_defaults {
+      f.global(&format!("$f{entry}"), true);
+      *count as u32
+    } else {
+      f.global(internal, true);
+      0
+    };
+    f.literal(Literal::None);
+    for i in 0..count {
+      f.load(i);
+    }
+    for i in count - flags..count {
+      f.load(i);
+      f.literal(Literal::Ellipsis);
+      f.asm.op(IsOp, 1);
+    }
+    f.asm.op(Call, count + flags + 1);
   };
-  f.literal(Literal::None);
-  for i in 0..count {
-    f.load(i);
-  }
-  for i in count - flags..count {
-    f.load(i);
-    f.literal(Literal::Ellipsis);
-    f.asm.op(IsOp, 1);
-  }
-  f.asm.op(Call, count + flags + 1);
   let (result, error) = function.python_result();
+  if let Some(error) = error {
+    f.call_export(function, error, call);
+  } else {
+    call(&mut f);
+  }
   if result.has_python_union() {
-    f.callback_result(result, error);
-  } else if let Some(error) = error {
-    f.unwrap_export(error);
+    f.snapshot_result(result);
   }
   f.asm.op(ReturnValue, 0);
   f
@@ -325,6 +352,9 @@ struct Builder {
   literals: BTreeMap<Literal, u32>,
   names: BTreeMap<String, u32>,
   result_types: std::collections::BTreeSet<(Transfer, Ty)>,
+  fallible: Rc<[bool]>,
+  returns_result: bool,
+  result_tags: BTreeMap<u32, u32>,
 }
 
 impl Builder {
@@ -351,6 +381,9 @@ impl Builder {
       literals: BTreeMap::new(),
       names: BTreeMap::new(),
       result_types: Default::default(),
+      fallible: Default::default(),
+      returns_result: false,
+      result_tags: BTreeMap::new(),
     };
     // Reserve co_consts[0] for the optional docstring.
     builder.constant(Literal::None);
@@ -502,7 +535,13 @@ impl Builder {
     self.literal(Literal::Text(text.to_owned()));
   }
   fn load(&mut self, local: u32) {
-    self.asm.op(LoadFastCheck, local);
+    if let Some(&tag) = self.result_tags.get(&local) {
+      self.asm.op(LoadFastCheck, tag);
+      self.asm.op(LoadFastCheck, local);
+      self.asm.op(BuildTuple, 2);
+    } else {
+      self.asm.op(LoadFastCheck, local);
+    }
   }
 
   fn define(&mut self, name: &str, function: Code) {
@@ -538,33 +577,50 @@ impl Builder {
     }
   }
 
-  // The outer result stays in a private wrapper local. Goo calls use
-  // the original function directly and keep both the tag and payload.
-  fn unwrap_export(&mut self, error: &Ty) {
-    let result = self.code.locals;
+  fn store_temp(&mut self) -> u32 {
+    let slot = self.code.locals;
     self.code.locals += 1;
-    self.asm.op(StoreFast, result);
-    let field = |f: &mut Self, index| {
-      f.load(result);
-      f.int(index);
-      f.asm.op(BinarySubscript, 0);
-    };
+    self.asm.op(StoreFast, slot);
+    slot
+  }
+
+  fn unwrap_export(&mut self, function: &Function, error: &Ty) {
+    let result = self.store_temp();
     let success = self.asm.label();
-    field(self, 0);
-    self.int(0);
-    self.asm.op(CompareOp, emit::EQ);
-    self.asm.jump(PopJumpIfTrue, success);
-    if *error == Ty::Str {
-      self.global("$ValueError", true);
-      field(self, 1);
-      self.asm.op(Call, 1);
-    } else {
+    self.field(result, 0);
+    self.asm.op(ToBool, 0);
+    self.asm.jump(PopJumpIfFalse, success);
+    self.field(result, 1);
+    self.raise_export(function, error);
+    self.asm.mark(success);
+    self.field(result, 1);
+  }
+
+  // Convert only the active error arm. In particular a widened Python
+  // exception must retain its identity and the traceback of the caller.
+  fn raise_export(&mut self, function: &Function, error: &Ty) {
+    let value = self.store_temp();
+    if let Ty::Union(arms) = error {
+      for (tag, arm) in arms.iter().enumerate() {
+        let next = self.asm.label();
+        self.field(value, 0);
+        self.int(tag as i64);
+        self.asm.op(CompareOp, emit::EQ);
+        self.asm.jump(PopJumpIfFalse, next);
+        self.field(value, 1);
+        self.raise_export(function, arm);
+        self.asm.mark(next);
+      }
+      self.raise("$TypeError", "invalid Result error tag");
+      return;
+    }
+    if *error == Ty::PyObject {
       // raise accepts classes too. Only allow real instances, even if
       // the object's __class__ property pretends to be an exception.
       let valid = self.asm.label();
       self.global("$issubclass", true);
       self.global("$type", true);
-      field(self, 1);
+      self.load(value);
       self.asm.op(Call, 1);
       self.global("$BaseException", false);
       self.asm.op(Call, 2);
@@ -574,11 +630,25 @@ impl Builder {
         "expected an exception instance in Result::Err",
       );
       self.asm.mark(valid);
-      field(self, 1);
+      self.load(value);
+    } else {
+      self.global("$ValueError", true);
+      if error.is_none_error() {
+        self.field(value, 0);
+      } else if error.python_output() {
+        self.load(value);
+        self.snapshot_result(error);
+      } else if let Some(id) = function.python_error_format(error) {
+        self.global(&format!("$f{id}"), true);
+        self.literal(Literal::None);
+        self.load(value);
+        self.asm.op(Call, 2);
+      } else {
+        self.text(&format!("Goo error of type {error}"));
+      }
+      self.asm.op(Call, 1);
     }
     self.asm.op(RaiseVarargs, 1);
-    self.asm.mark(success);
-    field(self, 1);
   }
 
   fn raise(&mut self, exception: &str, message: &str) {

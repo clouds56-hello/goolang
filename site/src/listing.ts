@@ -94,7 +94,7 @@ function block(items: unknown[], indent: string): string {
       case "Loop":
         return indent + "Loop" + nested(args);
       case "With":
-        return indent + `With v${args[0]}` + (args[1] === null ? "" : " as v" + args[1]) + nested(args[2]);
+        return indent + "With " + (args[1] === null ? "" : `v${args[1]} = `) + `v${args[0]}` + nested(args[2]);
       case "Finally":
         return indent + "Try" + nested(args[0]) + " Finally" + nested(args[1]);
       case "TryPython":
@@ -109,8 +109,9 @@ export function instructions(ir: Artifacts["ir"], index: number) {
   const fn = ir.functions[index];
   const contract = ir.type_requirements?.find(item => item.function === index);
   const signature = contract?.signature ?? `fn ${fn.name}(${fn.params.map(value).join(", ")}) -> ${value(fn.result)}`;
+  const results = fn.result_slots?.map(reg => "v" + reg).join(", ");
   return `${signature}
-  // ${fn.locals} locals
+  // ${fn.locals} locals${results ? " · Result slots " + results : ""}
 ${block(fn.body, "  ")}`;
 }
 

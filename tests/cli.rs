@@ -1101,6 +1101,7 @@ fn readme_and_language_guide_examples() {
     "[\"Ada\", \"Lin\"] 3 4\n",
     "MINA None\ntrue true true\n",
     "value 7\nnegative\n",
+    "finished reading\nResult::Ok(3)\nfinished reading\nResult::Err(\"missing draft\")\n",
     "80\n0\n0\n",
     "north 3 12\n",
     "12 0\n",

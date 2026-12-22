@@ -110,6 +110,7 @@ pub(super) fn expression(op: &Op) -> String {
     Op::Invoke(f, args) => format!("invoke(r[{f}], {}, {})", args.len(), values(None, args)),
     Op::Pack(fields) => format!("pack({}, {})", values(None, fields), fields.len()),
     Op::Field(a, field) => format!("data(r[{a}])[{field}]"),
+    Op::TakePayload(a) => format!("data(r[{a}])[1]"),
     Op::TupleIndex(a, i, width) => format!("tuple_index(r[{a}], r[{i}], {width})"),
     Op::TupleFields {
       source,

@@ -76,8 +76,9 @@ return type or a `Result` with a suitable error type.
   have the same type. Preserve evaluation order and cleanup. A returned
   failure visits each active Goo exit until handled. A Python exception follows
   exceptional cleanup until a checked boundary captures it.
-- Retain checked Python bindings, `PyObject::attempt` and
-  `#[python(raises)]`. An unhandled host exception keeps its original
+- Retain checked Python bindings and `PyObject::attempt`. At a Python
+  entry point, apply [automatic error translation](0187-python-result-errors.md).
+  An unhandled host exception keeps its original
   identity. A backend can optimize propagation only where all effects,
   including exception handling and manager exits, agree.
 

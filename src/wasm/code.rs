@@ -441,6 +441,10 @@ impl<'code> Codegen<'_, 'code> {
           ..WORD
         });
       }
+      Op::TakePayload(r) => {
+        w.local_get(*r).i32_load(MemArg { offset: 4, ..WORD });
+        w.local_get(self.frame).i32_const(0).i32_store(slot(*r));
+      }
       Op::TupleIndex(tuple, index, width) => {
         // Unlike a list, a packed tuple has no leading length word.
         // The unsigned comparison also rejects negative indexes.

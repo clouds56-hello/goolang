@@ -136,7 +136,13 @@ impl Builder {
     self.asm.op(PushExcInfo, 0);
     match context {
       Context::Goo(cleanup) => {
-        self.block(cleanup, &mut Flow::default());
+        self.block(
+          cleanup,
+          &mut Flow {
+            pending_exception: true,
+            ..Flow::default()
+          },
+        );
         self.asm.op(Reraise, 2);
         self.protect_contexts(&flow.managers);
       }

@@ -98,7 +98,6 @@ fn check_options(
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn make_decoder(
   vocab_size: int, width: int = 64n, heads: int = 4n, layers: int = 2n,
   ff_width: int = 128n, max_length: int = 512n, compact_attention: bool = false,

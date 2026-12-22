@@ -138,7 +138,7 @@ The expanded code must follow the [kernel rules](kernels.md) if the
 function has `#[kernel]`. A trace that prints cannot run inside a kernel.
 
 The built-in attributes [`#[python(defaults)]`](python.md#offer-defaults-to-python-callers)
-and [`#[python(raises)]`](python.md#return-a-checked-error-to-python)
+and [`#[python(method)]`](python.md#move-one-method-from-a-python-class)
 control a function's Python entry point. A declaration macro on the
 same function wraps its body. If an existing macro call uses one of
 these exact spellings, qualify the macro or import it under an alias.

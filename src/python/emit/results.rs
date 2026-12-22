@@ -44,12 +44,8 @@ impl Builder {
     Ok(())
   }
 
-  // Only the adapter unwraps errors. Ordinary calls retain their
-  // tagged result. Copy mutable fields even when the value was captured.
-  pub(in crate::python) fn callback_result(&mut self, ty: &Ty, error: Option<&Ty>) {
-    if let Some(error) = error {
-      self.unwrap_export(error);
-    }
+  // Copy mutable fields even when the value was captured.
+  pub(in crate::python) fn snapshot_result(&mut self, ty: &Ty) {
     if Transfer::ToPython.needs_conversion(ty) {
       let slot = self.code.locals;
       self.code.locals += 1;

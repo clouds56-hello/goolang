@@ -1,4 +1,4 @@
-fn advance(n: i32?) {
+pub fn advance(n: i32?) {
   n! + 1
 }
 

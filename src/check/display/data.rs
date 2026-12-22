@@ -37,7 +37,16 @@ impl Builder<'_, '_> {
         }
         self.emit(Inst::Trap("invalid enum tag"));
       }
-      _ => unreachable!(),
+      _ => {
+        // A Python boundary can also request a diagnostic for a
+        // container of records, such as a list of validation errors.
+        let value = Value {
+          reg: input,
+          ty: ty.clone(),
+        };
+        let text = self.render_value(value, false, span)?;
+        self.emit(Inst::Return(text.reg));
+      }
     }
     Ok(())
   }

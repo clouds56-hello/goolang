@@ -231,6 +231,22 @@ impl Ty {
     }
   }
 
+  /// Values that can be returned to Python by both hosted backends.
+  pub(crate) fn python_output(&self) -> bool {
+    match self {
+      Self::List(_) | Self::Tuple(_) | Self::Dict(..) | Self::Set(..) => {
+        self.parts().all(Self::python_output)
+      }
+      Self::ByteArray | Self::Range | Self::MemoryView => true,
+      Self::Union(_) => self.checked_python_value(),
+      _ => self.is_python() || self.scalar().is_some(),
+    }
+  }
+
+  pub(crate) fn is_none_error(&self) -> bool {
+    matches!(self, Self::Struct(name, _) if name.as_str() == "NoneError")
+  }
+
   // Attribute and item reads keep mutable objects live. A converted
   // list, dictionary or byte array would silently lose later writes.
   pub(crate) fn live_python_read(&self) -> bool {

@@ -128,6 +128,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         Op::Copy(a)
         | Op::Unary(_, a)
         | Op::Field(a, _)
+        | Op::TakePayload(a)
         | Op::TupleFields { source: a, .. }
         | Op::TupleRepeat { source: a, .. }
         | Op::Format(_, a)
@@ -227,21 +228,24 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
   }
 }
 
-#[derive(Default, Clone, Copy)]
-struct Interval {
+#[derive(Default)]
+struct Interval<'a> {
   first: usize,
   last: usize,
+  // Only an actual read can release a value. A cleanup or loop back
+  // edge can keep it live through the final instruction of a block.
+  payload: Option<&'a mut Op>,
 }
 
-struct Scan {
+struct Scan<'a> {
   clock: usize,
   first_temp: Reg,
-  intervals: Vec<Interval>,
+  intervals: Vec<Interval<'a>>,
   order: Vec<Reg>,
 }
 
-impl Scan {
-  fn block(&mut self, code: &mut [Inst], entered: usize, inputs: &mut Vec<Reg>) {
+impl<'a> Scan<'a> {
+  fn block(&mut self, code: &'a mut [Inst], entered: usize, inputs: &mut Vec<Reg>) {
     for inst in code {
       self.clock += 1;
       registers(inst, |&mut reg| {
@@ -256,17 +260,29 @@ impl Scan {
           inputs.push(reg);
         }
         interval.last = self.clock;
+        interval.payload = None;
       });
       match inst {
+        Inst::Set(_, op) => {
+          if let Op::Field(reg, 1) = *op {
+            self.intervals[reg as usize].payload = Some(op);
+          }
+        }
         Inst::With(_, _, body) => self.block(body, entered, inputs),
         Inst::Finally(body, cleanup) => {
           // An exit can run at any transfer in the body. Keep the receiver
           // and cleanup temporaries separate from every pending result.
+          let mut retained = Vec::new();
+          super::walk(cleanup, &mut |inst| {
+            registers(inst, |reg| retained.push(*reg));
+          });
           self.block(cleanup, entered, inputs);
           self.block(body, entered, inputs);
-          super::walk(cleanup, &mut |inst| {
-            registers(inst, |reg| self.intervals[*reg as usize].last = self.clock);
-          });
+          for reg in retained {
+            let interval = &mut self.intervals[reg as usize];
+            interval.last = self.clock;
+            interval.payload = None;
+          }
         }
         Inst::If(_, yes, no)
         | Inst::TryPython {
@@ -285,6 +301,7 @@ impl Scan {
             // back edge, including continue from an inner conditional.
             let interval = &mut self.intervals[reg as usize];
             interval.last = self.clock;
+            interval.payload = None;
             if interval.first < entered {
               inputs.push(reg);
             }
@@ -307,17 +324,26 @@ pub(super) fn compact(function: &mut Function) {
   let mut scan = Scan {
     clock: 0,
     first_temp,
-    intervals: vec![Interval::default(); function.locals as usize],
+    intervals: (0..function.locals).map(|_| Interval::default()).collect(),
     order: Vec::new(),
   };
   scan.block(&mut function.body, 0, &mut Vec::new());
 
   // Each heap entry records the last instruction using this slot.
-  let mut occupied = BinaryHeap::<Reverse<(usize, Reg)>>::new();
+  // A slot has one storage layout throughout a function. In particular,
+  // an unrelated tuple cannot inherit the tag of an earlier Result.
+  let mut pools = [const { BinaryHeap::<Reverse<(usize, Reg)>>::new() }; 2];
   let mut slots = (0..function.locals).collect::<Vec<_>>();
   let mut next = first_temp;
   for reg in scan.order {
-    let range = scan.intervals[reg as usize];
+    let split = function.result_slots.binary_search(&reg).is_ok();
+    let occupied = &mut pools[usize::from(split)];
+    let range = &mut scan.intervals[reg as usize];
+    // A reserved Result slot can outlive the last reference to its
+    // payload by many calls. Drop that root as soon as the read is final.
+    if split && let Some(op) = range.payload.take() {
+      *op = Op::TakePayload(reg);
+    }
     let slot = if let Some(&Reverse((last, slot))) = occupied.peek()
       && last < range.first
     {
@@ -330,6 +356,11 @@ pub(super) fn compact(function: &mut Function) {
     slots[reg as usize] = slot;
     occupied.push(Reverse((range.last, slot)));
   }
+  for slot in &mut function.result_slots {
+    *slot = slots[*slot as usize];
+  }
+  function.result_slots.sort_unstable();
+  function.result_slots.dedup();
   function.locals = next;
   rename(&mut function.body, &slots);
 }

@@ -9,7 +9,6 @@ use tensors::modes::ModuleModes;
 type OnBatch = (Tensor, Tensor) => ();
 
 #[python(defaults)]
-#[python(raises)]
 pub fn evaluate(
   model, batches, on_batch = None, loss_chunk_size: int = 0n, project_targets_only: bool = false,
 ) -> Result<EpochReport, str> {

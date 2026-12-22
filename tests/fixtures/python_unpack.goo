@@ -130,7 +130,6 @@ fn apply(n: int, x: Object, y: Object) -> int {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn from_static(
   ((a, b), i): (Object, int), capture: Object = PyObject::callback(() => (a, b, i)),
 ) -> Result<Object, str> {

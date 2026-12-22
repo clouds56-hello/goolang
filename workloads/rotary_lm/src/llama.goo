@@ -126,7 +126,6 @@ impl Llama {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn from_llama(
   config: PyObject, weights: PyObject,
   compact_attention: bool = false, checkpoint_blocks: bool = false,
@@ -155,7 +154,6 @@ impl Dimensions {
   }
 }
 
-#[python(raises)]
 pub fn llama_state_dict(model: PyObject) -> Result<PyObject, str> {
   let config = model.config;
   if "lora_rank" in config {

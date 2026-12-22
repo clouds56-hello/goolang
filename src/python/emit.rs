@@ -2,6 +2,7 @@ mod casing;
 mod character;
 mod complex;
 mod contexts;
+mod failures;
 mod files;
 mod hex;
 mod limits;
@@ -15,6 +16,7 @@ use crate::{
   link::temporaries,
   syntax::{Binary, Unary},
 };
+pub(super) use failures::value_entry;
 use goo_runtime::{Access, Collection, Kind, Primitive, Sequence, TextPattern, TextSource};
 
 // CPython's BINARY_OP arguments from opcode.h.
@@ -114,7 +116,10 @@ pub(super) fn write_function(version: Version) -> Result<Code> {
 pub(super) struct Flow<'code> {
   loops: Vec<(Label, Label, usize)>,
   managers: Vec<contexts::Manager<'code>>,
-  pub(super) callback: Option<(&'code Ty, Option<&'code Ty>)>,
+  // Exceptional cleanup keeps the active exception above the stack
+  // height to which a failing cleanup will unwind.
+  pending_exception: bool,
+  pub(super) callback: Option<&'code Function>,
 }
 
 impl Builder {
@@ -124,9 +129,16 @@ impl Builder {
     } else {
       temporaries::releases(code)
     };
+    let plan = failures::Plan::new(self, code);
     for (index, inst) in code.iter().enumerate() {
+      if plan.emit(self, index, inst, flow) {
+        continue;
+      }
       match inst {
         Inst::Set(dest, op) => {
+          if self.set_result(*dest, op, flow) {
+            continue;
+          }
           let mut last = release.remove(&index).unwrap_or_default();
           self.expression(*dest, op, &mut last);
           self.asm.op(StoreFast, *dest);
@@ -197,9 +209,17 @@ impl Builder {
         }
         Inst::Return(r) => {
           self.leave_contexts(flow, 0);
-          self.load(*r);
-          if let Some((ty, error)) = flow.callback {
-            self.callback_result(ty, error);
+          if self.returns_result {
+            self.return_result(*r);
+          } else {
+            self.load(*r);
+            if let Some(callback) = flow.callback {
+              let (ty, error) = callback.python_result();
+              if let Some(error) = error {
+                self.unwrap_export(callback, error);
+              }
+              self.snapshot_result(ty);
+            }
           }
           self.asm.op(ReturnValue, 0);
           self.protect_contexts(&flow.managers);
@@ -715,13 +735,9 @@ impl Builder {
         }
       }
       Op::Binary(op, a, b) => self.binary(*op, *a, *b),
-      Op::Call(id, args) => {
-        self.global(&format!("$f{id}"), true);
-        self.literal(Literal::None);
-        self.arguments(args);
-      }
+      Op::Call(id, args) => self.direct_call(*id, args),
       Op::Closure(id, captures) => {
-        self.global(&format!("$f{id}"), false);
+        self.global(&value_entry(*id, &self.fallible), false);
         self.pack(captures, 1);
       }
       Op::Invoke(closure, args) => {
@@ -731,6 +747,10 @@ impl Builder {
       }
       Op::Pack(fields) => self.pack(fields, 0),
       Op::Field(value, index) => self.field(*value, *index),
+      Op::TakePayload(value) => {
+        self.field(*value, 1);
+        self.asm.op(DeleteFast, *value);
+      }
       Op::ListWithCapacity(_) => self.asm.op(BuildList, 0),
       Op::ListWithPrefix(source, _) | Op::ArrayWithPrefix(source, _) => {
         // CPython grows native containers as items arrive. Only the
@@ -1324,6 +1344,12 @@ impl Builder {
     self.load(b);
   }
 
+  fn direct_call(&mut self, id: usize, args: &[Reg]) {
+    self.global(&format!("$f{id}"), true);
+    self.literal(Literal::None);
+    self.arguments(args);
+  }
+
   fn arguments(&mut self, args: &[Reg]) {
     for &r in args {
       self.load(r);
@@ -1339,6 +1365,11 @@ impl Builder {
   }
 
   pub(super) fn field(&mut self, r: Reg, index: u32) {
+    if let Some(&tag) = self.result_tags.get(&r) {
+      debug_assert!(index <= 1);
+      self.asm.op(LoadFastCheck, if index == 0 { tag } else { r });
+      return;
+    }
     self.load(r);
     self.int(i64::from(index));
     self.asm.op(BinarySubscript, 0);

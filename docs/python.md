@@ -133,8 +133,8 @@ type, leaving out `-> T` normally means `()`.
 
 In both cases, a body that uses [postfix `!`](language.md#propagating-a-failure)
 without a result annotation infers a Goo `Result`. This includes an
-unannotated Python callback passed to a checked binding. The function
-can use `#[python(raises)]` when the inferred error type is `str` or `PyObject`.
+unannotated Python callback passed to a checked binding. Python callers
+receive [the success value or an exception](#return-a-checked-error-to-python).
 
 Python lists, dictionaries, tensors and other objects keep their
 identity when passed through these parameters. For example,
@@ -2402,8 +2402,8 @@ Passing `[2]` reaches the body and raises `ValueError("expected two tokens")`.
 An outer `Result<T, str>` returns the success value or raises `ValueError`.
 With `Result<T, PyObject>` an error carries the original exception
 instance. A different object raises `TypeError`. A direct Goo call
-keeps its `Result`. For an ordinary exported function, use
-[`#[python(raises)]`](#return-a-checked-error-to-python).
+keeps its `Result`. The [same convention](#return-a-checked-error-to-python)
+applies to ordinary exported functions.
 
 ## Python names that are Goo keywords
 
@@ -2474,8 +2474,8 @@ To let a Goo manager handle Python exceptions, declare its
 `Result<(), PyObject>` or use an error union containing `PyObject`.
 An escaping Python `Exception` becomes `Err(error)` with the original
 exception object. Return `Ok(())` to recover, or return `Err(error)`
-to forward it as a Goo failure. A `#[python(raises)]` export raises
-that failure when control returns to Python.
+to forward it as a Goo failure. If the failure reaches the Python
+caller, the exported function raises the original exception.
 
 Other Goo exits still run during Python unwinding. A status hook sees
 only the Goo outcome in that case. With no Goo failure it sees `Ok(())`,
@@ -2652,13 +2652,13 @@ and [the installed trainer](../workloads/byte_lm/README.md#run-from-a-python-env
 
 ## Return a checked error to Python
 
-Use `#[python(raises)]` on a public function returning `Result`. A
-Goo caller can still match the result or use `!`. Bytecode and
-extension clients receive the success value directly. A string
-error becomes a `ValueError` carrying the original message.
+Return `Result<T, E>` from a public function. A Goo caller can match
+the result, [save it](language.md#saving-a-result) or use `!`.
+Python callers receive `T` on success and an exception on failure.
+This is automatic for bytecode, native extensions, bound methods and
+callbacks, including when Goo infers the result type.
 
 ```rust
-#[python(raises)]
 #[python(defaults)]
 pub fn token_id(id: int, size: int = 256n) -> Result<int, str> {
   if id < 0 || id >= size {
@@ -2685,18 +2685,25 @@ else:
   raise AssertionError("missing token error")
 ```
 
-For a [checked Python call](#recover-from-python-exceptions), keep
-`PyObject` as the error type. Returning `Result::Err(error)` from an
-annotated function raises the same exception instance. A class or
-any other value that is not an exception instance raises `TypeError`.
-These rules apply to the outer result only. An exception raised
-while evaluating a default or running the body still propagates.
+| Goo error type | What Python receives |
+| --- | --- |
+| `str` | `ValueError(message)` |
+| `NoneError` | `ValueError(error.message)`, for example `ValueError("n is None")` |
+| `PyObject` | The original exception instance, or `TypeError` for a class or other invalid value |
+| An error union | The exception for the active member |
+| Another Python-compatible value | `ValueError(value)` with one argument, even for a tuple |
+| A Goo record or enum | `ValueError` with the displayed error, or a message naming its type if it cannot be displayed |
 
-Choose a non-generic package-level `pub fn` with a Goo body. Use
-`map_err` inside the function to turn a domain-specific error into
-a message. A native extension requires a [supported success type](#compile-a-python-extension).
-Keep the usual callback, Wasm and C interfaces. See
-[RFC 0187](../rfcs/0187-python-result-errors.md) and the
+Use `map_err` to choose a stable public message. Only the outer
+`Result` is translated. A native extension still requires a
+[supported success type](#compile-a-python-extension). A generated
+stub shows `T`. Wasm and C callers receive the full `Result`.
+
+An exception raised while evaluating a default or running the body
+still propagates. Use a [checked Python call](#recover-from-python-exceptions)
+to turn an incoming exception into a value you can inspect in Goo.
+Returning that error as `PyObject` raises the same instance back to
+Python. See [RFC 0187](../rfcs/0187-python-result-errors.md) and the
 [shared client](../tests/fixtures/python_raises.py).
 
 ## Generate type declarations for Python callers

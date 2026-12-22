@@ -237,10 +237,15 @@ pub struct Function {
   /// Bind the first input when a Python class exposes this function.
   #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub python_method: bool,
-  /// Unwrap the outer Result only when called from a Python host.
-  #[serde(skip_serializing_if = "std::ops::Not::not")]
-  pub python_raises: bool,
+  /// Goo display helpers used only when a Python caller receives a
+  /// domain error without a direct Python representation.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub python_error_formats: Vec<(Ty, usize)>,
   pub result: Ty,
+  /// Locals that always hold the two fields of an outer Result, including
+  /// across copies and branch joins. The Python emitter can keep them apart.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub result_slots: Vec<Reg>,
   /// Includes the implicit environment and parameters.
   pub locals: u32,
   pub body: Code,
@@ -260,15 +265,18 @@ impl Function {
   }
 
   pub(crate) fn python_result(&self) -> (&Ty, Option<&Ty>) {
-    if self.python_raises {
-      let (success, error) = self
-        .result
-        .result_parts()
-        .expect("validated Python Result export");
-      (success, Some(error))
-    } else {
-      (&self.result, None)
+    match self.result.result_parts() {
+      Some((value, error)) => (value, Some(error)),
+      None => (&self.result, None),
     }
+  }
+
+  pub(crate) fn python_error_format(&self, ty: &Ty) -> Option<usize> {
+    self
+      .python_error_formats
+      .iter()
+      .find(|(error, _)| error == ty)
+      .map(|(_, id)| *id)
   }
 }
 
@@ -388,6 +396,9 @@ pub enum Op {
   Invoke(Reg, Vec<Reg>),
   Pack(Vec<Reg>),
   Field(Reg, u32),
+  /// Read field 1 of a checked result and release its dead local. A
+  /// payload can retain a whole tuple of tensors after destructuring.
+  TakePayload(Reg),
   /// Checked access to a packed tuple. The width comes from the static type.
   TupleIndex(Reg, Reg, u32),
   /// Both tuple widths are fixed by their types, in fields.

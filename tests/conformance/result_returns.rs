@@ -3,6 +3,7 @@ use super::expect;
 #[test]
 fn propagation_guide() {
   super::expect_guide(include_str!("../../rfcs/0299-failure-propagation.md"));
+  super::expect_guide(include_str!("../../rfcs/0302-python-result-propagation.md"));
 }
 
 #[test]
@@ -274,5 +275,140 @@ fn stored_errors_continue_and_propagation_runs_cleanup_innermost_first() {
     }
     "#,
     "+ 1readsaved true+ 2- 2- 1Result::Err(\"missing\")\n+ 1readsaved false+ 2after- 2- 1Result::Ok(1)\n",
+  );
+}
+
+#[test]
+fn delayed_propagation_preserves_effects_and_allows_earlier_transfers() {
+  expect(
+    r#"
+    fn read(n: i32) -> Result<i32, str> {
+      print("read");
+      if n < 0 { return Result::Err("negative"); }
+      n
+    }
+    fn delayed(n: i32) -> Result<i32, str> {
+      let saved = read(n);
+      print(" finished ");
+      let content = saved!;
+      content + 1
+    }
+    fn tail(n: i32) -> Result<i32, str> {
+      let saved = read(n);
+      print(" tail ");
+      saved
+    }
+    fn mapped(n: i32) -> Result<i32, str> {
+      let saved = read(n);
+      let first = saved.map(x => x + 2);
+      let second = first.map(x => x * 2);
+      second!
+    }
+    fn callback() -> (i32) => i32 {
+      print(" build ");
+      n => n + 1
+    }
+    fn eager(n: i32) -> Result<i32, str> { read(n).map(callback()) }
+    fn choose(n: i32, other: i32) -> Result<i32, str> {
+      let saved = read(n);
+      if other == 0 { return 8; }
+      if other < 0 { return Result::Err("later"); }
+      let value = read(other)!;
+      let content = saved!;
+      assert(saved.is_ok());
+      value + content
+    }
+    fn main() {
+      println(delayed(-1));
+      println(delayed(41));
+      println(tail(-1));
+      println(tail(42));
+      println(mapped(-1));
+      println(mapped(19));
+      println(eager(-1));
+      println(eager(41));
+      println(choose(-1, 0));
+      println(choose(-1, -2));
+      println(choose(-1, 5));
+      println(choose(2, 5));
+    }
+    "#,
+    concat!(
+      "read finished Result::Err(\"negative\")\nread finished Result::Ok(42)\n",
+      "read tail Result::Err(\"negative\")\nread tail Result::Ok(42)\n",
+      "readResult::Err(\"negative\")\nreadResult::Ok(42)\n",
+      "read build Result::Err(\"negative\")\nread build Result::Ok(42)\n",
+      "readResult::Ok(8)\nreadResult::Err(\"later\")\n",
+      "readreadResult::Err(\"negative\")\nreadreadResult::Ok(7)\n",
+    ),
+  );
+}
+
+#[test]
+fn first_class_results_keep_their_tags_through_indirect_calls_and_reassignment() {
+  expect(
+    r#"
+    type Check = Result<i32, i32>;
+    fn check(n: i32) -> Check {
+      if n < 0 { return Result::Err(-n); }
+      n
+    }
+    fn same<T>(v: T) -> T { v }
+    fn consume(r: Check) -> i32 {
+      match r { Result::Ok(n) => n, Result::Err(e) => -e }
+    }
+    fn apply<T>(f: (i32) => T, value: i32) -> T { f(value) }
+    fn nested(n: i32) -> Result<Check, i32> { Result::Ok(check(n)) }
+    fn repeated(n: i32) -> Check {
+      let saved = check(n);
+      let mut total = 0;
+      for i in 0..4 {
+        if i == 1 { continue; }
+        total += saved!;
+      }
+      total
+    }
+    fn swap(flag: bool, offset: i32) -> Check {
+      let mut f = check;
+      if flag { f = (n: i32) -> Check { check(n + offset) }; }
+      f(-1)!
+    }
+    fn select(n: i32) -> Check {
+      let mut result = check(n);
+      let saved = result;
+      if result.is_err() { result = check(1); }
+      let value = result!;
+      println(saved, result, value);
+      saved
+    }
+    fn main() {
+      let saved = check(-3);
+      let get = () => saved;
+      println([check(3), saved], consume(get()), same(saved));
+      println(nested(-1), nested(1));
+      println(repeated(-2), repeated(14));
+      println(apply(check, -2), apply(check, 2));
+      println(swap(true, 3), swap(false, 3));
+      println(select(-4));
+      println(select(5));
+      let mut previous = check(-1);
+      for n in -2..3 {
+        let next = check(n);
+        if n == 0 { continue; }
+        print(consume(previous));
+        previous = next;
+      }
+      println(consume(previous));
+    }
+    "#,
+    concat!(
+      "[Result::Ok(3), Result::Err(3)] -3 Result::Err(3)\n",
+      "Result::Ok(Result::Err(1)) Result::Ok(Result::Ok(1))\n",
+      "Result::Err(2) Result::Ok(42)\n",
+      "Result::Err(2) Result::Ok(2)\n",
+      "Result::Ok(2) Result::Err(1)\n",
+      "Result::Err(4) Result::Ok(1) 1\nResult::Err(4)\n",
+      "Result::Ok(5) Result::Ok(5) 5\nResult::Ok(5)\n-1-2-112\n",
+    ),
   );
 }

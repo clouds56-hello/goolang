@@ -52,12 +52,40 @@ test("nullable examples run with the same types and return paths shown in HIR", 
   const body = (name: string) => instructions(ir, ir.functions.findIndex(fn => fn.name === name));
   expect(body("advance")).toContain('Str "n is None"');
   expect(body("maybe_advance")).not.toContain("n is None");
+  const failure = propagation.bytecode.find(fn => fn.name === "advance")!.body;
+  expect(failure).toContain("RAISE_VARARGS");
+  expect(failure).not.toMatch(/BUILD_TUPLE\s+2\b/);
 
   const transparent = await sample("transparent");
   expect(await run(transparent)).toBe(
     "Input::Text(\"tea\") tea\nInput::Binary(b'coffee') coffee\nInput::Empty missing\n",
   );
   expect(transparent.hir.functions.find(fn => fn.name === "read")?.params[0].ty).toBe("Input");
+});
+
+test("a saved Result keeps intervening work on success and checked failure", async () => {
+  const source = await Bun.file(new URL("../examples/saved_result.goo", import.meta.url)).text();
+  for (const minor of [12, 13, 14]) {
+    const data = checked(source, minor);
+    const { bytecode, ir } = data;
+    const body = (name: string) => bytecode.find(fn => fn.name === name)!.body;
+    expect(body("read")).toContain("RAISE_VARARGS");
+    for (const name of ["direct", "mapped", "delayed"]) {
+      expect(body(name)).not.toMatch(/BUILD_TUPLE\s+2\b/);
+    }
+    expect(body("direct")).not.toContain("CHECK_EXC_MATCH");
+    expect(body("mapped")).not.toContain("CHECK_EXC_MATCH");
+    expect(body("direct")).not.toContain("DELETE_FAST");
+    expect(body("mapped")).not.toContain("DELETE_FAST");
+    expect(body("delayed")).toMatch(/CHECK_EXC_MATCH[\s\S]*finished reading[\s\S]*RERAISE/);
+    expect(instructions(ir, ir.functions.findIndex(fn => fn.name === "delayed"))).toContain("Result slots");
+    if (minor === 14) {
+      expect(await run(data)).toBe(
+        "Result::Ok(3) Result::Ok(3)\nfinished reading\nResult::Ok(3)\n" +
+        'finished reading\nResult::Err("missing draft")\n',
+      );
+    }
+  }
 });
 
 test("a Goo manager consumes a Result tail and exposes the selected exit in HIR", async () => {

@@ -146,7 +146,8 @@ fn declarations(
       params: sig.params.clone(),
       python_defaults: b.generated.python_defaults(env, id),
       python_method: sig.public && sig.python_method,
-      python_raises: sig.public && sig.python_raises,
+      python_error_formats: vec![],
+      result_slots: vec![],
       parameter_labels: if sig.public && sig.kernel.is_none() {
         sig.labels(0)
       } else {
@@ -202,7 +203,7 @@ fn lower(
     }
   }
   kernels::validate(&functions)?;
-  let program = Program {
+  let mut program = Program {
     functions,
     type_requirements: contracts::collect(env, module)?,
     entry: env.entry,
@@ -214,6 +215,7 @@ fn lower(
       .map(|&name| (name.to_owned(), env.constants[name].clone()))
       .collect(),
   };
+  generated::python_errors(env, &mut program);
   let hir = output.map(|(pkg, hir)| {
     *hir = pass
       .inspection

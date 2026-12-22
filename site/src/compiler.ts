@@ -4,6 +4,7 @@ export interface CheckedFunction {
   name: string;
   params: unknown[];
   result: unknown;
+  result_slots?: number[];
   locals: number;
   body: unknown[];
 }

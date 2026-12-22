@@ -65,9 +65,9 @@ Use `goo build -t ptx` for a device program containing the package's public [num
 
 WebAssembly and C supply every parameter in declaration order. Python callers can use [positional and keyword arguments](python.md#call-a-goo-function-by-name) for ordinary functions. Supply every argument unless the declaration uses [`#[python(defaults)]`](python.md#offer-defaults-to-python-callers). Direct Goo calls have their own [default argument rules](language.md#named-arguments).
 
-With [`#[python(raises)]`](python.md#return-a-checked-error-to-python),
-a Python caller receives the success value of a Goo `Result`. A string
-error raises `ValueError`. An exception object propagates unchanged.
+A Python caller receives the [success value or an exception](python.md#return-a-checked-error-to-python)
+for every outer `Result`. A string error raises `ValueError`.
+An exception returned as `PyObject` propagates unchanged.
 WebAssembly and C callers receive the complete `Result`.
 
 A unique public name keeps its source spelling. If two [file modules](language.md#packages-and-names) both export `score`, use the qualified names. For example, access `east::score` as `exports["east::score"]` in a Wasm host or `getattr(module, "east::score")` in Python. The same rule applies to public constants.
@@ -228,16 +228,17 @@ A dictionary pair is two words containing its key and value. Each key must be di
 Enum tags start at zero in declaration order. For `Result<T, E>`, `Ok` uses zero and `Err` uses one, even when `T` and `E` coincide. Closure layouts are internal to the compiled package. To invoke a returned closure from a host, pass it back to a public Goolang function such as [`recall`](../tests/fixtures/append_context.goo). Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
 The [failure propagation example](../site/examples/propagation.goo) infers
-`Result<i32, NoneError>` for `advance`. In CPython bytecode, `advance(41)`
-returns `(0, 42)` and `advance(None)` returns `(1, ("n is None",))`.
-The inner tuple holds the one field of `NoneError`. The outer `BUILD_TUPLE 2`
-packs the tag and payload. Both branches use `RETURN_VALUE`. This is why
-propagating a failure with `!` runs normal return cleanup. A
-[`#[python(raises)]` export](#call-a-library) can turn a compatible
-error into an exception at the Python boundary. For example,
-[`advance_or_raise`](../tests/fixtures/python_raises.goo) uses
-`advance(n).map_err(e => e.message)` to return `Result<i32, str>` to
-Goo callers. A Python caller passing `None` gets `ValueError("n is None")`.
+`Result<i32, NoneError>` for `advance`. The CPython instructions return
+`42` on success and use `RAISE_VARARGS` on failure. The one-field tuple
+holds `NoneError.message`. A Python caller passing `None` gets
+`ValueError("n is None")`.
+
+In Goo, `advance(None)` still has an error you can match or store.
+Passing the whole result as an argument uses `BUILD_TUPLE 2` for the
+tag and payload. A direct `advance(n)!` can propagate through the call
+itself. Compare `direct`, `mapped` and `delayed` in the
+[saved result example](../site/examples/saved_result.goo). Only the
+last has to preserve a checked failure while the message prints.
 
 ### Union tags
 

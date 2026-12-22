@@ -41,7 +41,6 @@ fn copy_weights(model: PyObject, dims: Dimensions, variant: str) -> PyObject {
 }
 
 #[python(defaults)]
-#[python(raises)]
 pub fn save_model(model: PyObject, path: str, vocab: bytes = b"") -> Result<(), str> {
   if path == "" { return Result::Err("expected a model path"); }
   let dims = Dimensions::from_options(model_config(model));

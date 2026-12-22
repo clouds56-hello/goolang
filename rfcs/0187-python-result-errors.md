@@ -6,18 +6,16 @@
 
 ## Problem
 
-A portable tokenizer can report `Result<[int], str>` to other Goo
-packages. A Python project expects a list of IDs, or an exception it
-can catch for malformed input. Today the native extension rejects
-this result type. An assertion loses the error message. A second
-wrapper written in Python would duplicate the public interface.
+A portable tokenizer reports `Result<[int], str>` to other Goo packages.
+A Python project expects a list of IDs or an exception it can catch for
+malformed input. A second wrapper written in Python would duplicate
+the public interface.
 
 ## Guide
 
 Put this function in `tokens.goo`.
 
 ```rust
-#[python(raises)]
 #[python(defaults)]
 pub fn token_id(id: int, size: int = 256n) -> Result<int, str> {
   if id < 0 || id >= size {
@@ -47,78 +45,68 @@ else:
 The Goo expression `token_id(300).is_err()` is still true. A Goo
 function can propagate the error with `!`. For a Python binding
 returning an exception object, use `Result<T, PyObject>` on the
-annotated public wrapper to pass the exception back to Python.
+public function to pass the exception back to Python.
 
 ## Rules
 
-- Reserve the exact unqualified attribute `#[python(raises)]` for a
-  public, non-generic ordinary function. Use it at most once. It can
-  be combined with `#[python(defaults)]` in either order. Keep other
-  declaration macros named `python` available. Reject methods, tests,
-  kernel and protocol attributes, foreign bindings and overloads.
-- Require a `Result<T, str>` or `Result<T, PyObject>` return type,
-  including equivalent type aliases. Reject `Option<T>`, bare `T`
-  and `Result<T, int>`. Check the success type against the target's
-  normal export rules. The native extension can expose a list of
-  integers but still rejects a record as the success value.
-- Translate exactly one outer result at the Python call boundary
-  after argument binding, default evaluation and completion of the
-  Goo body. `Ok(value)` returns the ordinary representation of the
-  value, including `None` for unit. `Err(message)` with a `str` error
-  raises `ValueError(message)` with one argument, preserving Unicode
-  and embedded zeroes.
-- `Err(object)` with a `PyObject` error raises that same exception
-  instance. Accept instances of `BaseException` including subclasses.
-  A class, string or any other non-exception object in this slot
-  raises `TypeError`. Never instantiate an exception class supplied
-  as data. Python failures that occur during a call propagate as
-  usual. Do not translate exceptions already in flight.
-- Goo callers, functions passed as values, callbacks and dependency
-  imports retain the checked result and the ordinary Goo type rules.
-  A library exposing only string errors stays portable. Wasm and C
-  hosts see the existing result representation.
+- Apply these rules automatically to the outer `Result<T, E>` at a Python
+  entry point, including a type alias or an inferred result. This covers
+  bytecode exports, native Python extensions, bound methods and callbacks.
+  The generated stub exposes the success type.
+- Bind and check arguments, evaluate defaults and execute the Goo body
+  in normal order. `Ok(value)` returns the usual representation of `T`.
+  Unit returns Python `None`. Keep the target's ordinary rules for the
+  success type. A native extension can expose a list of integers but
+  still rejects a record as a success value.
+- For `E = str`, raise `ValueError(message)` with one argument, preserving
+  Unicode and embedded zeroes. A `NoneError` supplies its `message`.
+  For another error with a Python representation, raise
+  `ValueError(payload)`. A tuple remains a single argument.
+- For `E = PyObject`, raise the original exception instance, preserving
+  its identity. Accept instances of `BaseException` including subclasses.
+  A class or another non-exception object in this position raises
+  `TypeError`. Never instantiate a class supplied as error data.
+- For an error union, apply the rule of the active arm. For a domain
+  error without a Python representation, use the Goo display text as
+  the `ValueError` message. If the type has no display operation, the
+  message names the type. Use `map_err` for a stable public message.
+- Unexpected Python exceptions continue to propagate. A checked binding,
+  `PyObject::attempt` or a suitable Goo manager explicitly captures
+  incoming Python exceptions. The return convention alone does not.
+- Goo callers keep the checked result and ordinary Goo type rules. A
+  stored result remains a tagged value. Wasm and C hosts receive the
+  complete result. A portable signature stays independent of Python.
 
 ## Alternatives and costs
 
-A public tuple can carry a status plus data on both Python hosts.
-Every client would then need to remember the convention. Translating
-all results would change existing bytecode clients. An explicit
-attribute lets a package author pick the Python interface and keeps
-portable callers independent of Python. The error type determines
-how a failure crosses the boundary, so domain-specific error enums
-need an explicit conversion such as `map_err`.
+A public tuple would require Python clients to remember a private tag
+convention. A per-function attribute made the Python signature differ
+between functions with the same Goo result type. One rule also covers
+callbacks created from a lambda or a bound method.
 
 ## Compatibility
 
-Preserve unannotated call behavior, the established signatures and
-target limits. No change to the internal result layout, calling order,
-kernel dispatch, or available Python callback types. A preexisting
-declaration macro using exactly this spelling can be qualified.
+The automatic behavior in [RFC 0302](0302-python-result-propagation.md)
+replaces the former opt-in. Remove the Python raises attribute, keep the
+Goo return type, and regenerate Python stubs. Python callers that consumed
+an outer pair should now handle exceptions. Nested results remain data.
 
 ## Verification
 
 Compare bytecode and extension calls on CPython 3.12 through 3.14.
-Check both error types, embedded zeroes, identity, cleanup and
-reentry, success conversion, positional and named calls, defaults,
-aliases and existing exceptions. Verify diagnostics, file order,
-dependencies, installed clients and standalone artifacts.
+Check aliases, identity, messages, active exception context, cleanup,
+reentry, success conversion, defaults, callbacks and installed clients.
+Verify diagnostics, file order, dependencies, stubs and standalone targets.
 
 ## Open questions
 
-Mapping domain-specific enum variants to exception types and
-extending this behavior to Python callbacks are separate decisions.
+A package-specific Python exception hierarchy would require a separate
+design for type identity and imports.
 
 ## Decision and evidence
 
-Both Python targets now unwrap an annotated outer result after
-the Goo function returns. Keeping this in the [bytecode wrapper](../src/python.rs)
-and [extension wrapper](../src/native/extension.rs) preserves Goo
-calls, checked bindings and stand-alone representations.
-
-The [host tests](../tests/cli/python_raises.rs) compare both targets
-on CPython 3.12 through 3.14. They cover aliases, defaults,
-keyword arguments, nested calls, identity, message contents,
-release after failure and invalid declarations. Native and Wasm
-binaries match those without the attribute. [Installed wheels](../tests/wheel_install.py)
-also returned positive numbers and raised the expected exception without
-their source tree.
+The [bytecode boundary](../src/python.rs) and
+[extension boundary](../src/native/python.rs) apply the same conversion.
+The [host tests](../tests/cli/python_raises.rs) execute the guide and
+the [shared client](../tests/fixtures/python_raises.py) on both targets.
+The [wheel test](../tests/wheel_install.py) checks the installed interface.

@@ -251,7 +251,8 @@ impl Builder<'_, '_> {
       parameter_labels: vec![],
       python_defaults: Default::default(),
       python_method: false,
-      python_raises: false,
+      python_error_formats: vec![],
+      result_slots: vec![],
       params: std::iter::once(receiver.clone())
         .chain(params.iter().cloned())
         .collect(),
@@ -320,7 +321,8 @@ impl Builder<'_, '_> {
       parameter_labels: vec![],
       python_defaults: Default::default(),
       python_method: false,
-      python_raises: false,
+      python_error_formats: vec![],
+      result_slots: vec![],
       params: params.clone(),
       result: result.as_ref().clone(),
       locals: first + 3,

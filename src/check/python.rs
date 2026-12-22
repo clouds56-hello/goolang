@@ -425,10 +425,7 @@ impl Builder<'_, '_> {
     } else {
       vec![]
     };
-    let (success, raises) = match result.result_parts() {
-      Some((success, Ty::Str | Ty::PyObject)) => (success, true),
-      _ => (result.as_ref(), false),
-    };
+    let success = result.result_parts().map_or(result.as_ref(), |(ok, _)| ok);
     if !checked_value(self.env.transparent.host_type(success, expr.span)?.as_ref()) {
       return Err(
         expr
@@ -480,7 +477,8 @@ impl Builder<'_, '_> {
       parameter_labels,
       python_defaults: Default::default(),
       python_method: false,
-      python_raises: raises,
+      python_error_formats: vec![],
+      result_slots: vec![],
       params: vec![Ty::PyObject; params.len()],
       result: self
         .env
