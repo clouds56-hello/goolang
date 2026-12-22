@@ -16,10 +16,14 @@ fn forwards_result(expr: &Expr) -> bool {
   }
 }
 
+fn fits(from: &Ty, to: &Ty) -> bool {
+  from == to || matches!(to, Ty::Union(members) if crate::types::fits_union(from, members))
+}
+
 impl Builder<'_, '_> {
   pub(super) fn return_hint<'t>(&self, expr: &Expr, target: &'t Ty) -> Hint<'t> {
     use ExprKind as E;
-    let (success, _) = target.result_parts().unwrap();
+    let (success, error) = target.result_parts().unwrap();
     if forwards_result(expr) {
       return Hint::Returning(target);
     }
@@ -35,10 +39,16 @@ impl Builder<'_, '_> {
       {
         return Hint::Value(Some(target));
       }
-      if related::Preview::new(self)
-        .receiver(expr)
-        .is_some_and(|ty| ty.result_parts().is_some() && ty != *success)
+      if let Some(ty) = related::Preview::new(self).receiver(expr)
+        && let Some((ok, err)) = ty.result_parts()
+        && ty != *success
       {
+        // The call may forward an existing Result through a generic
+        // parameter. Inferring that parameter from a wider return type
+        // would require widening a Result in argument position.
+        if ty != *target && fits(ok, success) && fits(err, error) {
+          return Hint::Value(None);
+        }
         return Hint::Value(Some(target));
       }
     }

@@ -115,24 +115,22 @@ impl Inferred {
       self.success = Some(ty);
       return Ok(());
     };
-    if previous == &ty || matches!(previous, Ty::Union(ts) if crate::types::fits_union(&ty, ts)) {
+    if fits(&ty, previous) {
       return Ok(());
     }
-    self.success = Some(
-      if matches!(&ty, Ty::Union(ts) if crate::types::fits_union(previous, ts)) {
-        ty
-      } else if ty == Ty::NoneType || *previous == Ty::NoneType {
-        Ty::union(vec![previous.clone(), ty])
-      } else {
-        return Err(
-          span
-            .error(format!(
-              "incompatible inferred successes {previous} and {ty}"
-            ))
-            .help("Declare an explicit Result return type to choose a common success type."),
-        );
-      },
-    );
+    self.success = Some(if fits(previous, &ty) {
+      ty
+    } else if ty == Ty::NoneType || *previous == Ty::NoneType {
+      Ty::union(vec![previous.clone(), ty])
+    } else {
+      return Err(
+        span
+          .error(format!(
+            "incompatible inferred successes {previous} and {ty}"
+          ))
+          .help("Declare an explicit Result return type to choose a common success type."),
+      );
+    });
     Ok(())
   }
 

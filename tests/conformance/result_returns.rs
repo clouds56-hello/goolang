@@ -133,6 +133,34 @@ fn successes_are_lifted_at_returns_and_explicit_results_keep_their_tags() {
 }
 
 #[test]
+fn forwarding_a_narrow_result_through_a_generic_call_widens_only_at_return() {
+  expect(
+    r#"
+    fn keep<T>(x: T) -> T { x }
+    fn pass<T, E>(x: Result<T, E>) -> Result<T, E> { x }
+    fn implied(input: Result<i32, str>, x: i32?) {
+      if x.is_none() { return pass(input); }
+      x!
+    }
+    fn widen(input: Result<i32, str>) -> Result<bool | i32, bool | str> { keep(input) }
+    fn make<T>(x: T) -> Result<T, str> { x }
+    fn contextual() -> Result<[int], bool | str> { make([]) }
+    fn literal() -> Result<int, bool | str> { make(7) }
+    fn main() {
+      println(implied(Result::Err("err"), None), implied(Result::Ok(1), 0));
+      println(widen(Result::Err("err")), widen(Result::Ok(1)));
+      println(contextual(), literal());
+    }
+    "#,
+    concat!(
+      "Result::Err(\"err\") Result::Ok(0)\n",
+      "Result::Err(\"err\") Result::Ok(1)\n",
+      "Result::Ok([]) Result::Ok(7)\n",
+    ),
+  );
+}
+
+#[test]
 fn propagation_uses_the_signature_and_remaps_wider_error_unions() {
   expect(
     r#"
