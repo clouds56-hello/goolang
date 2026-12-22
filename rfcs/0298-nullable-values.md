@@ -46,6 +46,8 @@ nullable result, `absent!.name` to leave the function on absence, or an
   in type position all denote its type. A procedure returns this value.
   `None.is_none()` is `true` and `None.is_some()` is `false`. These tests
   inspect presence. Both `Some(0)` and `Some(false)` are present.
+  The prelude spellings `Some` and `None` have full paths
+  `std::core::Some` and `std::core::None` in expressions and patterns.
   On an unannotated parameter or a raw `PyObject` the two prelude
   predicates test Python identity with `None`. Skip attribute lookup,
   equality and truth conversion. Keep methods on declared Python classes.

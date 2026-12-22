@@ -162,14 +162,19 @@ impl Parser<'_> {
       self.expect("::")?;
     }
     let one = |p: &mut Self| -> Result<Import> {
-      let name = if python { p.word()? } else { p.ident()? };
+      let name = if python {
+        p.word()?
+      } else {
+        p.type_or_variant()?
+      };
       let local = if p.eat("as") {
         p.ident()?
       } else if KEYWORDS.contains(&name.value.as_str()) {
+        let kind = if python { "Python name" } else { "keyword" };
         return Err(
           name
             .span
-            .error(format!("Python name `{}` needs a local alias", name.value))
+            .error(format!("{kind} `{}` needs a local alias", name.value))
             .help("Use `as` to give the import a local name that is not a Goo keyword."),
         );
       } else {

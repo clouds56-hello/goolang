@@ -42,7 +42,11 @@ The compiler rejects `std::sum(values)`.
 | `std::text` | `str`, `format`, `repr`, `upper`, `split`, `join`, `encode`, `decode` |
 | `std::buffer` | `bytes`, `bytearray`, `memoryview`, `to_bytes`, `tobytes`, `with_byte` |
 | `std::io` | `print`, `println` |
-| `std::core` | `assert`, `bool`, `NoneType`, `NoneError`, `Option`, `Result`, `is_some`, `unwrap_or` |
+| `std::core` | `assert`, `bool`, `None`, `NoneType`, `NoneError`, `Some`, `Option`, `Result`, `is_none`, `is_some`, `unwrap_or` |
+
+Both `None.is_none()` and `std::core::None.is_none()` return `true`.
+The [nullable patterns](language.md#nullable-values) `Some(x)` and `None`
+also work as `std::core::Some(x)` and `std::core::None`.
 
 The same module can contain functions written in Goo. For example,
 `use std::iter::{sum, chunks};` imports a built-in and a Goo function.

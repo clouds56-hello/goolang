@@ -294,9 +294,10 @@ impl<'s> Parser<'s> {
     let mut name = self.ident()?;
     while self.text() == "::" {
       let next = self.tokens[self.pos + 1].value.text();
-      if !valid_identifier(next) {
-        // Only a selected Python value can have a keyword member.
-        // In particular, leave Option::None to the variant parser.
+      let singleton = next == "None" && self.module_prefix(&name);
+      if !valid_identifier(next) && !singleton {
+        // A module can expose the singleton None. Leave Type::None
+        // to the variant parser. Other keywords require a Python owner.
         let python = matches!(self.path_heads.get(&name.value), Some(PathHead::Python));
         if !python || matches!(kind, PathUse::Type) || !KEYWORDS.contains(&next) {
           break;
@@ -2702,7 +2703,9 @@ impl<'s> Parser<'s> {
       }
       _ => {
         let name = self.path_name(PathUse::Record)?;
-        let short = name.value == "Some" && self.text() == "(";
+        let short = (self.text() == "("
+          && (name.value == "Some" || name.value.ends_with("::Some")))
+          || name.value.ends_with("::None");
         if short || self.eat("::") {
           let (name, variant) = if short {
             (name.span.at("Option".to_owned()), name)

@@ -16,7 +16,9 @@ pub(super) fn evaluate(
   }
   let mut evaluator = Evaluator {
     defs: &defs,
-    values: BTreeMap::new(),
+    // Qualified uses and imports of std::core::None are ordinary
+    // constant references. The unqualified keyword is a literal.
+    values: BTreeMap::from([("None".to_owned(), Constant::None)]),
     env,
   };
   let mut total_bytes = 0;

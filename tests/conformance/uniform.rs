@@ -80,6 +80,30 @@ fn standard_paths_work_without_imports_for_types_functions_and_macros() {
 }
 
 #[test]
+fn standard_presence_constructors_and_patterns_follow_module_aliases() {
+  expect(
+    r#"
+    use mod std::core as core;
+    use std::core::None as Missing;
+    const EMPTY: std::core::None = core::None;
+    fn read(item: i32?) -> i32 {
+      match item {
+        core::Some(n) => n,
+        std::core::None => -1,
+      }
+    }
+    fn main() {
+      let absent: Missing = Missing;
+      println(std::core::None.is_none(), core::None.is_none(), absent == EMPTY);
+      println(read(std::core::Some(0)), read(core::None));
+      println(match Some(4) { std::core::Some(n) => n, core::None => 0 });
+    }
+    "#,
+    "true true true\n0 -1\n4\n",
+  );
+}
+
+#[test]
 fn standard_type_and_operation_aliases_share_inference() {
   expect(
     r#"

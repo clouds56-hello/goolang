@@ -466,7 +466,14 @@ impl Builder<'_, '_> {
       }
       P::Variant(ty_path, variant, params) => {
         let name = &ty_path.name;
-        let (ty, tag, fields) = self.variant_info(name, variant)?;
+        // Resolve a qualified shorthand like core::Some in its own
+        // module. A user enum's ordinary variant keeps its spelling.
+        let variant = if variant.value.contains("::") {
+          self.prelude_name(variant)
+        } else {
+          std::borrow::Cow::Borrowed(variant)
+        };
+        let (ty, tag, fields) = self.variant_info(name, &variant)?;
         if !self.pattern_matches(ty_path, &ty, subject)? {
           return Err(name.span.error(format!("expected {subject}, found {ty}")));
         }
