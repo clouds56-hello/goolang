@@ -33,7 +33,7 @@ pub fn packages() -> impl Iterator<Item = (Package, &'static str)> {
     (
       include_str!("../../rfcs/0083-uniform-calls.md"),
       &["main", "metrics"][..],
-      "10 10 12\n19 19\n3\n",
+      "10 10 12\n12 12 12\n19 19\n3\n",
     ),
     (
       include_str!("../../rfcs/0089-module-aliases.md"),

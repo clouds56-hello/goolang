@@ -349,6 +349,12 @@ impl Expansion<'_, '_> {
         self.expr(base, depth)?;
         self.ident(name);
       }
+      E::Selector(base, name) => {
+        if let Some(base) = base {
+          self.expr(base, depth)?;
+        }
+        self.ident(name);
+      }
       E::Index(a, b) | E::Binary(_, a, b) => {
         self.expr(a, depth)?;
         self.expr(b, depth)?;

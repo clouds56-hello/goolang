@@ -18,6 +18,7 @@ use metrics::{sum, scale};
 fn main() {
   let cart = Cart { prices: [2, 3, 5] };
   println(sum(cart), cart.sum(), metrics::sum(cart));
+  println(::sum(cart), cart.::sum(), cart.metrics::sum());
   let discount = (price: i32) => price - 1;
   println(cart.sum().scale(2).discount(), discount(scale(sum(cart), 2)));
   println([1, 2, 3].map(n => n * 2).len());
@@ -41,6 +42,7 @@ fn scale(value: i32, factor: i32) -> i32 { value * factor }
 
 ```text
 10 10 12
+12 12 12
 19 19
 3
 ```
@@ -49,6 +51,8 @@ The first two calls use the method. Spelling out `metrics::sum` chooses the impo
 
 ## Rules
 
+- Write `::f(value, args)` or `value.::f(args)` to skip receiver lookup. Resolve `f` in the caller's lexical scope, including a local callback, a visible declaration or import, and finally the prelude. Neither form reads a callable field or a Python attribute on `value`. If the chosen binding cannot accept the call, report the error there.
+- Write `value.metrics::f(args)` to select the same module function as `metrics::f(value, args)`. A module path follows the usual visibility and alias rules. It introduces no new names. The dot supplies the first positional argument. Both explicit selectors require a call and allow type arguments such as `value.::f::<int>()`. A specialization like `value.f::<int>()` still checks the receiver first.
 - Treat `value.f(args)` and `f(value, args)` as calls with the same first argument. The direct form needs a first positional argument to participate in receiver lookup. Empty calls and calls with only named arguments keep ordinary lexical lookup.
 - Look for a receiver method on the first argument’s static struct or enum type, following aliases. Only a declaration with a receiver participates. Keep the usual visibility checks. Once a method group is selected, check its generic arguments, labels, arity and overloads there. A mismatched call reports a method error.
 - Otherwise look for a lexical binding, then a declaration or import in the caller’s file, then a prelude operation. A local callable can be a parameter, lambda or saved function. Use the spelling visible in that scope, including an import alias. A nearer binding shadows an outer function even if the binding is not callable. For instance, after `let sum = 3;` both `sum([1, 2])` and `[1, 2].sum()` are errors. Never search sibling modules or the module that defines an argument’s type for ordinary functions.
@@ -70,6 +74,8 @@ This supersedes the pipe syntax in [RFC 0002](0002-language-core.md), the lookup
 Run the two-file guide on both targets. Check collisions with declarations, imports, prelude calls, local callbacks and fields. Include hidden siblings, type aliases, private methods, generic and overloaded receivers, named arguments, default expressions and context-sensitive first arguments. Exercise nested calls, long traversal chains, side effects, short-circuiting and migration diagnostics. Compare results and builds across target formats and compiler profiles.
 
 ## Decision and evidence
+
+The revised design uses `::` for explicit function selection in both call positions. This allows a chain to choose a lexical or module function without assigning another role to `@`. [Selector tests](../tests/conformance/uniform.rs) exercise lookup and evaluation order. [Python tests](../tests/cli/python_names.rs) cover calls on live values.
 
 Choose a visible receiver method before the lexical function and let explicit paths select a particular declaration. The [checker](../src/check/calls/uniform.rs) keeps both spellings on the same lookup path. A [type preview](../src/check/related/arguments.rs) reuses ordinary evidence for the first argument when a free function wins. It can leave a generic parameter open for the caller to fill. Information collected only to rule out a receiver cannot choose the type of a lexical argument. When an overloaded input could hide a receiver, ordinary checking resolves the input once. The [default expression visitor](../src/check/generated/references.rs) includes a dot selector when an earlier parameter might provide the callback.
 

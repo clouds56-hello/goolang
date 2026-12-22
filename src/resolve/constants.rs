@@ -355,6 +355,7 @@ impl Evaluator<'_> {
         let (name, prefix) = match &callee.value {
           E::Var(name) => (name.value.as_str(), None),
           E::Field(base, name) => (name.value.as_str(), Some(&**base)),
+          E::Selector(base, name) => (name.value.as_str(), base.as_deref()),
           E::Variant(path, name) => {
             let Some(builtin) = self.env.builtin_member(path, name) else {
               let owner = &path.name;

@@ -34,6 +34,32 @@ fn child(node: &Node) -> &Node {
 }
 
 #[test]
+fn explicit_selectors_keep_the_source_and_their_chosen_declaration() {
+  let hir = inspect(
+    r#"
+    struct V { n: i32 }
+    impl V { fn read(self) -> i32 { self.n } }
+    fn read(v: V) -> str { "free" }
+    fn run(v: V) -> str {
+      v.read();
+      ::read(v);
+      v.::read();
+      v.main::read()
+    }
+    "#,
+  );
+  let body = &function(&hir, "run").body;
+  let last = body.children.last().unwrap();
+  assert_eq!(last.children[0].kind, "Selector");
+  assert_eq!(last.children[0].label.as_deref(), Some(".main::read"));
+  assert_eq!(last.ty.as_deref(), Some("str"));
+  assert_eq!(
+    hir.functions[last.target.as_ref().unwrap().declaration].name,
+    "read"
+  );
+}
+
+#[test]
 fn addition_has_source_operands_types_and_dispatch() {
   let source = include_str!("../../rfcs/0296-typed-hir.md")
     .split_once("```rust\n")

@@ -70,9 +70,13 @@ impl related::Preview<'_, '_, '_> {
       E::Variant(path, _) if self.builder.open_types(&path.args) => Form::Incomplete,
       E::Call(f, args)
         if args.is_empty()
-          && matches!(&f.value, E::Var(name) if matches!(
-            name.value.as_str(), "list" | "set" | "frozenset" | "dict"
-          )) =>
+          && f.value.call_name().is_some_and(|call| {
+            call.prefix.is_none()
+              && matches!(
+                call.name.value.as_str(),
+                "list" | "set" | "frozenset" | "dict"
+              )
+          }) =>
       {
         Form::Incomplete
       }
@@ -100,7 +104,8 @@ impl related::Preview<'_, '_, '_> {
       E::Call(callee, args)
         if keyed
           && !matches!(callee.value, E::Specialize(..))
-          && (!args.is_empty() || matches!(callee.value, E::Field(..))) =>
+          && (!args.is_empty()
+            || matches!(callee.value, E::Field(..) | E::Selector(Some(_), _))) =>
       {
         Form::Call
       }

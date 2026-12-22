@@ -41,14 +41,9 @@ impl Preview<'_, '_, '_> {
         Some(key)
       }
       E::Call(callee, args) => {
-        let (op, base, args) = match &callee.value {
-          E::Var(op) => {
-            let (base, args) = args.split_first()?;
-            (op, base, args)
-          }
-          E::Field(base, op) => (op, base.as_ref(), args.as_slice()),
-          _ => return None,
-        };
+        let call = callee.value.call_name()?;
+        let op = call.name;
+        let (base, args) = call.split(args)?;
         if !Self::is_dictionary_local(name, base, scope)
           || self.variable(op, scope?).is_some()
           || self.builder.env.overloads(op).is_some()

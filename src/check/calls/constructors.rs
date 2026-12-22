@@ -18,8 +18,7 @@ impl Builder<'_, '_> {
     let empty_call = init.value.call_site().filter(|call| {
       call.positional.is_empty()
         && call.named.is_empty()
-        && matches!(&call.callee.value, ExprKind::Var(id)
-          if id.value == "dict" && self.lookup_call(id) == Lookup::Prelude)
+        && self.dict_constructor(&call.callee.value)
     });
     let (span, args) = match annotation {
       Some(crate::Spanned {

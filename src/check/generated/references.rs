@@ -195,7 +195,7 @@ fn visit(expr: &Expr, found: Use<'_>) {
       // might later win. A plain field read has no such dependency.
       if let Some(call) = expr.value.call_site() {
         match &call.callee.value {
-          E::Field(_, name) => {
+          E::Field(_, name) | E::Selector(_, name) => {
             found(Reference::Read(name));
             found(Reference::Call(name));
           }

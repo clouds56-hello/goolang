@@ -1,6 +1,53 @@
 use super::expect;
 
 #[test]
+fn explicit_selectors_skip_receiver_dispatch_and_preserve_context() {
+  expect(
+    r#"
+    struct Reading { n: i32 }
+    impl Reading {
+      fn sum(self) -> i32 { self.n }
+      fn pair(self) -> str { "member" }
+    }
+    fn sum(r: Reading) -> i32 { r.n + 1 }
+    fn pair<T>(r: Reading, other: T) -> (i32, T) { (r.n, other) }
+    macro explicit($r) { $r.::sum() }
+    fn main() {
+      let r = Reading { n: 4 };
+      println(sum(r), r.sum(), ::sum(r), r.::sum(), r.main::sum());
+      println(r.pair(), ::pair::<int>(r, other: 7), r.::pair::<int>(other: 8));
+      let args = (r, "hi");
+      println(::pair(...args), [r.::pair(1), r.main::pair(2)]);
+      let sum = (x: Reading) => 8;
+      println(r.sum(), ::sum(r), r.::sum(), #explicit(r), r.main::sum());
+      println([1, 2, 3].::map(n => n * 2).::len(), ::len([1]));
+    }
+    "#,
+    "4 4 5 5 5\nmember (4, 7) (4, 8)\n(4, \"hi\") [(4, 1), (4, 2)]\n4 8 8 5 5\n3 1\n",
+  );
+}
+
+#[test]
+fn explicit_selectors_evaluate_callback_and_operands_in_written_order() {
+  expect(
+    r#"
+    const WIDTH: i32 = OFFSET.::i32();
+    const OFFSET: int = ::abs(-3);
+    fn apply(f: (i32) => i32, n: i32 = WIDTH.::f()) -> i32 { n }
+    fn main() {
+      let mut f = (x: i32) => x + 1;
+      println(::f({ f = x => x + 2; 5 }), { f = x => x + 3; 5 }.::f());
+      let mut n = 0;
+      println({ n += 1; n }.main::pair({ n += 1; n }), n);
+      println(apply(f));
+    }
+    fn pair(a: i32, b: i32) -> (i32, i32) { (a, b) }
+    "#,
+    "6 8\n(1, 2) 2\n6\n",
+  );
+}
+
+#[test]
 fn both_call_spellings_prefer_the_receivers_method_over_free_functions() {
   expect(
     r#"

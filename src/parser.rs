@@ -147,6 +147,7 @@ enum PathUse {
   Type,
   Record,
   Value,
+  Function,
 }
 
 pub(crate) const MAX_NESTING: usize = 64;
@@ -301,7 +302,7 @@ impl<'s> Parser<'s> {
       let after = self.tokens[self.pos + 2].value.text();
       let another = after == "::" && self.tokens[self.pos + 3].value.text() != "<";
       if !another
-        && !matches!(kind, PathUse::Type)
+        && !matches!(kind, PathUse::Type | PathUse::Function)
         && !(after == "{" && matches!(kind, PathUse::Record))
         && !self.module_prefix(&name)
         && !(after == "::" && self.specialized_owner(matches!(kind, PathUse::Record)))
@@ -1298,7 +1299,7 @@ impl<'s> Parser<'s> {
     let next = self.tokens[self.pos + 1].value.text();
     // A grouped manager needs a block. Keep `with(x)` available as a call.
     valid_identifier(next)
-      || matches!(next, "#" | "$")
+      || matches!(next, "#" | "$" | "::")
       || next == "(" && self.after_parentheses(self.pos + 1) == Some("{")
   }
 
@@ -1310,7 +1311,7 @@ impl<'s> Parser<'s> {
     } else {
       None
     };
-    if !valid_identifier(self.text()) && !matches!(self.text(), "#" | "$" | "(") {
+    if !valid_identifier(self.text()) && !matches!(self.text(), "#" | "$" | "(" | "::") {
       let after = self.tokens[self.pos - 1].value.text();
       return Err(
         self
@@ -1682,7 +1683,39 @@ impl<'s> Parser<'s> {
     Ok(Axis::Slice(SliceBounds { start, end }))
   }
 
+  fn selector(&mut self, base: Option<Expr>, start: Span) -> Result<ExprKind> {
+    let name = if self.eat("::") {
+      self.ident()?
+    } else {
+      self.path_name(PathUse::Function)?
+    };
+    let selector = ExprKind::Selector(base.map(Box::new), name);
+    let span = self.since(start);
+    let args = self.type_arguments()?;
+    if self.text() != "(" {
+      return Err(
+        self
+          .span()
+          .error("expected `(` after a function selector")
+          .help("Use `::f(value)` or `value.::f()` to call a function explicitly."),
+      );
+    }
+    Ok(if args.is_empty() {
+      selector
+    } else {
+      ExprKind::Specialize(Box::new(span.at(selector)), args)
+    })
+  }
+
   fn field(&mut self, lhs: Expr, start: Span) -> Result<ExprKind> {
+    // A specialization such as `x.f::<T>()` still uses ordinary lookup.
+    if self.text() == "::"
+      || (valid_identifier(self.text())
+        && self.tokens[self.pos + 1].value.text() == "::"
+        && self.tokens[self.pos + 2].value.text() != "<")
+    {
+      return self.selector(Some(lhs), start);
+    }
     let field = match self.token() {
       Token::Int(i) => {
         let field = self.span().at(i.to_string());
@@ -1965,6 +1998,7 @@ impl<'s> Parser<'s> {
   fn atom(&mut self, free: bool) -> Result<Expr> {
     let start = self.span();
     let kind = match self.token().clone() {
+      Token::Text("::") => self.selector(None, start)?,
       Token::Text("@") => {
         return Err(start.error("use `#name(...)` to invoke an expression macro"));
       }

@@ -104,7 +104,7 @@ impl<'a> Dependencies<&'a str> {
         }
         ExprKind::Call(callee, args) => {
           work.extend(args);
-          if let ExprKind::Field(base, _) = &callee.value {
+          if let ExprKind::Field(base, _) | ExprKind::Selector(Some(base), _) = &callee.value {
             work.push(base);
           }
         }

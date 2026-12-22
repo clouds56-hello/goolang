@@ -481,6 +481,9 @@ pub enum ExprKind {
   /// whether this expands an iterable (`*`) or a mapping (`**`).
   Starred(Box<Expr>),
   Field(Box<Expr>, Ident),
+  /// A function selected explicitly by `::f(...)`, `x.::f(...)` or
+  /// `x.module::f(...)`. Keep the dot operand separate for evaluation order.
+  Selector(Option<Box<Expr>>, Ident),
   Index(Box<Expr>, Box<Expr>),
   Slice(Box<Expr>, SliceBounds),
   Axes(Box<Expr>, Vec<Axis>),
@@ -519,6 +522,23 @@ pub(crate) struct CallSite<'e> {
   pub named: &'e [(Ident, Expr)],
 }
 
+/// A named callee, before overload resolution. A leading operand supplied
+/// by a dot need not participate in receiver lookup.
+pub(crate) struct CallName<'e> {
+  pub name: &'e Ident,
+  pub prefix: Option<&'e Expr>,
+  pub uniform: bool,
+}
+
+impl<'e> CallName<'e> {
+  pub fn split(&self, args: &'e [Expr]) -> Option<(&'e Expr, &'e [Expr])> {
+    self
+      .prefix
+      .map(|base| (base, args))
+      .or_else(|| args.split_first())
+  }
+}
+
 impl CallSite<'_> {
   pub(crate) fn has_spread(&self) -> bool {
     self
@@ -529,6 +549,20 @@ impl CallSite<'_> {
 }
 
 impl ExprKind {
+  pub(crate) fn call_name(&self) -> Option<CallName<'_>> {
+    let (name, prefix, uniform) = match self {
+      Self::Var(name) => (name, None, !name.value.contains("::")),
+      Self::Field(base, name) => (name, Some(base.as_ref()), true),
+      Self::Selector(base, name) => (name, base.as_deref(), false),
+      _ => return None,
+    };
+    Some(CallName {
+      name,
+      prefix,
+      uniform,
+    })
+  }
+
   pub(crate) fn call_site(&self) -> Option<CallSite<'_>> {
     let (callee, positional, named) = match self {
       Self::Call(callee, args) => (callee.as_ref(), args.as_slice(), &[][..]),
@@ -561,6 +595,7 @@ impl ExprKind {
         call.positional.iter().all(&mut visit) && call.named.iter().all(|(_, value)| visit(value))
       }
       E::Capture(_) => true,
+      E::Selector(base, _) => base.as_deref().is_none_or(visit),
       E::Is(base, IsTarget::Computed(right), _) => visit(base) && visit(right),
       E::Specialize(e, _)
       | E::Ascribe(e, _)

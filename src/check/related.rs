@@ -1045,9 +1045,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       positional: args,
       named,
     } = site;
-    let (name, prefix) = match &callee.value {
-      E::Var(name) if locals.is_some() => (name, None),
-      E::Field(base, name) if locals.is_some() => (name, Some(base.as_ref())),
+    let CallName {
+      name,
+      prefix,
+      uniform,
+    } = match &callee.value {
       E::Variant(path, name) if named.is_empty() => {
         return self.qualified(path, name, types, Some(args), locals, None);
       }
@@ -1056,6 +1058,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         let inputs = calls::Arguments::new(None, args, named, None);
         return self.target_result(name, targets, inputs, locals?);
       }
+      _ if locals.is_some() => callee.value.call_name()?,
       _ => return None,
     };
     let count = args.len() + usize::from(prefix.is_some());
@@ -1066,7 +1069,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     let local = locals.and_then(|scope| self.variable(name, scope));
     if env.scopes.python_imports.is_some() && types.is_empty() {
       let first = prefix.map(|base| self.expr(base, locals).unwrap_or(Ty::Never));
-      let python = if let Some(receiver) = first.as_ref().filter(|ty| ty.is_python()) {
+      let python = if let Some(receiver) = first.as_ref().filter(|ty| uniform && ty.is_python()) {
         let signature = match env.python.attribute(env.scopes, receiver, name) {
           Some(ty) if ty.is_python() => env.python.invoke(env.scopes, &ty, name.span),
           Some(_) => return None,
@@ -1101,7 +1104,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       && named.is_empty()
       && (env.has_callable_field(name) || name.value.parse::<usize>().is_ok());
     let mut receiver = None;
-    if (env.has_method(name) || field)
+    if uniform
+      && (env.has_method(name) || field)
       && let Some((base, rest)) = input
     {
       let (ty, dispatch_only) = self.member_input(base, locals, name, field)?;

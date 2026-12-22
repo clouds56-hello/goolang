@@ -10,6 +10,26 @@ fn run_hosts(root: &Path, input: &str, expected: &str) {
 }
 
 #[test]
+fn explicit_selectors_bypass_dynamic_python_attributes() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "calls.goo",
+    r#"
+    use python::builtins as py;
+    fn upper(value) -> str { "lexical" }
+    fn read(value) {
+      println(str(value.upper()), value.::upper(), ::upper(value));
+      println(value.py::len()$int, str(value.py::type().__name__));
+    }
+    fn main() { read("go"); }
+    "#,
+  );
+  run_hosts(root, "calls.goo", "GO lexical lexical\n2 str\n");
+}
+
+#[test]
 fn keyword_member_guide_and_lexical_imports() {
   let temp = tempdir().unwrap();
   let root = temp.path();

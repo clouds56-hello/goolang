@@ -54,14 +54,17 @@ impl Builder<'_, '_> {
     let E::Call(callee, args) = &expr.value else {
       return false;
     };
-    let (name, input) = match (&callee.value, args.as_slice()) {
-      (E::Variant(..), _) => return self.dict_from_keys_args(expr).is_some(),
-      (E::Var(name), [input]) => (name, input),
-      (E::Field(input, name), []) => (name, input.as_ref()),
-      _ => return false,
+    if matches!(callee.value, E::Variant(..)) {
+      return self.dict_from_keys_args(expr).is_some();
+    }
+    let Some(call) = callee.value.call_name() else {
+      return false;
     };
-    name.value == "dict"
-      && self.lookup_call(name) == Lookup::Prelude
+    let Some((input, [])) = call.split(args) else {
+      return false;
+    };
+    call.name.value == "dict"
+      && self.lookup_call(call.name) == Lookup::Prelude
       && DictInput::literal(self, input).is_some()
   }
 

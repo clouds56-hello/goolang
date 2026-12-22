@@ -517,6 +517,30 @@ fn duplicate_entries_report_both_files_and_constants_keep_cycle_checks() {
 }
 
 #[test]
+fn explicit_selectors_never_fall_back_to_a_method_or_field() {
+  for (body, message) in [
+    ("x.::read()", "unknown function `read`"),
+    ("::read(x)", "unknown function `read`"),
+    ("x.::callback()", "unknown function `callback`"),
+    ("x.missing::read()", "missing"),
+    ("x.::read", "expected `(` after a function selector"),
+    ("::read", "expected `(` after a function selector"),
+    ("x.main::read", "expected `(` after a function selector"),
+    ("x.::sum()", "cannot call"),
+  ] {
+    let pkg = Package::single(format!(
+      r#"
+      struct T {{ callback: () => i32 }}
+      impl T {{ fn read(self) -> i32 {{ 3 }} fn sum(self) -> i32 {{ 4 }} }}
+      fn f(x: T) {{ let sum = 0; {body}; }}
+    "#
+    ));
+    let error = pkg.render(&pkg.check().unwrap_err());
+    assert!(error.contains(message), "{body}: {error}");
+  }
+}
+
+#[test]
 fn uniform_calls_reject_hidden_names_and_report_the_selected_method() {
   let temp = tempdir().unwrap();
   let root = temp.path();

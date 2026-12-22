@@ -173,6 +173,11 @@ impl Tree<'_> {
       E::Spread(..) => ("Spread", None),
       E::Starred(..) => ("Starred", None),
       E::Field(_, field) => ("Field", Some(field.value.clone())),
+      E::Selector(base, name) => {
+        let dot = if base.is_some() { "." } else { "" };
+        let scope = if name.value.contains("::") { "" } else { "::" };
+        ("Selector", Some(format!("{dot}{scope}{}", name.value)))
+      }
       E::Index(..) => ("Index", None),
       E::Slice(..) => ("Slice", None),
       E::Axes(..) => ("Axes", None),

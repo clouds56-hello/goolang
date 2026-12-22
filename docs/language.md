@@ -2045,7 +2045,15 @@ fn main() {
 2. Otherwise the compiler looks for a local binding, then the nearest [block import](#imports-inside-a-block), then a function declared or imported at file scope. If `sum_with_fee` lives in `metrics.goo`, write `metrics::sum_with_fee(cart)` or add `use metrics::sum_with_fee;` in the calling block or file to enable a bare or dot call. Importing a type alone leaves its module’s free functions out of scope. A local `let sum = 0;` shadows the built-in in both spellings. Use a different name such as `total` for the accumulator.
 3. A dot call can also invoke a function stored in a field. Built-ins from the prelude come last. A plain expression such as `row.map` reads a field if one exists. Otherwise it can [save a receiver method](#saving-a-method). Importing a free function leaves the meaning of `row.map` unchanged.
 
-A qualified name fixes the target. If `metrics.goo` defines its own `sum`, use `metrics::sum(cart)` for that function and `Cart::sum(cart)` for the method. An argument error on a selected method stays an error even if a free function could accept the arguments.
+An argument error on a selected method stays an error even if a free function could accept the arguments. To choose the function yourself, use an explicit selector.
+
+| Prefix call | Chained call | How the compiler selects the operation |
+| --- | --- | --- |
+| `sum(cart)` | `cart.sum()` | Try the receiver first |
+| `::sum(cart)` | `cart.::sum()` | Start with the nearest lexical binding, then fall back to the prelude |
+| `metrics::sum(cart)` | `cart.metrics::sum()` | Use the function from `metrics.goo` or a module imported as `metrics` |
+
+An explicit selector skips receiver methods, callable fields and Python attribute lookup on the first argument. It requires parentheses and supports type arguments, as in `cart.::score::<int>()`. A non-callable binding still shadows an outer function. To select a method by its type, use `Cart::sum(cart)`.
 
 Both spellings give literals the same context. If the visible function `edit` takes `[bytearray]`, then `edit([b"tea" for _ in range(2)])` and `[b"tea" for _ in range(2)].edit()` each pass a list of editable buffers. Adding `edit(self)` to an unrelated record leaves that choice alone. A method on the value you actually pass still takes priority, even when a callback or an index produced the value.
 

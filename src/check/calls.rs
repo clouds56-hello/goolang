@@ -233,7 +233,6 @@ impl Builder<'_, '_> {
   }
 
   fn call_site(&mut self, site: CallSite<'_>, hint: Hint<'_>, span: Span) -> Result<Input> {
-    use ExprKind as E;
     let expected = hint.known();
     let CallSite {
       callee,
@@ -241,14 +240,15 @@ impl Builder<'_, '_> {
       positional: args,
       named: labels,
     } = site;
-    let (name, prefix) = match &callee.value {
-      E::Var(name) => (name, None),
-      E::Field(base, name) => (name, Some(base.as_ref())),
-      _ => {
-        return self
-          .qualified_or_value_call(site, hint, span)
-          .map(Input::Value);
-      }
+    let Some(CallName {
+      name,
+      prefix,
+      uniform,
+    }) = callee.value.call_name()
+    else {
+      return self
+        .qualified_or_value_call(site, hint, span)
+        .map(Input::Value);
     };
     // Read a qualified Python attribute before its arguments. A qualified
     // call never selects a method on its first argument.
@@ -275,7 +275,10 @@ impl Builder<'_, '_> {
       member: false,
     };
     let lookup = self.lookup_call(name);
-    if let Some((first, rest)) = call.split() {
+    if !uniform && lookup == Lookup::Missing {
+      return Err(self.env.unknown_function(name));
+    }
+    if uniform && let Some((first, rest)) = call.split() {
       match self.member_lookup(first, &call, lookup)? {
         Member::Absent => {}
         Member::Check => call.member = true,

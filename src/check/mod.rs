@@ -625,6 +625,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Str(s) => Ok(self.value(Ty::Str, Op::Str(s.clone()))),
       E::Interpolate(parts) => self.interpolate(parts),
       E::Var(ident) => self.read_with_hint(ident, hint),
+      E::Selector(..) => Err(span.error("a function selector requires a call")),
       E::Specialize(base, types) => match &base.value {
         E::Var(name) => self.function_value(name, types, hint),
         E::Variant(path, name) => self.qualified_value(path, name, types, hint, span),

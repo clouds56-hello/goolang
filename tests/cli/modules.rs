@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn explicit_selectors_use_aliases_and_block_imports_without_flattening() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "Goo.toml", "[package]\nname = 'scores'");
+  write(
+    root,
+    "src/metrics.goo",
+    r#"
+    struct Score { n: i32 }
+    impl Score { fn total(self) -> i32 { self.n } }
+    fn adjusted(x: Score, by: i32 = 1) -> i32 { x.n + by }
+    fn twice<T>(x: T) -> (T, T) { (x, x) }
+  "#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use metrics::Score;
+    fn total(x: Score) -> i32 { x.n + 5 }
+    fn main() {
+      let x = Score { n: 7 };
+      println(x.total(), x.::total(), ::total(x), x.metrics::adjusted());
+      {
+        println(x.total(), x.::total(by: 2), x.m::adjusted().m::twice::<i32>());
+        use metrics::adjusted as total;
+        use mod metrics as m;
+      }
+      println(x.::total());
+    }
+  "#,
+  );
+  both(root, ".", "7 12 12 8\n7 9 (8, 8)\n12\n");
+}
+
+#[test]
 fn byte_extrema_use_builtins_only_in_their_lexical_file() {
   let temp = tempdir().unwrap();
   let root = temp.path();

@@ -40,10 +40,7 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
 
 fn parts_method(expr: &Expr) -> Option<TextMethod> {
   let call = expr.value.call_site()?;
-  let name = match &call.callee.value {
-    ExprKind::Var(name) | ExprKind::Field(_, name) => name,
-    _ => return None,
-  };
+  let name = call.callee.value.call_name()?.name;
   use TextMethod::*;
   match TextMethod::named(&name.value)? {
     method @ (Split | RSplit | SplitLines | Partition | RPartition) => Some(method),

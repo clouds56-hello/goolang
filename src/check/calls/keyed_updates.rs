@@ -49,13 +49,19 @@ impl Builder<'_, '_> {
     self.update_table(source, addition, removal, span)
   }
 
+  pub(super) fn dict_constructor(&self, callee: &ExprKind) -> bool {
+    callee.call_name().is_some_and(|call| {
+      call.prefix.is_none()
+        && call.name.value == "dict"
+        && self.lookup_call(call.name) == Lookup::Prelude
+    })
+  }
+
   pub(in crate::check) fn empty_dictionary(&self, expr: &Expr) -> bool {
     let ExprKind::Call(callee, args) = &expr.value else {
       return empty_braces(expr);
     };
-    args.is_empty()
-      && matches!(&callee.value, ExprKind::Var(name)
-        if name.value == "dict" && self.lookup_call(name) == Lookup::Prelude)
+    args.is_empty() && self.dict_constructor(&callee.value)
   }
 
   fn table_receiver(
