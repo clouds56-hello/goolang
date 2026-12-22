@@ -54,7 +54,7 @@ fn generic_inputs_reach_destructuring_and_generic_results_capture_values() {
       println(through((2, 3), ((x, y)) -> i32 { x + y }));
     }
     "#,
-    "Option::Some(\"go\") Option::None\n5\n",
+    "go None\n5\n",
   );
 }
 

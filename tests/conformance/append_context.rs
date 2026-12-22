@@ -47,7 +47,7 @@ fn append_receives_type_information_from_results_rows_and_callbacks() {
     "#,
     concat!(
       "[1, 2, 3] [\"Ann\"] [[], [], [4]] [(\"x\", 2)]\n",
-      "[{\"a\": []}, {\"b\": [1]}] [set(), {1, 2}] [Option::None, Option::Some(5)]\n",
+      "[{\"a\": []}, {\"b\": [1]}] [set(), {1, 2}] [None, 5]\n",
       "true true [1, \"t\"] 5 6 [[]]\n",
       "false true 3\n",
       "[bytearray(b'a'), bytearray(b'bc')] [b'x'] [[], [\"last\"]] [[], [3]]\n",
@@ -121,7 +121,7 @@ fn append_runs_the_saved_argument_after_the_receiver_once() {
       "DE[\"a\"] [\"a\", \"b\"]\n",
       "FGHGo! go go false\n",
       "LLRLRC[10] [20] [4]\n",
-      "Option::None Option::Some([7])\n",
+      "None [7]\n",
     ),
   );
 }

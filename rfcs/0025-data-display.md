@@ -26,7 +26,7 @@ fn main() {
 
 ```text
 Place { label: "梨", floor: 3 }
-[Option::Some(Place { label: "梨", floor: 3 }), Option::None]
+[Place { label: "梨", floor: 3 }, None]
 lookup returned Result::Err("empty")
 ```
 

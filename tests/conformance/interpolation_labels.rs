@@ -133,7 +133,7 @@ fn early_exits_and_effects_run_once_in_order() {
     }
     "#,
     r#"12read(1)=10 value! ="tea" read(2)=20
-13Option::None 7
+13None 7
 9false && read(8) == 80=false read(9)=90
 i=1
 "#,

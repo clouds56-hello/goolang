@@ -6,7 +6,7 @@
 
 ## Problem
 
-A lookup returns an option. Many callers need a default, a boolean test or a useful error to propagate with `!`. Writing a match for each conversion can obscure the code that consumes the value. The distinction between an absent item and a present item with value `None` must survive these operations.
+A lookup returns an option. Many callers need a default, a boolean test or a useful error to propagate with `!`. Writing a match for each conversion can obscure the code that consumes the value. A missing item and a stored `None` both produce `None`. Use membership to distinguish dictionary entries.
 
 ## Guide
 
@@ -37,10 +37,10 @@ This prints
 Ada
 guest
 true Hello, Ada
-Option::Some("Hello, Ada") Option::None
+Hello, Ada None
 false Error — missing name
-Option::None Option::Some("missing name")
-true true
+None missing name
+false true
 ```
 
 `names.first().unwrap_or(0)` fails because the fallback must be a `str`. Use `unwrap_or("guest")` for a value that is already available. Use `unwrap_or_else(() => lookup_guest())` when the call should happen only for a missing item.
@@ -60,9 +60,9 @@ true true
 
 - Only the two prelude enums and their transparent aliases support these operations. Use function or method syntax. Preserve package functions, local bindings, overloads and callable fields.
 - Evaluate the input and then the argument once, in that order. A value argument is eager, even on success. For a callback argument, evaluating the expression that produces the function is also eager. Only invoke the function on the missing or error branch. An option callback takes no arguments. A result recovery callback takes one error. A callback has ordinary capture and return rules.
-- Read only the active payload. A missing option, an error and a success with a false or empty value stay distinct. `Option::Some(None).is_some()` is true. The singleton `None` has no option methods.
+- Read only the active payload. A missing option, an error and a success with a false or empty value stay distinct. `Option::Some(None)` is `None`. Both `None.is_none()` and `Some(false).is_some()` return `true`.
 - The success type supplies context to the fallback. For an incomplete constructor the expected return type or known fallback can supply the missing success type, as in `Option::None.unwrap_or(7)`. An expected `Result<T, E>` supplies context to both sides of `ok_or`. Use a type alias, annotation or explicit type arguments when a type is still unknown.
-- Conversions preserve ordinary enum layout, including generic payloads. Values remain usable after a test or conversion. Error propagation by `!` keeps its existing rules.
+- Conversions use the nullable union representation for `Option` and the tagged enum representation for `Result`, including generic payloads. Values remain usable after a test or conversion. Error propagation by `!` keeps its existing rules.
 
 ## Alternatives and costs
 
@@ -74,7 +74,7 @@ The operations are built-ins under existing name resolution. They add no keyword
 
 ## Verification
 
-Run the guide on both targets. Check all variants including present `None`, empty and false payloads, generic aliases, supplied contexts and propagation. Trace input, argument and callback effects, including faults on the unselected branch. Check arity, wrong wrappers, error and success types, aliases across packages, declaration order, callable fields, retained values and the native host layouts.
+Run the guide on both targets. Check all variants including stored `None`, empty and false payloads, generic aliases, supplied contexts and propagation. Trace input, argument and callback effects, including faults on the unselected branch. Check arity, wrong wrappers, error and success types, aliases across packages, declaration order, callable fields, retained values and the native host layouts.
 
 ## Decision and evidence
 

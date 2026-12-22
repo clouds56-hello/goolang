@@ -198,7 +198,7 @@ fn propagation_and_early_returns_skip_only_later_arguments() {
       println(early(2));
     }
     "#,
-    "1POption::None\n1P4Option::Some(10)\n8\n1P9\n1P410\n",
+    "1PNone\n1P410\n8\n1P9\n1P410\n",
   );
 }
 
@@ -274,7 +274,7 @@ fn builtins_preserve_live_ranges_and_tuple_arguments() {
       println([2, 4, 6].scan(...args));
     }
     "#,
-    "S3\nSOption::Some(3)\n[1, 9, 2] 0 b'\\xff'\n[0, 2, 6, 12]\n",
+    "S3\nS3\n[1, 9, 2] 0 b'\\xff'\n[0, 2, 6, 12]\n",
   );
 }
 

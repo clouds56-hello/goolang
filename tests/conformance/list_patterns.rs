@@ -33,8 +33,8 @@ fn exact_lengths_prefixes_suffixes_and_rest_slices_keep_the_input() {
     }
     "#,
     concat!(
-      "[7] Option::None Option::Some((2, [], 3)) ",
-      "Option::Some((\"a\", [\"b\", \"c\"], \"d\"))\n",
+      "[7] None (2, [], 3) ",
+      "(\"a\", [\"b\", \"c\"], \"d\")\n",
       "7 [6, 7, 16] 9 [5, 6, 7, 8]\n[5, 6]\n[7, 8]\nok\nexact\n",
       "012[[1], [], [2]]\n",
     ),
@@ -146,7 +146,7 @@ fn nested_lists_in_union_members_generic_records_and_enum_payloads() {
       println(result);
     }
     "#,
-    "[\"empty\", \"x/1\", \"7\", \"?\"]\n5 [Option::None]\n2 [4, 5]\nOption::Some(2)\n",
+    "[\"empty\", \"x/1\", \"7\", \"?\"]\n5 [None]\n2 [4, 5]\n2\n",
   );
 }
 

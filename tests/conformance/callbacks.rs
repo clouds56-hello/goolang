@@ -104,9 +104,9 @@ fn only_the_selected_branch_builds_and_captures_the_callback() {
       "T[6, 11]\n",
       "[4, 3, 1]\n",
       "[[3], [6]]\n",
-      "Option::Some(12)\n",
-      "Option::Some(3)\n",
-      "Option::Some(8)\n",
+      "12\n",
+      "3\n",
+      "8\n",
       "E[]\n",
     ),
   );
@@ -143,6 +143,6 @@ fn later_annotations_and_accumulators_supply_missing_context() {
       println([1].map({ n => { print(n); } }).len());
     }
     "#,
-    "4\n8\n[1, 2] [4] []\nNOption::None\nResult::Err(\"stop\")\nOption::Some(3)\n[]\n[]\nZ[]\n[]\n11\n",
+    "4\n8\n[1, 2] [4] []\nNNone\nResult::Err(\"stop\")\n3\n[]\n[]\nZ[]\n[]\n11\n",
   );
 }

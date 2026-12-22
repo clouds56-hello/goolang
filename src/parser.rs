@@ -1046,7 +1046,7 @@ impl<'s> Parser<'s> {
         ")" | "]" | ">" if depth > 0 => depth -= 1,
         ">>" if depth >= 2 => depth -= 2,
         "," | "=>" if depth > 0 => (),
-        "|" | "None" => (),
+        "|" | "None" | "?" => (),
         word if word.starts_with(is_ident_start) && !KEYWORDS.contains(&word) => (),
         _ => return false,
       }
@@ -1055,6 +1055,17 @@ impl<'s> Parser<'s> {
   }
 
   fn type_atom(&mut self, arm: bool, postfix: bool) -> Result<Type> {
+    let mut ty = self.type_primary(arm, postfix)?;
+    if self.text() == "?" && !(postfix && self.tokens[self.pos + 1].value.text() == ".") {
+      let start = ty.span;
+      let none = self.span().at(TypeKind::Tuple(Vec::new()));
+      while self.eat("?") {}
+      ty = self.since(start).at(TypeKind::Union(vec![ty, none]));
+    }
+    Ok(ty)
+  }
+
+  fn type_primary(&mut self, arm: bool, postfix: bool) -> Result<Type> {
     let start = self.span();
     let kind = if self.template.is_some() && self.eat("$") {
       self.macro_type_capture()?
@@ -1792,6 +1803,18 @@ impl<'s> Parser<'s> {
         // `f"{item!r}"`. Propagate before that conversion with `item!!r`.
         self.pos += 1;
         ExprKind::Try(Box::new(lhs))
+      } else if self.text() == "?" && self.tokens[self.pos + 1].value.text() == "." {
+        let at = self.span();
+        self.pos += 2;
+        let base = at.at(ExprKind::Var(at.at(SAFE_RECEIVER.to_string())));
+        let access = self.field(base, at)?;
+        let mut expr = self.since(at).at(access);
+        if self.eat("(") {
+          let call = self.call(expr)?;
+          expr = self.since(at).at(call);
+          self.grow(at)?;
+        }
+        ExprKind::Safe(Box::new(lhs), Box::new(expr))
       } else if self.text() == "?" {
         return Err(self.span().error("use postfix `!` to propagate a failure"));
       } else if self.eat("[") {
@@ -2664,8 +2687,13 @@ impl<'s> Parser<'s> {
       }
       _ => {
         let name = self.path_name(PathUse::Record)?;
-        if self.eat("::") {
-          let variant = self.type_or_variant()?;
+        let short = name.value == "Some" && self.text() == "(";
+        if short || self.eat("::") {
+          let (name, variant) = if short {
+            (name.span.at("Option".to_owned()), name)
+          } else {
+            (name, self.type_or_variant()?)
+          };
           let bindings = if self.eat("(") {
             self.comma_list(")", Self::pattern)?
           } else {

@@ -224,11 +224,13 @@ When [constructing bytes](primitives.md#integer-inputs-for-bytes) from integer e
 
 A dictionary pair is two words containing its key and value. Each key must be distinct. A host only writes the count and pair pointers. The Wasm runtime maintains an additional private index for dictionaries it constructs. Both kinds of sets have the same Wasm representation. Supply unique sorted elements. On CPython use exactly the declared outer collection type. Hosts are responsible for nested element types. [Dictionary and set updates](language.md#starting-with-an-empty-collection) produce new collections. A dictionary can share nested values for unchanged entries. Leave shared inputs unchanged while the program can access them.
 
-Enum tags start at zero in declaration order. `Some` and `Ok` use zero. `None` and `Err` use one. Closure layouts are internal to the compiled package. To invoke a returned closure from a host, pass it back to a public Goolang function such as [`recall`](../tests/fixtures/append_context.goo). Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
+Enum tags start at zero in declaration order. For `Result<T, E>`, `Ok` uses zero and `Err` uses one, even when `T` and `E` coincide. Closure layouts are internal to the compiled package. To invoke a returned closure from a host, pass it back to a public Goolang function such as [`recall`](../tests/fixtures/append_context.goo). Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
 ### Union tags
 
-Both Python hosts pass and return the active value for [supported unions](python.md#handle-optional-and-union-values). The tag rules below apply to Wasm and to bytecode exports with other union types, such as unions of Goo records.
+`Option<T>` uses the layout of `T | None`. The singleton sorts last. For `i32?`, Wasm reads the pair `(0, n)` for a present integer and `(1, 0)` for absence. Adding `None` to a larger union preserves its present tags. `None?` collapses to the singleton itself.
+
+Both Python hosts pass and return the active value for [supported unions](python.md#handle-optional-and-union-values). A bytecode export returning one nullable Goo payload, such as an opaque closure, also returns that value or `None` directly. The tag rules below apply to Wasm and to bytecode exports with other union types, such as unions of Goo records.
 
 Read the `Union` member list in `goo ir` for the relevant parameter or result. The first member uses tag zero, the second uses one, and so on. A wider union can assign a different tag to the same type. Use the order shown in the signature, even when the names appear out of alphabetical order.
 
@@ -258,7 +260,7 @@ Saved [`enumerate` and `zip` results](../rfcs/0030-enumerate-zip.md) use the exi
 
 [Tuple truth](language.md#tuple-truth) yields a native Python boolean or a Wasm `i32` boolean. A direct test such as `bool(xs.pairwise())` can use the number of rows. If an explicit predicate visits a row, it still receives the complete tuple.
 
-[Reduction](language.md#reducing-from-the-first-item) returns the ordinary option layout. An empty traversal produces tag one alone. A nonempty traversal produces tag zero and one value, even for a singleton. In the [host fixture](../tests/fixtures/reduce.goo), `choose` returns a selected entry with its original view and closure. Keeping the outer option alive retains that entry after releasing the list.
+[Reduction](language.md#reducing-from-the-first-item) gives a nullable accumulator. An empty traversal yields `None`. The [host fixture](../tests/fixtures/reduce.goo) returns the selected entry with its original view and closure. Keeping the entry alive retains both after releasing the list.
 
 [Predicate windows](language.md#taking-and-dropping-a-leading-run) preserve compact input ranges until a consumer needs a list. An exported `take_while` or `drop_while` result uses the ordinary list representation. The [host fixture](../tests/fixtures/predicate_windows.goo) selects entries containing memory views and closures. Retaining each output list keeps its entries live after the input is released.
 

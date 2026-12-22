@@ -27,7 +27,7 @@ fn check_epoch_parameter_types_without_python() {
     ("let _: int = p;", "expected int, found ModelParameter"),
     (
       "let _: Tensor = p.grad;",
-      "expected torch.Tensor, found None | torch.Tensor",
+      "expected torch.Tensor, found torch.Tensor | None",
     ),
   ] {
     write(
@@ -86,7 +86,7 @@ fn complete(observer: OnScores, rows: py::list) {
     (
       "let grad: Tensor | None",
       "let grad: Tensor",
-      "expected torch.Tensor, found None | torch.Tensor",
+      "expected torch.Tensor, found torch.Tensor | None",
     ),
     ("let slot: int", "let slot: str", "expected str, found int"),
     (

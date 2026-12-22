@@ -54,7 +54,7 @@ fn ascii_uses_the_same_nested_display_order_and_quotes_as_repr() {
       println(texts[1].len());
     }
     "#,
-    r#"[Stop::City(Place { name: "\u6771\u4eac", note: Option::Some("caf\xe9 \U0001f319") }), None, "e\u0301", Stop::End]
+    r#"[Stop::City(Place { name: "\u6771\u4eac", note: "caf\xe9 \U0001f319" }), None, "e\u0301", Stop::End]
 {"\u6771\u4eac": ["\xe9", "\U0001f319"], "z": ["yes"]}
 ({"a", "\xe1"}, frozenset({"\U0001f319",}), memoryview(b'\xff'))
 true false 1j

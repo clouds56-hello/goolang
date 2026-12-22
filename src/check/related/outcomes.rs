@@ -7,7 +7,7 @@ use crate::types::Outcome;
 impl Preview<'_, '_, '_> {
   fn recovery_type(
     &mut self,
-    outcome: Outcome<'_>,
+    outcome: &Outcome<'_>,
     arg: &Expr,
     lazy: bool,
     scope: &Scope<'_>,
@@ -31,15 +31,19 @@ impl Preview<'_, '_, '_> {
     args: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
-    if input == Ty::NoneType && matches!(name.value.as_str(), "is_none" | "is_some") {
-      return Some(Ty::Bool);
+    if input == Ty::NoneType {
+      match name.value.as_str() {
+        "unwrap_or" => return self.expr(args.first()?, locals),
+        "unwrap_or_else" => return self.callback_result(args.first()?, None, locals?),
+        _ => {}
+      }
     }
     let outcome = input.outcome()?;
-    let success = outcome.success;
+    let success = &outcome.success;
     Some(match name.value.as_str() {
       "is_some" | "is_none" | "is_ok" | "is_err" => Ty::Bool,
       "unwrap_or" | "unwrap_or_else" => self.recovery_type(
-        outcome,
+        &outcome,
         args.first()?,
         name.value == "unwrap_or_else",
         locals?,
@@ -64,7 +68,7 @@ impl Preview<'_, '_, '_> {
         };
         let mut result = self.callback_result(args.first()?, param, locals?)?;
         if incomplete(&result) {
-          merge(&mut result, chain_template(outcome, on_error))?;
+          merge(&mut result, chain_template(&outcome, on_error))?;
         }
         result
       }
@@ -77,7 +81,7 @@ impl Preview<'_, '_, '_> {
 
 // and_then keeps its input's error. or_else keeps its input's success.
 // Only the component produced by the callback remains unknown.
-fn chain_template(input: Outcome<'_>, on_error: bool) -> Ty {
+fn chain_template(input: &Outcome<'_>, on_error: bool) -> Ty {
   if on_error {
     match input.error {
       Some(_) => Ty::result(input.success.clone(), Ty::Never),
@@ -92,14 +96,14 @@ impl Builder<'_, '_> {
   pub(in crate::check) fn chain_hint(
     &self,
     callback: &Expr,
-    input: Outcome<'_>,
+    input: &Outcome<'_>,
     on_error: bool,
   ) -> Option<Ty> {
     input.error?;
     let param = if on_error {
       input.error
     } else {
-      Some(input.success)
+      Some(&input.success)
     };
     let mut preview = Preview::new(self);
     let mut ty = preview.callback_result(callback, param, &Scope::new())?;
@@ -123,10 +127,7 @@ impl Builder<'_, '_> {
       "map" | "filter" | "map_err" | "and_then" | "or_else" => {
         return self.transform_hint(name, receiver, arg?, expected);
       }
-      "ok_or" | "ok_or_else" => Some(context::unique(expected, |ty| {
-        let out = ty.outcome()?;
-        out.error.map(|_| out.success)
-      })?),
+      "ok_or" | "ok_or_else" => Some(context::unique(expected, |ty| Some(ty.result_parts()?.0))?),
       "unwrap_or" | "unwrap_or_else" => expected,
       _ => return None,
     };
@@ -136,15 +137,15 @@ impl Builder<'_, '_> {
     let outcome = input.outcome()?;
     // Direct calls can carry literal context through lookups, conversions
     // and chains. Never coerce an existing option to a different wrapper.
-    if !incomplete(outcome.success)
-      && (expected.is_none_or(|ty| ty == outcome.success)
+    if !incomplete(&outcome.success)
+      && (expected.is_none_or(|ty| *ty == outcome.success)
         || !matches!(receiver.value, ExprKind::Call(..)))
     {
       return None;
     }
     let success = match expected {
       Some(ty) => ty.clone(),
-      None => preview.recovery_type(outcome, arg?, name == "unwrap_or_else", &scope)?,
+      None => preview.recovery_type(&outcome, arg?, name == "unwrap_or_else", &scope)?,
     };
     preview.valid(outcome.with_success(success))
   }

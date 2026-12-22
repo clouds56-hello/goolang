@@ -45,7 +45,7 @@ This prints
 row 1 — no score
 row 2 — no score
 row 3 — above 100
-Option::Some(70)
+70
 ```
 
 Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. Writing `row.first().and_then(n => n + 1)` fails because this callback must return an option. Use `and_then` for an operation like `rows.get(i).and_then(row => row.first())` to keep a single layer of optionality.
@@ -64,7 +64,7 @@ Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. 
 | `Result<T, E>` | `or_else((E) => Result<T, F>)` | `Result<T, F>` | `Err` |
 
 - Evaluate the receiver, then the function expression, exactly once. Capture values at the ordinary point of function creation. Test the variant before reading a payload or invoking the function. The untouched branch retains its original value. Each stage finishes before the next function expression runs.
-- `map` and `map_err` wrap the callback result in the same variant. A callback returning another option or result therefore creates a nested value. `and_then` and `or_else` forward the callback result directly. `filter` keeps a present item when the predicate is true and returns a missing option otherwise. A failed predicate cannot invent a result error.
+- `map` and `map_err` wrap the callback result in the same variant. Results can nest. Repeated nullable types flatten, so mapping an option to a nullable value gives a single nullable value. `and_then` and `or_else` forward the callback result directly. `filter` keeps a present item when the predicate is true and returns a missing option otherwise. A failed predicate cannot invent a result error.
 - Check the complete callback type even on a branch that cannot be taken. For results, `and_then` preserves the error type and `or_else` preserves the success type. Transparent aliases follow the same rules.
 - A compatible expected wrapper gives context to a lambda's output. The receiver supplies the callback parameter type. An annotation or named function can also supply a parameter type for an incomplete receiver. Use explicit type arguments when neither the receiver nor the callback nor the surrounding type determines a component. An explicit `return` or `!` in the lambda needs a known return type and returns from that lambda.
 - Use free calls or methods. Keep existing package functions, overloads, local variables and callable fields. For iterable inputs, `map` and `filter` retain their list operations.
@@ -83,6 +83,6 @@ Run the guide and the decimal package on both targets. Check all variants agains
 
 ## Decision and evidence
 
-Keep the two kinds of transformation explicit. `map` can produce a nested value. `and_then` forwards an already wrapped value. The [execution tests](../tests/conformance/outcomes.rs) compare chains with handwritten matches over 1,001 inputs and cover expression order, conditional invocation, callback propagation and literal types through call chains. The [checker tests](../tests/check.rs) reject incompatible errors, successes, predicates and callback arities.
+Keep the two kinds of transformation explicit. `map` can produce a nested result. `and_then` forwards an already wrapped value. The [execution tests](../tests/conformance/outcomes.rs) compare chains with handwritten matches over 1,001 inputs and cover expression order, conditional invocation, callback propagation and literal types through call chains. The [checker tests](../tests/check.rs) reject incompatible errors, successes, predicates and callback arities.
 
 The [decimal package](../examples/decimal/src/main.goo) and its [tests](../examples/decimal/src/tests.goo) show converting either branch to text. The [host fixture](../tests/fixtures/outcomes.goo) returns 20,000 results carrying strings or integer errors. The [Wasm checks](../tests/wasm.rs) count the retained allocations before and after release. The [Python checks](../tests/python.rs) verify each native tuple after collection.

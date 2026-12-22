@@ -129,7 +129,7 @@ fn fields_observe_effect_order_and_intrinsic_conversions() {
     "#,
     concat!(
       "   8 8  8 100 0\n",
-      "1213Option::Some(\"01:0x7:002\") Option::None 4\n",
+      "121301:0x7:002 None 4\n",
       "[\"001 a....\", \"002 海....\", \"003 cat..\"]\n",
       "0x02\n",
     ),

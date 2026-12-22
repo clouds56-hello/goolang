@@ -26,7 +26,7 @@ This prints
 
 ```text
 2147483647
-Option::Some(2147483646) Option::None
+2147483646 None
 ("🌙", 2147483645)
 true
 ["3=c", "2=b", "1=a"]

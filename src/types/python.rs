@@ -191,7 +191,9 @@ impl Ty {
             return ty.checked_python_value() && classes.insert(class);
           }
           match ty {
-            Self::PyObject => false,
+            // An arbitrary object can overlap every other kind. The
+            // singleton is the one arm we can remove by identity.
+            Self::PyObject => self.present_members() == Some(&[Self::PyObject][..]),
             Self::I32 => kinds.insert(discriminant(&Self::Int)),
             _ => ty.checked_python_value() && kinds.insert(discriminant(ty)),
           }
@@ -215,7 +217,10 @@ impl Ty {
   // Only unions need a change of representation on the way out.
   pub(crate) fn has_python_union(&self) -> bool {
     match self {
-      Self::Union(_) => self.checked_python_value(),
+      // Public bytecode functions may also expose ordinary Goo values
+      // such as tuples containing closures. Their nullable form only
+      // needs an identity check, even without a checked Python binding.
+      Self::Union(_) => matches!(self.present_members(), Some([_])) || self.checked_python_value(),
       Self::List(_) | Self::Tuple(_) | Self::Dict(..) => self.parts().any(Self::has_python_union),
       _ => false,
     }

@@ -83,7 +83,7 @@ fn binary_operators_pass_expected_types_through_expressions() {
     concat!(
       "bytearray(b'Goo') bytearray(b'@oo') [bytearray(b'!!'), bytearray(b'aooaoo'), bytearray(b'bboobboo')]\n",
       "(bytearray(b'+-+-'), bytearray(b'Yoo')) bytearray(b'==oo') bytearray(b'A.') bytearray(b'B.')\n",
-      "Option::Some(bytearray(b'Goo')) bytearray(b'Qoo') bytearray(b'ZooZoo') bytearray(b'yooyoo')\n",
+      "bytearray(b'Goo') bytearray(b'Qoo') bytearray(b'ZooZoo') bytearray(b'yooyoo')\n",
     ),
   );
 }
@@ -163,7 +163,7 @@ fn binary_operators_preserve_effects_and_early_exits() {
     concat!(
       "LRTLRLTbytearray(b'LR') bytearray(b'LLR') bytearray(b'LL')\n",
       "LTbytearray(b'1') bytearray(b'2') bytearray(b'3') bytearray(b'4')\n",
-      "??RROption::None Option::Some(bytearray(b'[]RR'))\n",
+      "??RRNone bytearray(b'[]RR')\n",
       "ABbytearray(b'!') b'!&' bytearray(b'a!&')\n",
     ),
   );

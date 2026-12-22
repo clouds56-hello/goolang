@@ -59,11 +59,7 @@ fn shared_labels_preserve_captures_exits_and_default_order() {
       ), x);
     }
     "#,
-    concat!(
-      "abcdab4 -1\n",
-      "ABCDABCOption::Some(5) Option::None\n",
-      "D17 80\n",
-    ),
+    concat!("abcdab4 -1\n", "ABCDABC5 None\n", "D17 80\n",),
   );
 }
 
@@ -156,7 +152,7 @@ fn shared_shapes_complete_collections_and_preserve_buffer_snapshots() {
       println(start.decode(), line.decode(), word.decode(), start.readonly);
     }
     "#,
-    "0 0 0 Option::None\nTABLE CABLE bar false\n",
+    "0 0 0 None\nTABLE CABLE bar false\n",
   );
 }
 

@@ -23,8 +23,8 @@ fn process_inputs_separate_compiler_options_and_test_selection() {
   );
   let expected = concat!(
     "[\"\", \"--help\", \"a b\", \"语料\", \"--\", \"--python-version\", \"none\"] ",
-    "Option::Some(\"\") Option::Some(\"--help\")\n",
-    "Option::Some(\"é🌑\") Option::Some(\"\") Option::None\n",
+    " --help\n",
+    "é🌑  None\n",
   );
   for (target, runner) in [
     ("wasm", "bun"),
@@ -104,15 +104,15 @@ fn process_guide_and_closed_host_signatures() {
     ("fn a() = host::missing;", "unknown host operation"),
     (
       "fn a(i: str) -> Option<bytes> = host::argument;",
-      "fn(i32) -> Option<bytes>",
+      "fn(i32) -> bytes | None",
     ),
     (
       "fn a(s: str) -> Option<str> = host::environment;",
-      "fn(str) -> Option<bytes>",
+      "fn(str) -> bytes | None",
     ),
     (
       "fn a(s: str, t: str) -> Option<bytes> = host::environment;",
-      "fn(str) -> Option<bytes>",
+      "fn(str) -> bytes | None",
     ),
     (
       "fn a<T>(s: str) -> Option<bytes> = host::environment;",

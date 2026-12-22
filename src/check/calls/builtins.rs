@@ -10,7 +10,7 @@ impl Builder<'_, '_> {
   pub(in crate::check) fn operation_module(name: &str) -> Option<&'static str> {
     Some(match name {
       "print" | "println" => "io",
-      "assert" | "bool" => "core",
+      "assert" | "bool" | "Some" => "core",
       "bytes" | "bytearray" | "memoryview" | "to_bytes" | "tobytes" | "with_byte" => "buffer",
       "enumerate" | "pairwise" | "zip" | "reversed" | "range" | "map" | "filter" => "iter",
       "append" | "extend" | "dict" | "set" | "frozenset" | "list" | "get" | "keys" | "items"
@@ -45,6 +45,16 @@ impl Builder<'_, '_> {
       return self.print_values(name, args, prefix, span);
     }
     let argc = args.len() + usize::from(prefix.is_some());
+    if name == "Some" {
+      arity(span, argc, 1)?;
+      let hint = expected.filter(|ty| ty.present_members().is_some());
+      let value = match prefix {
+        Some(value) => self.coerce(value, hint, span)?,
+        None => self.expr(&args[0], hint)?,
+      };
+      let ty = Ty::option(value.ty.clone());
+      return self.coerce(value, Some(&ty), span);
+    }
     if name == "as_integer_ratio" {
       arity(span, argc, 1)?;
       return self.integer_ratio(prefix, args, span);

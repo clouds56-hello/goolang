@@ -140,7 +140,7 @@ impl Builder<'_, '_> {
     let span = name.span;
     let params = PreludeArguments::new(span, inputs.len());
     let mut body = Builder::new(self.env, self.generated, self.generics, None);
-    body.inherit_keys(&self.vars);
+    body.inherit_evidence(&self.vars);
     for (arg, ty) in params.names.iter().zip(inputs) {
       body.param(arg, (*ty).clone());
     }

@@ -5,7 +5,7 @@ static int process_argc;
 static char **process_argv;
 
 static W input_bytes(const char *text) {
-  if (!text) return pack((const W[]){1}, 1);
+  if (!text) return pack((const W[]){1, 0}, 2);
   W size = checked_size(strlen(text));
   W *root = gc_enter(1);
   root[0] = gc_atomic(checked_size(4ull + size));

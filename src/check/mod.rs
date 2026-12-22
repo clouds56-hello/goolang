@@ -16,6 +16,7 @@ mod inspect;
 mod kernels;
 mod list_ops;
 mod loops;
+mod nullable;
 mod operands;
 mod operators;
 mod patterns;
@@ -106,7 +107,7 @@ struct Declarations {
 
 fn declarations(
   env: &Environment<'_>,
-  helpers: Option<requirements::HelperKeys>,
+  helpers: Option<requirements::HelperEvidence>,
   inspect: bool,
 ) -> Result<Declarations> {
   let mut functions = Vec::new();
@@ -154,7 +155,7 @@ fn declarations(
       env.functions.len(),
       id,
       &mut function,
-      sig.bounds.len() + sig.inferred.keys.len(),
+      sig.bounds.len() + sig.inferred.keys.len() + sig.inferred.layouts.len(),
     );
     functions.push(function);
   }
@@ -384,6 +385,14 @@ impl<'p, 'a> Builder<'p, 'a> {
     if let Ty::Union(members) = target
       && crate::types::fits_union(&value.ty, members)
     {
+      if let Some([payload]) = target.present_members() {
+        let op = if value.ty == Ty::NoneType {
+          self.option_none(payload)
+        } else {
+          self.option_some(value.reg, payload)
+        };
+        return Ok(self.value(target.clone(), op));
+      }
       if let Ty::Union(source) = &value.ty {
         return Ok(self.retag(value.reg, source, members));
       }
@@ -698,6 +707,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
       E::Match(..) => unreachable!(),
       E::Try(inner) => self.propagate(inner, span),
+      E::Safe(receiver, access) => self.safe_access(receiver, access, expected),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
       E::Tuple(_) => self.tuple(expr, hint),

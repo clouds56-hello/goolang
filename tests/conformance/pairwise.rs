@@ -51,8 +51,8 @@ fn order_steps_and_pair_positions_are_independent() {
       "[(1, 3), (3, 5)]\n",
       "[(1, 2), (3, 4)]\n",
       "(3, 4)\n",
-      "[(2, 3), (3, 4)] Option::None\n",
-      "Option::Some(((1, 2), (2, 3)))\n",
+      "[(2, 3), (3, 4)] None\n",
+      "((1, 2), (2, 3))\n",
     ),
   );
 }
@@ -75,8 +75,8 @@ fn text_cursors_stay_aligned_across_reversal_sampling_and_zip() {
       "[(\"b\", \"☕\"), (\"🌎\", \"b\"), (\"雪\", \"🌎\"), (\"A\", \"雪\")]\n",
       "[(\"☕\", \"🌎\"), (\"🌎\", \"A\")]\n",
       "[(\"雪\", \"🌎\"), (\"b\", \"☕\")]\n",
-      "Option::Some(((8, \"雪\"), (9, \"🌎\")))\n",
-      "Option::Some(((\"雪\", 2), (\"🌎\", 3)))\n",
+      "((8, \"雪\"), (9, \"🌎\"))\n",
+      "((\"雪\", 2), (\"🌎\", 3))\n",
       "[((\"雪\", \"🌎\"), 3), ((\"A\", \"雪\"), 2)]\n",
     ),
   );
@@ -102,7 +102,7 @@ fn binary_entries_and_tuples_keep_their_source_element_types() {
     concat!(
       "[(65, 66), (66, 67)] [] [(67, 66), (66, 65)]\n",
       "[(\"c\", \"a\"), (\"a\", \"b\")] [(2, 4), (4, 6)]\n",
-      "Option::Some(((\"c\", 2), (\"a\", 4)))\n",
+      "((\"c\", 2), (\"a\", 4))\n",
       "true\n",
       "[(1, 2), (2, 2), (2, 1)] []\n",
       "[(1, \"two\"), (\"two\", 3)]\n",
@@ -130,7 +130,7 @@ fn typed_callbacks_and_expected_pairs_supply_literal_context() {
     }
     "#,
     concat!(
-      "[] [(bytearray(b'a'), bytearray(b'b'))] Option::None\n",
+      "[] [(bytearray(b'a'), bytearray(b'b'))] None\n",
       "[(\"a\", \"b\")] [[(\"x\", \"y\")], []]\n",
       "[3, 5] [(3, 4), (4, 5)] [[], [(1, 2)]]\n",
     ),
@@ -175,8 +175,8 @@ fn compact_ranges_answer_direct_queries_at_both_integer_boundaries() {
     }
     "#,
     concat!(
-      "2147483646 Option::Some((2147483645, 2147483646))\n",
-      "Option::Some((2147483646, 2147483645))\n",
+      "2147483646 (2147483645, 2147483646)\n",
+      "(2147483646, 2147483645)\n",
       "[(0, 1073741824)]\n",
       "[]\n",
       "[(2147483647, -1)]\n",

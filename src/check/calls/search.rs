@@ -33,7 +33,7 @@ impl Builder<'_, '_> {
           "`{name}` needs a callback returning Option<_>, found {output}"
         )));
       };
-      success.clone()
+      success
     } else if name == "position" {
       Ty::I32
     } else {
@@ -41,10 +41,10 @@ impl Builder<'_, '_> {
     };
     let result = if collect {
       let empty = self.op(Op::Int(0));
-      self.value(Ty::list(elem), Op::ListWithCapacity(empty))
+      self.value(Ty::list(elem.clone()), Op::ListWithCapacity(empty))
     } else {
-      let missing = self.op(Op::Int(1));
-      self.value(Ty::option(elem), Op::Pack(vec![missing]))
+      let absent = self.option_none(&elem);
+      self.value(Ty::option(elem.clone()), absent)
     };
     let end = rows.length;
     self.for_window(rows, None, end, |b, row, next| {
@@ -54,7 +54,7 @@ impl Builder<'_, '_> {
         let op = match name {
           "find_map" => Op::Copy(output),
           "filter_map" => {
-            let value = b.op(Op::Field(output, 1));
+            let value = b.option_payload(output, &elem);
             Op::GrowList(result.reg, value)
           }
           _ => {
@@ -64,8 +64,7 @@ impl Builder<'_, '_> {
             } else {
               item
             };
-            let tag = b.op(Op::Int(0));
-            Op::Pack(vec![tag, value])
+            b.option_some(value, &elem)
           }
         };
         b.emit(Inst::Set(result.reg, op));
@@ -74,7 +73,7 @@ impl Builder<'_, '_> {
         }
       });
       if project {
-        let missing = b.op(Op::Field(output, 0));
+        let missing = b.option_missing(output, &elem);
         b.emit(Inst::If(missing, vec![], matched));
       } else {
         b.emit(Inst::If(output, matched, vec![]));

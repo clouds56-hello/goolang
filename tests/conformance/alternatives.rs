@@ -40,22 +40,23 @@ fn union_choices_and_nested_variant_groups_project_only_present_payloads() {
   expect(
     r#"
     type Count = i32;
-    type Value = Count | Option<Count> | None;
+    enum Reading { Found(Count), Missing }
+    type Value = Count | Reading | None;
     struct Row { payload: Value, priority: i32 }
     fn describe(v: Value) -> str {
       match v {
-        (0: Count) | None | (Option::None: Option<Count>) => "missing",
+        (0: Count) | None | (Reading::Missing: Reading) => "missing",
         (1 | 2): i32 => "small",
-        (n: Count) | (Option::Some(n): Option<i32>) => str(n),
+        (n: Count) | (Reading::Found(n): Reading) => str(n),
       }
     }
     fn main() {
-      let values: [Value] = [0, None, Option::None, 2, Option::Some(9), 10];
+      let values: [Value] = [0, None, Reading::Missing, 2, Reading::Found(9), 10];
       println([describe(v) for v in values]);
       let rows = [Row { payload: values[i], priority: i } for i in 0..values.len()];
       let result = [n for r in rows if let Row {
         priority: 1 | 4 | 5,
-        payload: (n: i32) | (Option::Some(n): Option<i32>),
+        payload: (n: i32) | (Reading::Found(n): Reading),
       } = r];
       println(result);
     }

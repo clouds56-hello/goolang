@@ -161,6 +161,22 @@ fn fill_with(
     }
   }
   let mut merge = |a: &mut Ty, b| fill_with(a, b, evidence, receiver.as_deref_mut());
+  // An explicit absence contributes nullability but no payload evidence.
+  // Rebuild the canonical union after merging holes in the present type.
+  if *left == Ty::NoneType {
+    *left = Ty::option(right);
+    return Some(());
+  }
+  if right == Ty::NoneType {
+    *left = Ty::option(left.clone());
+    return Some(());
+  }
+  if left.present_members().is_some() || right.present_members().is_some() {
+    let mut present = left.present_type().unwrap_or_else(|| left.clone());
+    merge(&mut present, right.present_type().unwrap_or(right))?;
+    *left = Ty::option(present);
+    return Some(());
+  }
   let (left, right) = match (left, right) {
     (Ty::List(a), Ty::List(b)) => return merge(a, *b),
     (Ty::Set(a, k), Ty::Set(b, l)) if *k == l => return merge(a, *b),
@@ -376,6 +392,11 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     items: impl IntoIterator<Item = T>,
     mut preview: impl FnMut(&mut Self, T) -> Option<Ty>,
   ) -> Option<(Ty, bool)> {
+    fn can_be_absent(ty: &Ty) -> bool {
+      *ty == Ty::NoneType
+        || ty.present_members().is_some()
+        || matches!(ty, Ty::Tuple(_) if ty.parts().any(can_be_absent))
+    }
     let mut items = items.into_iter();
     self.remaining = self.remaining.checked_sub(1)?;
     let mut ty = preview(self, items.next()?)?;
@@ -398,11 +419,27 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       if self.default_result == Some(&Ty::ByteArray) && ty == Ty::Bytes {
         // The first result may be a byte literal. A later array can
         // require its context through a branch, including in a callback.
-        for item in items {
+        for item in &mut items {
           self.remaining = self.remaining.checked_sub(1)?;
-          if preview(self, item).is_none_or(|t| t == Ty::ByteArray || opaque(&t)) {
+          let other = preview(self, item);
+          if other == Some(Ty::NoneType) {
+            return Some((Ty::option(Ty::ByteArray), true));
+          }
+          if other.is_none_or(|t| t == Ty::ByteArray || opaque(&t)) {
             ty = Ty::ByteArray;
             break;
+          }
+        }
+      }
+      if ty.present_members().is_none() {
+        for item in items {
+          self.remaining = self.remaining.checked_sub(1)?;
+          let Some(other) = preview(self, item) else {
+            continue;
+          };
+          if other != ty && other != Ty::Never && (can_be_absent(&ty) || can_be_absent(&other)) {
+            self.merge_result(&mut ty, other, Evidence::Agree)?;
+            return Some((ty, true));
           }
         }
       }
@@ -591,14 +628,15 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),
         ty => ty,
       },
-      E::Try(value) => {
-        let Ty::Enum(name, args) = self.expr(value, locals)? else {
-          return None;
-        };
-        if !matches!(name.as_str(), "Option" | "Result") {
-          return None;
-        }
-        args.into_iter().next()?
+      E::Try(value) => self.expr(value, locals)?.outcome()?.success,
+      E::Safe(receiver, access) => {
+        let payload = self.expr(receiver, locals)?.present_type()?;
+        let binding = [(
+          Cow::Borrowed(SAFE_RECEIVER),
+          LocalType::owned(payload, false),
+        )];
+        let scope = self.extend_scope(locals?, &binding)?;
+        Ty::option(self.expr(access, Some(&scope))?)
       }
       E::Block(block) => self.block(block, locals)?,
       E::If(cond, yes, Some(no)) => self.branches(cond, yes, no, locals, &Self::expr)?,
@@ -1225,6 +1263,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       let source = receiver.or_else(|| self.expr(first, locals))?;
       if rest.is_empty() {
         match name.value.as_str() {
+          "Some" => return Some(Ty::option(source)),
           "list" => return Some(Ty::list(Self::row_type(source)?)),
           "set" | "frozenset" => {
             return Some(Ty::set(Self::row_type(source)?, name.value == "frozenset"));
@@ -1431,10 +1470,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       bound
     };
-    let (Ty::Struct(_, args) | Ty::Enum(_, args)) = kind else {
-      return None;
-    };
-    let definition: Substitution = args.iter().cloned().enumerate().collect();
+    let definition = kind.constructor_arguments()?;
     let mut inferred = Substitution::new();
     for (expr, field) in fields {
       let formal = substitute(field, &definition, expr.span).ok()??;

@@ -95,7 +95,7 @@ fn direct_and_dot_calls_check_each_input_once() {
     fn istitle(n: i32) -> i32 { n * n }
     "#,
     concat!(
-      "aasas[Option::None, Option::Some(bytearray(b'Test'))] [[], [b'Test']] [Option::None, Option::Some(\"ss\")] [[], [false, true]] exit\n",
+      "aasas[None, bytearray(b'Test')] [[], [b'Test']] [None, \"ss\"] [[], [false, true]] exit\n",
       "4 6 Goo\n",
       "ok! 4\n",
     ),

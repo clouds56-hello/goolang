@@ -107,11 +107,7 @@ fn byte_extrema_use_builtins_only_in_their_lexical_file() {
     }
     "#,
   );
-  both(
-    root,
-    "src/main.goo",
-    "Option::Some(97) Option::Some(122) (2, 12)\n2 Option::Some(122)\n",
-  );
+  both(root, "src/main.goo", "97 122 (2, 12)\n2 122\n");
 }
 
 #[test]
@@ -288,7 +284,7 @@ fn visible_types_keep_priority_over_same_named_files() {
     format!("{definitions}{main}"),
   ] {
     write(root, "src/main.goo", &text);
-    both(root, ".", "2 9 132 Option::Some(true)\n");
+    both(root, ".", "2 9 132 true\n");
   }
 }
 
@@ -2783,11 +2779,7 @@ fn reduce_uses_visible_callbacks_and_scopes_imports_to_their_block() {
     }
     "#,
   );
-  both(
-    root,
-    ".",
-    "Option::Some(5) Option::Some(5)\n15 11\nOption::Some(8) 13\n",
-  );
+  both(root, ".", "5 5\n15 11\n8 13\n");
   write(
     root,
     "src/main.goo",

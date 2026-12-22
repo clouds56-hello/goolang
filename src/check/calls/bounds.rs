@@ -58,7 +58,7 @@ impl Builder<'_, '_> {
       tables.push(value.reg);
       self.bind(&name, value, false);
     }
-    self.bind_keys(sig, &mut tables);
+    self.bind_evidence(sig, &mut tables);
     tables
   }
 
@@ -180,7 +180,7 @@ impl Builder<'_, '_> {
 
   pub(super) fn selected_operation(&mut self, choice: &Resolved, span: Span) -> Result<Reg> {
     let mut tables = self.method_tables(&choice.bounds, span)?;
-    self.call_keys(choice.id, &choice.types, span, &mut tables)?;
+    self.call_evidence(choice.id, &choice.types, span, &mut tables)?;
     Ok(self.op(Op::Closure(choice.id, tables)))
   }
 
@@ -200,7 +200,7 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let mut tables = self.method_tables(&choice.bounds, span)?;
-    self.call_keys(choice.id, &choice.types, span, &mut tables)?;
+    self.call_evidence(choice.id, &choice.types, span, &mut tables)?;
     if !tables.is_empty() {
       let function = self.op(Op::Closure(choice.id, tables));
       return Ok(self.interface_forwarder(choice.ty, None, vec![receiver.reg, function], span));

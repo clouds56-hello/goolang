@@ -240,6 +240,25 @@ impl Builder<'_, '_> {
       if targets.infer {
         let fixed = (!targets.placeholders.is_empty()).then_some(&targets.initial);
         for (slot, ty) in context::result_bindings(layout.result, expected, fixed) {
+          // T? can be produced by T or by T? itself. Preserve an existing
+          // nullable argument instead of forcing it into the present arm.
+          if matches!(layout.result.present_members(), Some([Ty::Param(i)]) if *i == slot)
+            && layout.formal.iter().zip(&inputs).any(|(formal, arg)| {
+              if !formal.has_param() {
+                return false;
+              }
+              let Some(actual) = related::Preview::new(self).receiver(arg) else {
+                return false;
+              };
+              let mut evidence = Substitution::new();
+              infer(formal, &actual, &mut evidence)
+                && evidence
+                  .get(&slot)
+                  .is_some_and(|t| *t == Ty::NoneType || t.present_members().is_some())
+            })
+          {
+            continue;
+          }
           targets.initial.entry(slot).or_insert(ty);
         }
       }
@@ -422,7 +441,7 @@ impl Builder<'_, '_> {
     let requirements = bounds::specialize(selected.layout.bounds, &selected.bound, name.span)?;
     let mut tables = self.method_tables(&requirements, name.span)?;
     let types = targets.declaration_types(&selected.bound, name.span)?;
-    self.call_keys(id, &types, name.span, &mut tables)?;
+    self.call_evidence(id, &types, name.span, &mut tables)?;
     for &slot in &selected.layout.omitted {
       // Keep only the bindings during overload selection. Expand each
       // omitted callback separately after committing to the winner.
@@ -569,7 +588,7 @@ impl Builder<'_, '_> {
       if matches!(formal, Ty::Interface(..)) {
         self.infer_interface(formal, &value.ty, bound, arg.span)?;
       } else {
-        infer(formal, &value.ty, bound);
+        accepts(formal, &value.ty, bound);
       }
     }
     Ok(value)

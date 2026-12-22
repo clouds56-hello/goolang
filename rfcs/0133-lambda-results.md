@@ -25,9 +25,9 @@ fn main() {
 ```
 
 ```text
-Option::Some(4)
-Option::None
-Option::None
+4
+None
+None
 ```
 
 The first reading is four units over the minimum. An early `return` handles the small reading. For a missing reading, `!` returns `Option::None` from `excess`. All three calls finish before `main` exits.

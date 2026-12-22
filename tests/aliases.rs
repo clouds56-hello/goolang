@@ -38,9 +38,9 @@ fn alias_errors_preserve_definition_and_application_rules() {
       "type S<T> = set<T>; type Bad = S<complex>;",
       "orderable scalar key",
     ),
-    ("type M<T> = T | None; fn f<T>(x: M<T>) {}", "concrete type"),
+    ("type M<T> = T | str; fn f<T>(x: M<T>) {}", "concrete type"),
     (
-      "type M<T> = T | None; struct Bad<T> { x: [M<T>] }",
+      "type M<T> = T | str; struct Bad<T> { x: [M<T>] }",
       "concrete type",
     ),
     (

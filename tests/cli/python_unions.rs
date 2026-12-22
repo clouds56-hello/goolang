@@ -3,6 +3,64 @@ use super::*;
 const GUIDE: &str = include_str!("../../rfcs/0263-python-union-types.md");
 
 #[test]
+fn nullable_objects_use_python_identity_at_every_boundary() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "client.goo",
+    r#"
+use python::{PyObject, builtins};
+fn wrap<T>(value: T) -> T? { value }
+fn hosted(n: int?) -> Option<int> = builtins::abs;
+pub fn present(value: PyObject?) -> bool { value.is_some() }
+pub fn direct(value: PyObject) -> bool { Some(value).is_some() }
+pub fn generic(value: PyObject) -> bool { wrap(value).is_some() }
+pub fn checked(value: PyObject) -> bool { (value$(PyObject | None)).is_some() }
+pub fn identity(value: Option<PyObject>) -> PyObject? { value }
+pub fn stored(value: PyObject) -> bool { [value].first().is_some() }
+pub fn absolute(value: int) -> int? { hosted(value) }
+pub fn callback() -> PyObject { PyObject::callback(identity) }
+pub fn nested(value: [int?]) -> [Option<int>] { value }
+"#,
+  );
+  for host in hosts() {
+    run_python_client(
+      root,
+      host,
+      "client",
+      "client.goo",
+      r#"
+import sys
+sys.path.insert(0, ".")
+import client
+
+class Guard:
+  def __eq__(self, other):
+    raise AssertionError("called equality")
+  def __bool__(self):
+    raise AssertionError("called truth conversion")
+
+callback = client.callback()
+for item in (None, False, 0, "", [], Guard()):
+  for test in (client.present, client.direct, client.generic, client.checked, client.stored):
+    assert test(item) is (item is not None), test
+  assert client.identity(item) is item
+  assert callback(item) is item
+assert client.absolute(-4) == 4
+assert client.nested([0, None, 4]) == [0, None, 4]
+try:
+  client.nested([(1, None)])
+except TypeError:
+  pass
+else:
+  raise AssertionError("accepted a tagged tuple as a nullable integer")
+"#,
+    );
+  }
+}
+
+#[test]
 fn optional_match() {
   let temp = tempdir().unwrap();
   let root = temp.path();
@@ -171,7 +229,7 @@ fn known(m: api::Model, input: int | str) -> (str | None, int | str | None, None
   success(root, &["check", "main.goo"]);
   for ty in [
     "int | i32",
-    "PyObject | None",
+    "PyObject | str",
     "[int] | [str]",
     "[(str, str) | (int, int)]",
   ] {

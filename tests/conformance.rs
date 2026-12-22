@@ -979,7 +979,7 @@ fn standard_library_callbacks_run_once_and_windows_keep_order() {
       use std::iter::windows;
     }
     "#,
-    "123[1, 11, 3, 13]\n[[1, 11, 3], [13]] [[1, 11], [11, 3], [3, 13]]\n[[1, 11, 3, 13]] []\nOption::None Option::Some(1.0)\n",
+    "123[1, 11, 3, 13]\n[[1, 11, 3], [13]] [[1, 11], [11, 3], [3, 13]]\n[[1, 11, 3, 13]] []\nNone 1.0\n",
   );
 }
 

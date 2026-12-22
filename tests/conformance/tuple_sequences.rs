@@ -25,8 +25,8 @@ fn singletons_and_mixed_lengths_keep_their_positional_fields() {
     "#,
     concat!(
       "4 4 1 10 10\n",
-      "1 9 Option::Some(1) Option::None 7\n",
-      "Option::Some(4) Option::Some(9) [9, 1] [4, 9] []\n",
+      "1 9 1 None 7\n",
+      "4 9 [9, 1] [4, 9] []\n",
       "[4, 9, 1, 9] true [9, 1, 9]\n",
       "3 Tea 9 9\n",
       "2 2 [None]\n",
@@ -60,7 +60,7 @@ fn tuple_membership_and_bounded_search_compare_whole_items() {
       "true 0 1\n",
       "true 1\n",
       "9 2 true false\n",
-      "Option::Some(\"tea\") 1\n",
+      "tea 1\n",
     ),
   );
 }
@@ -94,7 +94,7 @@ fn queries_and_comprehensions_use_the_declared_field_order() {
       "[7, 5] (1, 3)\n",
       "x 1z 3\n",
       "17 18 2537\n",
-      "Option::Some(2) Option::Some(7) [2, 3, 5, 7] true false\n",
+      "2 7 [2, 3, 5, 7] true false\n",
       "-2147483648 2147483648\n",
       "2.0 4j\n",
     ),
@@ -153,8 +153,8 @@ fn consumers_and_peers_complete_tuple_fields() {
     }
     "#,
     concat!(
-      "2147483648 [2, 1] [] Option::Some(bytearray(b'a')) 12\n",
-      "[(1, \"a\"), (2, \"b\")] Option::Some(2) {1: [], 2: []} [3, 4, 5]\n",
+      "2147483648 [2, 1] [] bytearray(b'a') 12\n",
+      "[(1, \"a\"), (2, \"b\")] 2 {1: [], 2: []} [3, 4, 5]\n",
       "[0, 1] [1, 0] 0\n",
       "false [] [[], [2]]\n",
       "bytearray(b'c') [] 5\n",
@@ -185,7 +185,7 @@ fn an_editable_literal_can_supply_each_partition_field() {
     }
     "#,
     concat!(
-      "bytearray(b'Key') Option::Some(bytearray(b'b')) Option::Some(bytearray(b'='))\n",
+      "bytearray(b'Key') bytearray(b'b') bytearray(b'=')\n",
       "[bytearray(b'p'), bytearray(b':'), bytearray(b'q')]\n",
       "(\"a\", \":\", \"b\") a b a | : | b\n",
       "5 4\n",
@@ -298,10 +298,10 @@ fn early_exits_stop_construction_and_keep_outer_results() {
     "#,
     concat!(
       "137 9 42\n",
-      "567567Option::None Option::Some(6)\n",
+      "567567None 6\n",
       "8\n",
-      "Option::None Option::Some([2, 3])\n",
-      "Option::Some(2) Option::Some(1)\n",
+      "None [2, 3]\n",
+      "2 1\n",
     ),
   );
 }
@@ -335,7 +335,7 @@ fn lexical_functions_and_methods_keep_priority_for_tuple_queries() {
     }
     "#,
     concat!(
-      "Option::None Option::None\n",
+      "None None\n",
       "2 12 14\n",
       "[12, 14] [22, 24]\n",
       "8 8 [8]\n",
@@ -371,7 +371,7 @@ fn saved_functions_results_and_projections_survive_collection() {
     concat!(
       "6 20 [13, 27]\n",
       "7785 -7769\n",
-      "Option::Some(Option::None) 8\n",
+      "None 8\n",
       "3 [(5, 6)] [7, 11]\n",
       "3 7 6\n",
     ),
@@ -408,7 +408,7 @@ fn a_generic_wrapper_preserves_the_shape_of_its_iterable_argument() {
     "#,
     concat!(
       "[4, 3] [\"x\"] [] [(1, 3), (2, 4)] 3\n",
-      "Option::Some(3) [2, 3]\n",
+      "3 [2, 3]\n",
       "[1, 3, 4] 1\n",
       "[3, 2, 1] [\"雪\"]\n",
       "[105, 104] [2, 1] [\"b\", \"a\"]\n",

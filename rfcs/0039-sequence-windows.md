@@ -29,8 +29,8 @@ This prints
 
 ```text
 [(2, "海"), (3, "Lin")]
-Option::Some((2, "海")) Option::Some((3, "Lin"))
-Option::None
+(2, "海") (3, "Lin")
+None
 [2147483644, 2147483643, 2147483642]
 145
 ["é", "海"]
@@ -40,7 +40,7 @@ The exact slice `names[1..6]` fails at runtime. Use `names.drop(1).take(5)` for 
 
 ## Rules
 
-- `first(input)` and `last(input)` return `Option<T>` for any iterable of `T`. An empty input yields `Option::None`. An element whose own value is `None` still yields `Option::Some(None)`. The last row of a zip is the last complete row.
+- `first(input)` and `last(input)` return `Option<T>` for any iterable of `T`. An empty input yields `Option::None`. An element whose value is `None` gives the same result. Check the length to distinguish these cases. The last row of a zip is the last complete row.
 - `take(input, n)` returns a list of the first `min(n, len(input))` items. `drop(input, n)` returns the remaining list. A negative `i32` count fails at runtime. Both operations accept zero. Strings yield Unicode scalars of type `str` and binary inputs yield `i32` octets. Dictionaries supply keys in insertion order and sets use their ordinary iteration order.
 - The free functions and methods have the same meaning. Package functions, local function values and callable fields keep their existing precedence. An expected list type or option type can supply the element type of an empty list, as in `let end: Option<int> = last([]);`.
 - Evaluate the input, then each count or slice bound once in source order, even on empty inputs. Validate the interval after evaluating both bounds. Earlier inputs remain snapshots. Callbacks inside an already completed `map` or `filter` still run for every appropriate item.

@@ -184,12 +184,11 @@ for bad in ((), f[:1], f + (1,), (Match(), 1), (abs,), (g[0], None), (h[0], 42),
   else:
     raise AssertionError("accepted a foreign or incomplete closure")
 
-empty = saved.keep(None)
-present = saved.keep(f)
+assert saved.keep(None) is None
+assert saved.keep(f) is f
 for bad in (
-  (Match(), f), (True, f), (False, None), (empty[0], f), (present[0], None),
-  (present[0], abs), (present[0], saved.text()), (present[0], (g[0], None)),
-  (present[0], (h[0], None)),
+  (Match(), f), (True, f), (False, None), (1, f), (0, None), (1, None),
+  (0, f), (0, abs), (0, saved.text()), (0, (g[0], None)), (0, (h[0], None)),
 ):
   try:
     saved.keep(bad)

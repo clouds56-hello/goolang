@@ -77,7 +77,7 @@ fn break_values_use_local_pattern_bindings_to_fill_partial_types() {
       println((loop { break []; }) == [123]);
     }
     "#,
-    "[42] Option::Some(42) [42] [[], [7]] [\"tail\"]\n[\"yes\"] []\nfalse\n",
+    "[42] 42 [42] [[], [7]] [\"tail\"]\n[\"yes\"] []\nfalse\n",
   );
 }
 
@@ -144,7 +144,7 @@ fn exit_values_run_once_and_can_return_continue_or_break_early() {
       println(false && loop { break mark(9) == 9; });
     }
     "#,
-    "236(2, 3) 6\n4 5 30\n3 4\nOption::Some(42) Option::Some(0) Option::None\nfalse\n",
+    "236(2, 3) 6\n4 5 30\n3 4\n42 0 None\nfalse\n",
   );
 }
 

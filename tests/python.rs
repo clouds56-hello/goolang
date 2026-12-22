@@ -239,7 +239,7 @@ for n in [*range(64), 255, 8191, 8192, 8193, 16384, 65537, 131077]:
   data = rng.randbytes(n)
   for start in range(4):
     window = data[start:len(data) - start]
-    expected = ((0, min(window)), (0, max(window))) if window else ((1,), (1,))
+    expected = (min(window, default=None), max(window, default=None))
     assert m.byte_bounds(window) == expected
     assert m.array_bounds(bytearray(window)) == expected
     view = memoryview(data)[start:len(data) - start]
@@ -794,14 +794,14 @@ fn imported_extrema_keep_typed_options_and_the_first_high_score() {
     r#"
 import gc
 data = [-9, 2, 4, -1, 4, 1]
-assert m.first_peak([]) == (1,)
-assert m.first_peak(data) == (0, (2, 4))
+assert m.first_peak([]) is None
+assert m.first_peak(data) == (2, 4)
 assert data == [-9, 2, 4, -1, 4, 1]
-assert m.bounds(0) == ((1,), (1,))
-assert m.bounds(2147483647) == ((0, 0), (0, 2147483646))
+assert m.bounds(0) == (None, None)
+assert m.bounds(2147483647) == (0, 2147483646)
 winner = m.best_letter(100000)
 gc.collect()
-assert winner == (0, (16, "🌙"))
+assert winner == (16, "🌙")
 "#,
   );
 }
@@ -859,9 +859,9 @@ for n in [0, 1, 20, 2147483647]:
     if 0 <= i < n:
       row = (i, n - i - 1)
       assert m.pair_at(n, i) == row
-      assert m.try_pair(n, i) == (0, row)
+      assert m.try_pair(n, i) == row
     else:
-      assert m.try_pair(n, i) == (1,)
+      assert m.try_pair(n, i) is None
       try:
         m.pair_at(n, i)
       except IndexError:
@@ -915,7 +915,7 @@ for values in ([], [1], [1, 2], [1, 2, 3, -4, 5]):
   result = m.middle(src)
   assert src == values
   src.clear()
-  assert result == ((0, values[1:-1]) if len(values) >= 2 else (1,))
+  assert result == (values[1:-1] if len(values) >= 2 else None)
 for count in (0, 1, 2, 20000):
   names = m.names(count)
   gc.collect()
@@ -935,9 +935,6 @@ fn imported_range_slices_and_queries_keep_compact_values_across_windows() {
     include_str!("fixtures/windows.goo"),
     r#"
 import gc
-
-def option(x):
-  return (1,) if x is None else (0, x)
 
 for a, b, step in [
   (0, 0, 1), (5, -5, 2), (5, -5, -2), (-6, 8, 3),
@@ -959,8 +956,8 @@ for a, b, step in [
       xs = r[::-1][i:i+count]
       total = sum(xs)
       fixed = (total + 2**31) % 2**32 - 2**31
-      ends = (option(xs[0]), option(xs[-1])) if xs else ((1,), (1,))
-      limits = (option(min(xs, default=None)), option(max(xs, default=None)))
+      ends = (xs[0], xs[-1]) if xs else (None, None)
+      limits = (min(xs, default=None), max(xs, default=None))
       expected = (ends, limits, fixed, total, any(xs), all(xs))
       assert m.measure(r, i, count) == expected, (r, i, count, expected)
 n = 2147483647
@@ -987,22 +984,22 @@ fn imported_outcomes_use_native_tuples_booleans_and_payloads() {
     r#"
 import gc
 
-assert m.default_name((1,), "guest") == "guest"
+assert m.default_name(None, "guest") == "guest"
 for name in ("", "海🌙"):
-  assert m.default_name((0, name), "guest") == name
+  assert m.default_name(name, "guest") == name
 
 for value in (-2147483648, 0, 2147483647):
-  result = m.convert((0, value), "missing")
+  result = m.convert(value, "missing")
   assert type(result) is tuple and result == (0, value)
   ok, err, success, failure, recovered = m.inspect(result)
   assert ok is True and err is False
-  assert success == (0, value) and failure == (1,) and recovered == value
+  assert success == value and failure is None and recovered == value
 for message in ("", "missing", "🌙海"):
-  result = m.convert((1,), message)
+  result = m.convert(None, message)
   assert type(result) is tuple and result == (1, message)
   ok, err, success, failure, recovered = m.inspect(result)
   assert ok is False and err is True
-  assert success == (1,) and failure == (0, message) and recovered == -len(message)
+  assert success is None and failure == message and recovered == -len(message)
 
 n = 20000
 items = m.descriptions(n)
@@ -1034,17 +1031,17 @@ for n in (0, 1, 5, 15):
   for skip in range(n + 2):
     for limit in range(-1, n + 1):
       matches = [(j, x) for j, x in enumerate(range(n)[::-1][skip:]) if x <= limit]
-      expected = ((1,), (1,), (1,))
+      expected = (None, None, None)
       if matches:
         j, x = matches[0]
-        expected = ((0, (x + 1, x)), (0, j), (0, x))
+        expected = ((x + 1, x), j, x)
       assert m.locate(n, skip, limit) == expected, (n, skip, limit)
 n = 2147483647
-assert m.locate(n, 2, n - 6) == ((0, (n - 5, n - 6)), (0, 3), (0, n - 6))
+assert m.locate(n, 2, n - 6) == ((n - 5, n - 6), 3, n - 6)
 for src in ("", "ab", "🌙海aé🌙🌙", "é" * 50):
   for ch in ("a", "🌙", "é", "́", "b", "x"):
     index = src[::-1].find(ch)
-    pos = (1,) if index < 0 else (0, index)
+    pos = None if index < 0 else index
     assert m.locations(src, ch) == (pos, [(i, c) for i, c in reversed(list(enumerate(src))) if c == ch])
 
 rows = m.captions(60000, 3)
@@ -1108,15 +1105,15 @@ import gc
 
 for n in range(24):
   for stop in range(-1, n + 2):
-    items = [(1,) if i == stop else (0, i) for i in range(n)]
+    items = [None if i == stop else i for i in range(n)]
     if 0 <= stop < n:
       assert m.labels(n, stop) == (1, (stop, f"stop{stop}"))
       assert m.total(n, stop) == (1, (stop, f"stop{n - stop - 1}"))
-      assert m.collect(items) == m.collect_rows(n, stop) == (1,)
+      assert m.collect(items) is m.collect_rows(n, stop) is None
     else:
       assert m.labels(n, stop) == (0, [(i, f"item{i}") for i in range(n)])
       assert m.total(n, stop) == (0, n * (n - 1))
-      assert m.collect(items) == m.collect_rows(n, stop) == (0, list(range(n)))
+      assert m.collect(items) == m.collect_rows(n, stop) == list(range(n))
 
 rows = m.labels(20000, -1)
 error = m.labels(20001, 20000)
@@ -2083,16 +2080,13 @@ fn sampled_ranges_and_unicode_cursors_keep_only_retained_items() {
     r#"
 import gc
 
-def option(x):
-  return (1,) if x is None else (0, x)
-
 def stats(rows):
   n = len(rows)
   first, last = (rows[0], rows[-1]) if n else (None, None)
   lo, hi = sorted((first, last)) if n else (None, None)
   total = 7 + (n * (first + last) // 2 if n else 0)
   fixed = (total + 2**31) % 2**32 - 2**31
-  return (n, option(first), option(last), option(lo), option(hi),
+  return (n, first, last, lo, hi,
     fixed, total, n > 1 or bool(first), 0 not in rows)
 
 limit = 2**31 - 1
@@ -3421,22 +3415,22 @@ fn reduce_returns_one_option_and_keeps_the_selected_entry_alive() {
     r#"
 import gc
 
-assert m.subtract([]) == (1,)
-assert m.subtract([0]) == (0, 0)
-assert m.subtract([8, 3, 2]) == (0, 3)
-assert m.digest([3, 1, 5, 8, 1], 0, 2, 3) == (0, (1, 1119))
-assert m.total(100000) == (0, 704982704)
-assert m.choose([]) == (1,)
+assert m.subtract([]) is None
+assert m.subtract([0]) == 0
+assert m.subtract([8, 3, 2]) == 3
+assert m.digest([3, 1, 5, 8, 1], 0, 2, 3) == (1, 1119)
+assert m.total(100000) == 704982704
+assert m.choose([]) is None
 for n in [1, 5, 10000]:
   rows = m.entries(n, 100)
   chosen = m.choose(rows)
   winner = min(n - 1, 6)
-  assert chosen[0] == 0 and chosen[1] is rows[winner]
+  assert chosen is rows[winner]
   del rows
   gc.collect()
-  assert bytes(chosen[1][1]) == bytes([winner, 65])
-  assert m.read(chosen[1]) == 165 + 2 * winner
-  chosen[1][1].release()
+  assert bytes(chosen[1]) == bytes([winner, 65])
+  assert m.read(chosen) == 165 + 2 * winner
+  chosen[1].release()
 "#,
   );
 }

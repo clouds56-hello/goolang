@@ -63,7 +63,7 @@ fn a_callback_result_can_give_an_earlier_argument_its_type() {
       "{1, 2}\n",
       "{}\n",
       "[\"go\", \"up\"]\n",
-      "[Option::Some(3), Option::None] [true, false]\n",
+      "[3, None] [true, false]\n",
     ),
   );
 }

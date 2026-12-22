@@ -105,7 +105,7 @@ fn extend_evaluates_each_expression_once_before_writing() {
       "E[5, 6, 0, 1]\n",
       "Fgood go\n",
       "LLRLRC[10] [20] [3]\n",
-      "Option::None Option::Some([1, 2])\n",
+      "None [1, 2]\n",
     ),
   );
 }
@@ -139,7 +139,7 @@ fn extend_infers_nested_rows_and_preserves_captured_callbacks() {
     "#,
     concat!(
       "[1, 2, 3, 4] [[]] [2] [[], [1, 2]] [(1, \"b\")] [(0, 1)]\n",
-      "[1, \"two\"] true [Option::None, Option::Some(2)] [1, 3]\n",
+      "[1, \"two\"] true [None, 2] [1, 3]\n",
       "12 32 14\n",
     ),
   );

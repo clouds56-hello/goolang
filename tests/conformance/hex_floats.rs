@@ -74,7 +74,7 @@ fn each_operand_runs_once_and_fields_take_priority() {
     "#,
     concat!(
       "ssvvv10.6875 10.6875 -0x1.0000000000000p-1 -0x1.0000000000000p-1 -0x1.0000000000000p-1\n",
-      "vs[[], [10.0]] [[], [\"-0x1.0000000000000p-1\"]] [Option::None, Option::Some(10.6875)] 7\n",
+      "vs[[], [10.0]] [[], [\"-0x1.0000000000000p-1\"]] [None, 10.6875] 7\n",
       "9 Label::fromhex(\"ok\")\n",
       "v-1.0\n",
     ),

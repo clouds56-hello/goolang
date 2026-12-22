@@ -27,12 +27,12 @@ fn main() {
 
 ```text
 2 0
-Option::None 2
+None 2
 Bay End
 3
 ```
 
-A fallback supplies a value for this read. It leaves the dictionary unchanged. One argument after the receiver still gives an `Option` so callers can tell absence from a stored value.
+A fallback supplies a value for this read. It leaves the dictionary unchanged. One argument after the receiver gives an `Option`. For nullable values use membership to distinguish an absent key from a stored `None`.
 
 If `counts` holds `i32` values, `counts.get("red", "none")` is a type error. Use `counts.get("red", 0)` for a number. To give a missing count a special label, match on `counts.get("red")`.
 

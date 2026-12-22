@@ -33,10 +33,10 @@ fn select_specific_inputs_and_infer_remaining_results() {
     }
     "#,
     concat!(
-      "[] Option::None [12] [2] true\n",
+      "[] None [12] [2] true\n",
       "number [\"number\"] [\"numbers\"]\n",
       "list [\"any\"] [\"list\"]\n",
-      "[Option::None, Option::None] [3]\n",
+      "[None, None] [3]\n",
     ),
   );
 }

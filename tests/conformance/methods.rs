@@ -50,7 +50,7 @@ fn method_calls_infer_callback_inputs_results_and_later_context() {
       "Boxed { value: 6 } 5\n",
       "bytearray(b'hi')\n",
       "[[], [4]] Boxed { value: [] } [[], [5]]\n",
-      "[4, 5] Option::Some(10)\n",
+      "[4, 5] 10\n",
     ),
   );
 }
@@ -253,6 +253,6 @@ fn propagation_stops_before_arguments_and_named_callbacks_use_earlier_slots() {
       println(Item::combine(other: 6, self: item));
     }
     "#,
-    "0Option::None\n20Option::None\n23Option::Some(7)\n0 4 9\n6\n5\n14\n",
+    "0None\n20None\n237\n0 4 9\n6\n5\n14\n",
   );
 }

@@ -280,7 +280,7 @@ fn mixed_loader_infers_each_field_before_running_python() {
     (
       "report(source, labels, logits)",
       "report(labels, source, logits)",
-      "expected str, found None | torch.Tensor",
+      "expected str, found torch.Tensor | None",
     ),
     (
       "let source =",

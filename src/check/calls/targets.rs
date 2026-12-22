@@ -74,6 +74,9 @@ impl<'p> Builder<'p, '_> {
     let Some(template) = self.env.lookup_type(&path.name) else {
       return Err(self.env.unknown_member(&path.name, name));
     };
+    if template.present_members().is_some() {
+      return Ok(None);
+    }
     let missing = || {
       let error = name.span.error(format!(
         "no associated function `{}` on `{}`",

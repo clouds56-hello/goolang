@@ -19,7 +19,6 @@ pub enum Ty {
   Float,
   Complex,
   Bytes,
-  NoneType,
   Range,
   ByteArray,
   MemoryView,
@@ -61,6 +60,9 @@ pub enum Ty {
   PythonSequence(Box<Ty>),
   /// A structural contract. Its arguments specialize the required methods.
   Interface(TypeName, Vec<Ty>),
+  /// Keep absence last in canonical union order. Adding None preserves
+  /// the tag of every present member, including a union payload.
+  NoneType,
 }
 
 impl From<Kind> for Ty {
@@ -78,16 +80,16 @@ impl From<Kind> for Ty {
   }
 }
 
-/// The prelude enums share a success payload. Only Result carries an
-/// error payload. Transparent aliases have already been expanded.
-#[derive(Clone, Copy)]
+/// A nullable union may have several present members. Only Result has
+/// an error payload. Transparent aliases have already been expanded.
+#[derive(Clone)]
 pub(crate) struct Outcome<'a> {
-  pub(crate) success: &'a Ty,
+  pub(crate) success: Ty,
   pub(crate) error: Option<&'a Ty>,
 }
 
 impl Outcome<'_> {
-  pub(crate) fn with_success(self, success: Ty) -> Ty {
+  pub(crate) fn with_success(&self, success: Ty) -> Ty {
     match self.error {
       Some(error) => Ty::result(success, error.clone()),
       None => Ty::option(success),
@@ -97,16 +99,42 @@ impl Outcome<'_> {
 
 impl Ty {
   pub(crate) fn option(success: Ty) -> Self {
-    Self::Enum("Option".into(), vec![success])
+    match success {
+      Self::NoneType => Self::NoneType,
+      Self::Union(mut members) => {
+        if members.last() != Some(&Self::NoneType) {
+          members.push(Self::NoneType);
+        }
+        Self::Union(members)
+      }
+      other => Self::Union(vec![other, Self::NoneType]),
+    }
+  }
+
+  pub(crate) fn present_members(&self) -> Option<&[Ty]> {
+    match self {
+      Self::Union(members) => members.strip_suffix(&[Self::NoneType]),
+      _ => None,
+    }
+  }
+
+  pub(crate) fn present_type(&self) -> Option<Ty> {
+    Some(match self.present_members()? {
+      [ty] => ty.clone(),
+      many => Self::Union(many.to_vec()),
+    })
+  }
+
+  pub(crate) fn constructor_arguments(&self) -> Option<Substitution> {
+    Some(match self {
+      Self::Struct(_, args) | Self::Enum(_, args) => args.iter().cloned().enumerate().collect(),
+      _ => [(0, self.present_type()?)].into_iter().collect(),
+    })
   }
 
   // A lazy step fixes the state type, including every generic argument.
   pub(crate) fn step_item(&self, state: &Ty) -> Option<&Ty> {
-    let Outcome {
-      success: Ty::Tuple(pair),
-      error: None,
-    } = self.outcome()?
-    else {
+    let [Ty::Tuple(pair)] = self.present_members()? else {
       return None;
     };
     let [item, next] = pair.as_slice() else {
@@ -119,21 +147,23 @@ impl Ty {
     Self::Enum("Result".into(), vec![success, error])
   }
 
-  pub(crate) fn outcome(&self) -> Option<Outcome<'_>> {
+  pub(crate) fn result_parts(&self) -> Option<(&Ty, &Ty)> {
     let Self::Enum(key, args) = self else {
       return None;
     };
     match (key.as_str(), args.as_slice()) {
-      ("Option", [success]) => Some(Outcome {
-        success,
-        error: None,
-      }),
-      ("Result", [success, error]) => Some(Outcome {
-        success,
-        error: Some(error),
-      }),
+      ("Result", [success, error]) => Some((success, error)),
       _ => None,
     }
+  }
+
+  pub(crate) fn outcome(&self) -> Option<Outcome<'_>> {
+    let (success, error) = match self.result_parts() {
+      Some((success, error)) => (success.clone(), Some(error)),
+      None if *self == Self::NoneType => (Self::NoneType, None),
+      None => (self.present_type()?, None),
+    };
+    Some(Outcome { success, error })
   }
 
   pub(crate) fn scalar(&self) -> Option<Kind> {
@@ -281,7 +311,9 @@ impl Ty {
     names: &[Ident],
   ) -> Result<(), Diagnostic> {
     match self {
-      Self::Union(_) if !template && self.has_param() => {
+      Self::Union(_)
+        if !template && self.has_param() && !matches!(self.present_members(), Some([_])) =>
+      {
         return Err(span.error("a union member must have a concrete type"));
       }
       Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonSequence(item)
@@ -512,8 +544,8 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
   })
 }
 
-// Only an alias template can contain an open union. If one member
-// depends on parameters, match it against the remaining actual types.
+// A nullable type or alias template can contain an open union. If one
+// member depends on parameters, match it against the remaining types.
 // Multiple unknown members have no structural correspondence after
 // canonicalization, so avoid guessing a binding from their order.
 fn infer_union(members: &[Ty], actual: &Ty, bindings: &mut Substitution) -> bool {
@@ -599,6 +631,11 @@ pub(crate) fn match_parts(
     (Ty::Tuple(ts), Ty::Tuple(values)) => {
       ts.len() == values.len() && ts.iter().zip(values).all(|(f, a)| part(f, a))
     }
+    (Ty::Union(ts), Ty::Union(values))
+      if formal.present_members().is_some() && actual.present_members().is_some() =>
+    {
+      ts.len() == values.len() && ts.iter().zip(values).all(|(f, a)| part(f, a))
+    }
     (f, a) => f == a,
   }
 }
@@ -613,6 +650,14 @@ pub(crate) fn fits_union(actual: &Ty, members: &[Ty]) -> bool {
 
 pub(crate) fn accepts(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> bool {
   if formal.has_param() {
+    if let Some([present]) = formal.present_members() {
+      if *actual == Ty::NoneType {
+        return true;
+      }
+      if actual.present_members().is_none() {
+        return infer(present, actual, bindings);
+      }
+    }
     infer(formal, actual, bindings)
   } else {
     formal == actual

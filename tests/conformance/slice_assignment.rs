@@ -130,7 +130,7 @@ fn early_exits_skip_pending_writes_and_supply_loop_result_types() {
     }
     "#,
     concat!(
-      "aOption::None\nabOption::None\nabcOption::None\nabcOption::Some([1, 3, 4])\n",
+      "aNone\nabNone\nabcNone\nabc[1, 3, 4]\n",
       "[[], [1], [2], [3]] [7, 8]\n[1, 8]\n",
     ),
   );

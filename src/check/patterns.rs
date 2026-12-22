@@ -18,6 +18,7 @@ use projections::{Projections, Subject};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Case {
   Tag(usize),
+  Nullable(usize, usize),
   Bool(bool),
   Int(i32),
   Range(Rc<Interval>),
@@ -45,6 +46,8 @@ fn literal_case(value: &Constant) -> Case {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
   Field(u32),
+  Absent,
+  Present(usize),
   // Width and binding site. A repeated input must be unpacked again
   // at a separate site even when both positions use the same register.
   Unpack(u32, usize),
@@ -148,6 +151,20 @@ struct Checked<'a> {
 
 fn child(path: &[Step], index: usize) -> Vec<Step> {
   extend(path, Step::Field(index as u32))
+}
+
+fn union_case(subject: &Ty, tag: usize) -> Case {
+  match subject.present_members() {
+    Some([Ty::Param(slot)]) => Case::Nullable(*slot, tag),
+    _ => Case::Tag(tag),
+  }
+}
+
+fn union_payload(path: &[Step], subject: &Ty) -> Vec<Step> {
+  match subject.present_members() {
+    Some([Ty::Param(slot)]) => extend(path, Step::Present(*slot)),
+    _ => child(path, 1),
+  }
 }
 
 fn extend(path: &[Step], step: Step) -> Vec<Step> {
@@ -340,6 +357,12 @@ impl Builder<'_, '_> {
           &parts.suffix,
         );
       }
+      P::Tuple(patterns) if patterns.is_empty() && subject.present_members().is_some() => {
+        if !plan.conditional {
+          return Err(refutable(pattern));
+        }
+        union_case(subject, subject.present_members().unwrap().len())
+      }
       P::Tuple(patterns) => {
         let fields = tuple_fields(subject, pattern.span)?;
         if fields.len() != patterns.len() {
@@ -458,6 +481,12 @@ impl Builder<'_, '_> {
             params.len()
           )));
         }
+        if ty.present_members().is_some() {
+          if !plan.conditional && *subject != Ty::NoneType {
+            return Err(refutable(pattern));
+          }
+          return self.nullable_pattern(plan, path, subject, params.first(), pattern.span);
+        }
         let Ty::Enum(key, args) = subject else {
           unreachable!()
         };
@@ -504,22 +533,29 @@ impl Builder<'_, '_> {
         };
         plan.tests.push(Rc::new(Test {
           path: path.to_vec(),
-          case: Case::Tag(tag),
+          case: union_case(subject, tag),
           choices: members.len(),
         }));
-        return self.collect_pattern(plan, &child(path, 1), &member, part);
+        let projection = if member == Ty::NoneType {
+          // The singleton may have no storage at all in an erased T?.
+          extend(path, Step::Absent)
+        } else {
+          union_payload(path, subject)
+        };
+        return self.collect_pattern(plan, &projection, &member, part);
       }
       P::Int(n) if *subject == Ty::I32 => Case::Int(
         i32::try_from(*n).map_err(|_| pattern.span.error("integer outside the i32 range"))?,
       ),
       P::Int(n) if *subject == Ty::Int => Case::Literal(Rc::new(Constant::Int((*n).into()))),
-      P::Literal(Constant::None) if let Ty::Union(members) = subject => {
-        Case::Tag(members.binary_search(&Ty::NoneType).map_err(|_| {
+      P::Literal(Constant::None) if let Ty::Union(members) = subject => union_case(
+        subject,
+        members.binary_search(&Ty::NoneType).map_err(|_| {
           pattern
             .span
             .error(format!("None is not a member of {subject}"))
-        })?)
-      }
+        })?,
+      ),
       P::Literal(value) if subject.scalar() == Some(value.kind()) => literal_case(value),
       P::Str(s) if *subject == Ty::Str => Case::Str(s.as_str().into()),
       P::Bool(b) if *subject == Ty::Bool => Case::Bool(*b),
@@ -542,6 +578,56 @@ impl Builder<'_, '_> {
       choices,
     }));
     Ok(())
+  }
+
+  fn nullable_pattern<'a>(
+    &self,
+    plan: &mut Checked<'a>,
+    path: &[Step],
+    subject: &Ty,
+    part: Option<&'a Pattern>,
+    span: Span,
+  ) -> Result<()> {
+    if part.is_none() && *subject == Ty::NoneType {
+      return Ok(());
+    }
+    let Some(present) = subject.present_members() else {
+      return Err(span.error(format!("expected a nullable value, found {subject}")));
+    };
+    let test = |tag| {
+      Rc::new(Test {
+        path: path.to_vec(),
+        case: union_case(subject, tag),
+        choices: present.len() + 1,
+      })
+    };
+    let Some(part) = part else {
+      plan.tests.push(test(present.len()));
+      return Ok(());
+    };
+    if let PatternKind::Typed(_, ty) = &part.value
+      && self.ty(ty)? != Ty::NoneType
+    {
+      return self.collect_pattern(plan, path, subject, part);
+    }
+    if let [ty] = present {
+      plan.tests.push(test(0));
+      return self.collect_pattern(plan, &union_payload(path, subject), ty, part);
+    }
+    // Every present tag is also a valid tag of the smaller union. Keep
+    // the original register and cover exactly those alternatives.
+    let branches = (0..present.len())
+      .map(|tag| Checked {
+        span,
+        conditional: true,
+        tests: vec![test(tag)],
+        groups: Vec::new(),
+        locals: Vec::new(),
+        unpacks: Vec::new(),
+      })
+      .collect();
+    plan.groups.push(branches);
+    self.collect_pattern(plan, path, &Ty::Union(present.to_vec()), part)
   }
 
   fn bind_local(&mut self, name: &Ident, mut value: Value, mutable: bool) {
@@ -605,6 +691,14 @@ impl Builder<'_, '_> {
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
     let (a, b) = match case {
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
+      Case::Nullable(slot, tag) => {
+        let missing = self.option_missing(subject, &Ty::Param(slot));
+        return if tag == 0 {
+          self.op(Op::Unary(Unary::Not, missing))
+        } else {
+          missing
+        };
+      }
       Case::Length(shape) => {
         let len = self.op(Op::Length(subject));
         return self.length_test(len, shape);

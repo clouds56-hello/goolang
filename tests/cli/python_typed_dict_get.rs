@@ -112,7 +112,7 @@ fn take(r: Row, other: dispatch::Other) -> (str, bool, bool, int | None, int | s
     (r#"r.get("source")"#, "str | None"),
     (r#"r.get("tag", "ok")"#, "found str"),
     (r#"r.get("label", "none")"#, "str | None"),
-    (r#"r.get("pair")"#, "None | (str, boxes.Token)"),
+    (r#"r.get("pair")"#, "(str, boxes.Token) | None"),
     (r#"r.get("count", x)"#, "found PyObject"),
     (r#"r.get("count", [0])"#, "found PyObject"),
     (r#"r.get("count", *x)"#, "found PyObject"),

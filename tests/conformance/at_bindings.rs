@@ -221,7 +221,7 @@ fn pattern_names_supply_context_in_related_expressions_and_defaults() {
       println(total((4, 8)), total((5, 2)));
     }
     "#,
-    "[[], [4, 8]] [Option::None, Option::Some([3])] [[], [4, 8]]\n8 5\n",
+    "[[], [4, 8]] [None, [3]] [[], [4, 8]]\n8 5\n",
   );
 }
 

@@ -175,11 +175,11 @@ fn related_types_and_callbacks_see_the_right_bindings() {
     }
     "#,
     concat!(
-      "[] [2] Option::Some((2, 3)) [3, 4]\n",
+      "[] [2] (2, 3) [3, 4]\n",
       "2 -1 99\n",
-      "[1] [7] Option::None [8, 9]\n",
+      "[1] [7] None [8, 9]\n",
       "-1 -1 99\n",
-      "[1] [] Option::None [1, 2]\n",
+      "[1] [] None [1, 2]\n",
       "-1 -1 99\n",
       "4 -2\n",
     ),

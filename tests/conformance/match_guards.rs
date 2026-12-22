@@ -90,7 +90,6 @@ fn typed_patterns_and_union_tests_refine_successful_arms() {
       match v {
         x if let Option::Some(entry) = x && entry is str && entry.len() > 0 => entry.upper(),
         Option::Some(x) if let n: i32 = x && n >= 0 => str(n),
-        Option::Some(x) if let None = x => "null",
         Option::Some(_) => "other",
         Option::None => "absent",
       }
@@ -100,7 +99,7 @@ fn typed_patterns_and_union_tests_refine_successful_arms() {
       for row in items { println(show(row)); }
     }
     "#,
-    "A\nother\n3\nother\nnull\nabsent\n",
+    "A\nother\n3\nother\nabsent\nabsent\n",
   );
 }
 
@@ -249,7 +248,7 @@ fn nested_matches_supply_evidence_to_related_literals() {
       println(pick([7]), pick([]), all, some);
     }
     "#,
-    "[7] [] [[], [1]] [Option::None, Option::Some(3)]\n",
+    "[7] [] [[], [1]] [None, 3]\n",
   );
 }
 

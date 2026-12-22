@@ -112,7 +112,7 @@ fn early_exits_skip_the_write_and_later_expressions() {
       println(label, counts);
     }
     "#,
-    "index value Option::None Option::Some([1, 7])\n[10, 20] [10, 20]\nquit {\"old\": 4}\n",
+    "index value None [1, 7]\n[10, 20] [10, 20]\nquit {\"old\": 4}\n",
   );
 }
 

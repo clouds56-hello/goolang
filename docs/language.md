@@ -620,7 +620,7 @@ Run `goo run examples/pickup.goo` to follow a [dispatch change](../examples/pick
 
 ### Building a dictionary from keys
 
-Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key. The result is `{"B": 0, "A": 0}`. Repeating a key keeps its first position. Omit the second argument to store `None` for every key. For example, `dict::fromkeys("aba").get("a")` returns `Option::Some(None)`.
+Use `dict::fromkeys(["B", "A", "B"], 0)` to start a count for each distinct key. The result is `{"B": 0, "A": 0}`. Repeating a key keeps its first position. Omit the second argument to store `None` for every key. For example, `dict::fromkeys("aba").get("a")` returns `None` even though `"a"` is a key.
 
 - The key source runs first. The initializer runs once, even for an empty source. To run an expression separately for every input, use a [comprehension](#comprehensions).
 - Text supplies one key per Unicode scalar. Binary data supplies `i32` keys. A dictionary supplies keys in insertion order and a set supplies its members in ascending order.
@@ -666,9 +666,9 @@ fn main() {
 }
 ```
 
-This prints `[12] Option::None Full`. The type of `seats` tells the compiler what goes in the empty list. In the second line, `"C"` supplies the key type and `Option<[int]>` supplies the value type `[int]`. On the last lookup both byte literals become editable arrays.
+This prints `[12] None Full`. The type of `seats` tells the compiler what goes in the empty list. In the second line, `"C"` supplies the key type and `Option<[int]>` supplies the value type `[int]`. On the last lookup both byte literals become editable arrays.
 
-- Use `d[key]` or `d.get(key, fallback)` when the expected type is the value type. For `d.get(key)`, the expected type is `Option<V>`. If `V` itself includes `None`, a stored `None` yields `Option::Some(None)` and a missing key yields `Option::None`.
+- Use `d[key]` or `d.get(key, fallback)` when the expected type is the value type. For `d.get(key)`, the expected type is `Option<V>`. When `V` includes `None`, a missing key and a stored `None` both give `None`. Use `key in d` to tell them apart. A fallback in `d.get(key, fallback)` applies only to a missing key.
 - An earlier binding keeps its type. Given `let names = {"A": b"open"};`, the expression `names["A"]` still gives you `bytes`. To edit a copy, use `bytearray(names["A"])`.
 - A lookup can select a callback. In the [temperature example](../examples/temperatures.goo), `samples.map` gives the callback its `float` parameter. The dictionary supplies a formatter for each supported scale, with Celsius as the fallback. Only [visible names](#uniform-calls) can supply a function.
 
@@ -687,12 +687,12 @@ fn main() {
 }
 ```
 
-The first line prints `0 -1`. The second prints `Option::None 2` because the lookup leaves the dictionary unchanged. The last line prints `Pier End`.
+The first line prints `0 -1`. The second prints `None 2` because the lookup leaves the dictionary unchanged. The last line prints `Pier End`.
 
 | When you want to… | Write | On a miss |
 | --- | --- | --- |
 | Require an entry | `votes[name]` | Fails |
-| Distinguish a missing entry | `votes.get(name)` | Returns `Option::None` |
+| Read a nullable count | `votes.get(name)` | Returns `None` |
 | Use a value of the same type | `votes.get(name, 0)` | Returns `0` |
 | Run a function only on a miss | `votes.get(name).unwrap_or_else(() => estimate())` | Calls `estimate()` |
 
@@ -774,7 +774,7 @@ An iteration such as `for (a, b) in heights.pairwise()` can read the two positio
 
 ### Pages and endpoints
 
-Use `xs.first()` and `xs.last()` to get an `Option`. Empty inputs yield `Option::None`. A present item can itself be `None`, so `[None].first()` returns `Option::Some(None)`.
+Use `xs.first()` and `xs.last()` to get a nullable item. An empty sequence and a first item of `None` both give `None` from `first()`. Check the length if the distinction matters.
 
 Use `xs.drop(10).take(5)` for up to five items after the first ten. Both methods accept a nonnegative `i32` count and return a list. A count larger than the input length stops at the end. Negative counts fail. For text each item is a Unicode scalar. For a buffer each item is an `i32` octet. A dictionary supplies keys in insertion order.
 
@@ -1902,7 +1902,7 @@ Use parentheses around a disjunction within a chain. Write `if let [x] = row && 
 
 ## Unions and overloads
 
-A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pending: Option<int> | None = Option::None;` selects `Option<int>`, and `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a value with a clear type or explicit arguments such as `Option::<int>::None`. The [union context guide](../rfcs/0028-union-context.md) covers nested literals, aliases, callbacks and empty braces.
+A union stores a tag and one value. If exactly one member fits a literal or constructor, that member supplies its context. For example, `let pages: [bytearray] | None = [b"goo"];` gives each byte literal an editable buffer type. When more than one member fits, use a typed value or explicit arguments such as `list::<int>()`. The [union context guide](../rfcs/0028-union-context.md) covers nested literals, aliases, callbacks and empty braces.
 
 Nested unions flatten and repeated member types collapse. The compiler injects individual members and can widen a union to a superset. Use an immutable binding in `if x is T` to obtain a narrower type in each branch. The false branch excludes `T`. If one branch always exits, the other branch's type holds for the rest of that block. A typed match arm such as `amount: i32 => amount` also extracts the payload.
 
@@ -2285,9 +2285,9 @@ fn main() {
 ```
 
 ```text
-Option::Some({"Wed",})
-Option::None
-Option::Some(13)
+{"Wed",}
+None
+13
 4
 ```
 
@@ -2438,7 +2438,7 @@ fn main() {
 }
 ```
 
-Bo is the first person with a recorded vote count, at position `1`. A vote count of `0` is a present value. `filter_map` visits every person, keeping `[0, 5]`. It unwraps one layer and preserves `Some(false)`, `Some("")` and `Some(None)`. For a callback returning a `Result`, use `.ok()` if you want to discard errors.
+Bo is the first person with a recorded vote count, at position `1`. A vote count of `0` is a present value. `filter_map` visits every person, keeping `[0, 5]`. It preserves `false` and `""`. It skips `None`, including `Some(None)`. For a callback returning a `Result`, use `.ok()` if you want to discard errors.
 
 On text, `"a海".find("海")` searches for a substring and gives `1`. The predicate call `"a海".find_first(ch => ch != "a")` gives `Option::Some("海")`. The [settings example](../examples/settings.goo) shows searching a list of configuration sources. See [RFC 0042](../rfcs/0042-iterable-search.md).
 
@@ -2480,7 +2480,7 @@ fn main() {
 }
 ```
 
-The ticket prints as `Ticket { title: "梨", count: 3 }`. Fields appear in declaration order. The next two lines are `first = Option::Some(Ticket { title: "梨", count: 3 })` and `Option::None`.
+The ticket prints as `Ticket { title: "梨", count: 3 }`. Fields appear in declaration order. The next two lines are `first = Ticket { title: "梨", count: 3 }` and `None`.
 
 The display uses the declared name even when the program uses a type alias or renames an import. Type arguments and package paths are omitted. Nested strings use quotes and escapes. Display includes all fields of a record and the active payload of a variant. Every possible field must support display. Select specific fields or provide a formatter when a value contains a function or an unconstrained type parameter. See [RFC 0025](../rfcs/0025-data-display.md).
 
@@ -2490,7 +2490,7 @@ Write type parameters on a function, interface, struct, enum or type alias. A fu
 
 For example, `let rows = [Option::None, Option::Some(7)];` infers `[Option<i32>]`. In `let changes = [Result::Ok(42), Result::Err("missing")];` the two entries together supply `[Result<i32, str>]`. An empty first page in `[[], [1, 2]]` gets its element type from the next page. All entries still run once in source order. See the [related literals guide](../rfcs/0029-related-literals.md).
 
-The compiler looks for local evidence such as literals, known names, constructors and calls with a known result. It keeps an already determined first type and never searches overloads for a combination that fits. When the information is missing or ambiguous, give the value context, for example `let missing: Option<i32> = Option::None;`.
+The compiler looks for local evidence such as literals, known names, constructors and calls with a known result. A `None` on either side of a known payload makes the shared type nullable. The compiler never searches overloads for a combination that fits. When the information is missing or ambiguous, give the value context, for example `let missing: Option<i32> = Option::None;`.
 
 ```rust
 struct Pair<T> { left: T, right: T }
@@ -2603,6 +2603,29 @@ Only one declared signature can provide this context. [Receiver priority and lex
 
 A type already determined by a literal or a stored value keeps its meaning. For `fn pair<T>(a: T, b: T) -> (T, T)`, `pair(1, 2n)` still fails because the first argument established `i32`. Write `pair(1n, 2n)` to use `int`. If both lists in `merge([], [])` are empty, write `let names: [str] = merge([], []);` or `merge::<str>([], [])`. See [RFC 0099](../rfcs/0099-argument-context.md).
 
+### Nullable values
+
+`T?`, `T | None` and `Option<T>` name the same type. Write the value directly or use `Some(value)`. `None` and `()` are the same singleton, including the result of a procedure. Its type can be written `None`, `NoneType` or `()`. Adding another `?` leaves the type unchanged.
+
+```rust
+struct Profile { name: str }
+
+fn label(profile: Profile?) -> str? {
+  profile?.name?.upper()
+}
+
+fn main() {
+  let guest: Option<Profile> = Profile { name: "Mina" };
+  let unknown: Profile | None = None;
+  println(label(guest), label(unknown));
+  println(None.is_none(), Some(0).is_some(), Some(None).is_none());
+}
+```
+
+This prints `MINA None` and `true true true`. The `?.` operator evaluates the receiver once. On `None` it skips the member access and its arguments, yields `None` and continues. Each `?.` covers one access. Use `if profile is not None` to narrow an immutable binding for several ordinary accesses.
+
+In a pattern, `Some(p)` binds a present value. `None` matches absence. The qualified forms `Option::Some(p)` and `Option::None` work in expressions and patterns. A stored `None`, `Some(None)` and `[None].first()` all give `None`. Use a separate tagged enum if the application needs another state. See [RFC 0298](../rfcs/0298-nullable-values.md).
+
 ### Propagating a failure
 
 The prelude provides `Option<T>` with `Some(T)` and `None`, plus `Result<T, E>` with `Ok(T)` and `Err(E)`. Postfix `!` evaluates its operand once. A success yields its payload. A failure returns from the enclosing function. The wrapper must match the return type and an error must have the same type as the enclosing result's error.
@@ -2638,7 +2661,7 @@ fn main() {
 | How do I compute a message only when needed? | `ids.get(key).ok_or_else(() => f"unknown {key}")` |
 | How do I keep just the successes or errors? | `result.ok()` or `result.err()`, each returning an option |
 
-`[None].first().is_some()` is true. The item exists and its value is the singleton `None`. An absent item gives `Option::None`. Similarly, present values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040-option-result-defaults.md) for a complete example.
+`None.is_none()` is `true`. The test checks presence. Values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040-option-result-defaults.md) for a complete example.
 
 ### Mapping and chaining
 
@@ -2658,7 +2681,7 @@ fn main() {
 }
 ```
 
-This prints `80`, `0` and `0`. The second row is empty. The third has a score that fails the predicate. Using `map(row => row.first())` would give an `Option<Option<i32>>` and preserve that distinction between a missing row and an empty row.
+This prints `80`, `0` and `0`. The second row is empty. The third has a score that fails the predicate. Using `map(row => row.first())` also gives `i32?` because nested nullable types collapse. Check whether the outer row exists before the second lookup if that information is important.
 
 Use `item.or_else(() => reserve.first())` to try another lookup only if the first is missing. On a result, `or_else` passes the error to the callback. It can change the error type and keeps the same success type. Conversely, `and_then` can change the success type and keeps the same error type. The [decimal package](../examples/decimal/src/main.goo) converts a number to text on success and calls `describe` on failure. [RFC 0041](../rfcs/0041-outcome-chains.md) gives the callback signatures.
 
@@ -2666,7 +2689,7 @@ Use `item.or_else(() => reserve.first())` to try another lookup only if the firs
 
 A generic alias abbreviates an existing type. `type Pair<T> = (T, T);` repeats one parameter, and `type ByName<V> = dict<str, V>;` fixes the key type. Each parameter must occur in the expansion. Aliases can refer to later declarations or other files in the package. Their names can construct and match the underlying struct or enum. See the [alias guide](../rfcs/0018-generic-aliases.md) and the [decimal package](../examples/decimal).
 
-An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. After expansion, union members must be concrete. This rules out a generic function parameter of type `Maybe<T>`. Use `Option<T>` for generic code with a missing value. A key can remain generic. For example, `type Counts<K> = dict<K, int>;` carries its [key requirement](#inferred-type-requirements) to a function that accepts `Counts<K>`.
+An alias can defer the choice of a concrete union member or key. For example, `type Maybe<T> = T | None;` makes `Maybe<int>` equivalent to `int | None`. Generic functions and data can use `Maybe<T>`, `Option<T>` or `T?` interchangeably. Unions with several present alternatives require concrete member types. A key can remain generic. For example, `type Counts<K> = dict<K, int>;` carries its [key requirement](#inferred-type-requirements) to a function that accepts `Counts<K>`.
 
 Generic bodies are checked once and type parameters erase to one value slot on both targets. Operators need known operand types. A parameter such as `T` alone provides no arithmetic operations. Earlier arguments can determine a lambda's inputs while its result is inferred from its body or the enclosing call's result type.
 

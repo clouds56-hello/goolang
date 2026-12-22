@@ -42,7 +42,7 @@ pub(super) fn prepare(
     helpers.insert(ty, name);
   }
   let exports = program.functions.iter().filter(|f| f.public && !f.kernel);
-  for ty in exports.clone().flat_map(|f| &f.params) {
+  for ty in exports.flat_map(|f| &f.params) {
     let Some((function, tag)) = optional(ty) else {
       continue;
     };
@@ -52,25 +52,13 @@ pub(super) fn prepare(
     if helpers.contains_key(ty) {
       continue;
     }
-    let tagged = exports.clone().any(|f| contains(f.python_result().0, ty));
     let name = format!("{inner}_optional");
-    let mut f = Builder::new(
-      module.asm.version,
-      &name,
-      1,
-      if tagged { 3 } else { 1 },
-      false,
-    );
-    convert_optional(&mut f, inner, i64::from(tag), tagged);
+    let mut f = Builder::new(module.asm.version, &name, 1, 1, false);
+    convert_optional(&mut f, inner, i64::from(tag));
     module.define(&name, f.finish()?);
     helpers.insert(ty.clone(), name);
   }
   Ok(helpers)
-}
-
-fn contains(result: &Ty, target: &Ty) -> bool {
-  result == target
-    || (!matches!(result, Ty::Function(..)) && result.parts().any(|part| contains(part, target)))
 }
 
 fn convert(f: &mut Builder, adapter: usize, shapes: &Shapes) {
@@ -111,7 +99,7 @@ fn convert(f: &mut Builder, adapter: usize, shapes: &Shapes) {
   f.asm.op(ReturnValue, 0);
 }
 
-fn convert_optional(f: &mut Builder, inner: &str, tag: i64, tagged: bool) {
+fn convert_optional(f: &mut Builder, inner: &str, tag: i64) {
   let present = f.asm.label();
   f.load(INPUT);
   f.literal(Literal::None);
@@ -122,9 +110,6 @@ fn convert_optional(f: &mut Builder, inner: &str, tag: i64, tagged: bool) {
   f.asm.op(BuildTuple, 2);
   f.asm.op(ReturnValue, 0);
   f.asm.mark(present);
-  if tagged {
-    unpack_returned(f, tag);
-  }
   f.global(inner, true);
   f.load(INPUT);
   f.asm.op(Call, 1);
@@ -132,48 +117,4 @@ fn convert_optional(f: &mut Builder, inner: &str, tag: i64, tagged: bool) {
   f.asm.op(Swap, 2);
   f.asm.op(BuildTuple, 2);
   f.asm.op(ReturnValue, 0);
-}
-
-// An optional Goo closure returned by this module already has a tag.
-// Only unwrap exact pairs. The ordinary converter then verifies the
-// closure's function and capture count before accepting the payload.
-fn unpack_returned(f: &mut Builder, tag: i64) {
-  const TAG: u32 = 1;
-  const PAYLOAD: u32 = 2;
-  let direct = f.asm.label();
-  let present = f.asm.label();
-  test_exact(f, INPUT, "$tuple");
-  f.asm.jump(PopJumpIfFalse, direct);
-  f.global("$len", true);
-  f.load(INPUT);
-  f.asm.op(Call, 1);
-  f.int(2);
-  f.asm.op(CompareOp, emit::EQ);
-  f.asm.jump(PopJumpIfFalse, direct);
-  f.field(INPUT, 0);
-  f.asm.op(StoreFast, TAG);
-  test(f, &Ty::Int, TAG);
-  f.asm.jump(PopJumpIfFalse, direct);
-  f.field(INPUT, 1);
-  f.asm.op(StoreFast, PAYLOAD);
-  f.load(TAG);
-  f.int(tag);
-  f.asm.op(CompareOp, emit::EQ);
-  f.asm.jump(PopJumpIfTrue, present);
-  f.load(TAG);
-  f.int(1 - tag);
-  f.asm.op(CompareOp, emit::EQ);
-  f.asm.jump(PopJumpIfFalse, direct);
-  f.load(PAYLOAD);
-  f.literal(Literal::None);
-  f.asm.op(IsOp, 0);
-  f.asm.jump(PopJumpIfFalse, direct);
-  f.load(INPUT);
-  f.asm.op(ReturnValue, 0);
-  f.asm.mark(present);
-  test_exact(f, PAYLOAD, "$tuple");
-  f.asm.jump(PopJumpIfFalse, direct);
-  f.load(PAYLOAD);
-  f.asm.op(StoreFast, INPUT);
-  f.asm.mark(direct);
 }

@@ -28,13 +28,13 @@ fn main() {
 This prints
 
 ```text
-Option::Some("Ada")
-Option::Some(1)
-Option::Some(0)
+Ada
+1
+0
 [0, 95]
 95
-Option::Some(3)
-3 Option::Some("é")
+3
+3 é
 ```
 
 `guests.find_map(name => name in scores)` fails because the callback returns a boolean. Use `find_first` to keep the name. Use `find_map` with `scores.get(name)` to keep the score.
@@ -51,7 +51,7 @@ Option::Some(3)
 - Use ordinary functions or methods. Iteration order and element types match a `for` loop. A dictionary supplies keys. Use `items()` for key and value pairs. A string supplies Unicode scalars as strings. Binary inputs supply octets as `i32` values.
 - Evaluate the input, then the expression producing the callback, once each. Do this even for an empty input. Invoke the callback once per visited item, in order. A direct traversal can stop without producing or saving later rows. A saved list or a call such as `map` has already completed its own effects before a search begins.
 - A search with no match returns `Option::None`. `position` counts from zero in the current traversal. Slicing, reversing and dropping rows change those positions. An existing enumeration keeps its own labels.
-- An optional projection tests the variant. It keeps `Some(false)`, `Some(0)` and `Some(None)`. It removes exactly one option layer when writing a list. Returning a `Result` directly is an error. Call `ok()` to explicitly discard an error.
+- A nullable projection keeps `false` and `0`. Both `None` and `Some(None)` skip an item. Returning a `Result` directly is an error. Call `ok()` to explicitly discard an error.
 - An expected option or list type can supply the output type of the projection. A callback with a known parameter type can supply context for a list literal, including an empty or nested list. The four new operations share this rule with `map`, `filter`, `any` and `all`. It can propagate through a direct traversal such as `zip`. `find_first` and `filter` can also infer the input element from their result type. `map` applies its expected list element type to a lambda's result. Use explicit types when the element or output is still ambiguous.
 - Functions declared in the package, imports, local functions and callable fields retain their precedence. Text and binary `find` still search for patterns and return an index or `-1`. `find_first` takes a predicate on every iterable type.
 

@@ -34,7 +34,7 @@ This prints
 
 ```text
 Ada 35
-Option::None Option::Some("a") Option::Some(90)
+None a 90
 3 9 4096
 ```
 

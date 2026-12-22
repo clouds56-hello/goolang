@@ -249,7 +249,7 @@ fn propagation_can_exit_before_any_callback_invocation() {
       println(test(Option::Some(7)));
     }
     "#,
-    "Option::None\ncalledOption::Some(14)\n",
+    "None\ncalled14\n",
   );
 }
 

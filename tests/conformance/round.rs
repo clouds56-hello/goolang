@@ -47,7 +47,7 @@ fn rounding_types_flow_through_lists_lambdas_and_default_parameters() {
     }
     "#,
     concat!(
-      "[[], [2, -4, 1]] [[], [2.0, 2.67, -2.0]] [Option::None, Option::Some(2)] [[], [2.67]]\n",
+      "[[], [2, -4, 1]] [[], [2.0, 2.67, -2.0]] [None, 2] [[], [2.67]]\n",
       "20.0 20.0 -40.0\n",
       "[3, 7, 20]\n",
       "2 2 -4\n",
@@ -139,7 +139,7 @@ fn early_return_and_optional_inputs_stop_before_rounding() {
       println(values, kinds);
     }
     "#,
-    "Option::Some(1.2)\nOption::None\nOption::None\n42\n[[], [8, 2]] [[], [2.1]]\n",
+    "1.2\nNone\nNone\n42\n[[], [8, 2]] [[], [2.1]]\n",
   );
 }
 

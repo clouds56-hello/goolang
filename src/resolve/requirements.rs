@@ -9,6 +9,20 @@ use std::collections::{VecDeque, btree_map::Entry};
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Requirements {
   pub keys: BTreeMap<usize, Ty>,
+  /// Erased parameters whose top-level representation affects T?.
+  pub layouts: BTreeSet<usize>,
+}
+
+// A collection or a record always has a single representation, even
+// with a parameter inside. Only T and T? depend on the caller's layout.
+pub(crate) fn layout_parameter(ty: &Ty) -> Option<usize> {
+  match ty {
+    Ty::Param(slot) => Some(*slot),
+    _ => match ty.present_members()? {
+      [Ty::Param(slot)] => Some(*slot),
+      _ => None,
+    },
+  }
 }
 
 impl Requirements {
@@ -171,6 +185,22 @@ impl Graph {
           None
         };
         if let Some(target) = target {
+          pending.push_back((usage.caller, target));
+        }
+      }
+    }
+    for (id, needs) in self.direct.iter().enumerate() {
+      pending.extend(needs.layouts.iter().map(|&slot| (id, slot)));
+    }
+    while let Some((callee, slot)) = pending.pop_front() {
+      for usage in &self.users[callee] {
+        let target = match &usage.types {
+          Some(types) => types.get(&slot).and_then(layout_parameter),
+          None => Some(slot),
+        };
+        if let Some(target) = target
+          && self.direct[usage.caller].layouts.insert(target)
+        {
           pending.push_back((usage.caller, target));
         }
       }

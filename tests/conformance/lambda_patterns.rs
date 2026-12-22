@@ -65,7 +65,7 @@ fn closures_capture_unpacked_values_and_observe_argument_order() {
       println(count([(5, Option::None)]));
     }
     "#,
-    "rice 41 cat 32 tea 33 outer 0\n1\n2\n3\n6 4\nOption::Some(14)\nOption::None\n",
+    "rice 41 cat 32 tea 33 outer 0\n1\n2\n3\n6 4\n14\nNone\n",
   );
 }
 
@@ -98,7 +98,7 @@ fn parameter_types_flow_through_branches_named_calls_and_generic_results() {
     }
     "#,
     concat!(
-      "[6, 9] [] 28 Option::Some((1, Row { name: \"b\", n: 4 }))\n",
+      "[6, 9] [] 28 (1, Row { name: \"b\", n: 4 })\n",
       "[[], [(\"a\", 6), (\"b\", 9)]] [\"red=3\", \"pink=4\"]\n",
     ),
   );

@@ -77,10 +77,9 @@ impl<'p> Builder<'p, '_> {
     slots: usize,
     expected: Option<&Ty>,
   ) -> Result<(Substitution, Substitution)> {
-    let (Ty::Struct(_, args) | Ty::Enum(_, args)) = template else {
-      unreachable!()
-    };
-    let definition = args.iter().cloned().enumerate().collect();
+    let definition = template
+      .constructor_arguments()
+      .expect("constructor template");
     Ok((
       definition,
       self.owner_bindings(path, template, slots, expected)?,
@@ -176,12 +175,12 @@ impl<'p> Builder<'p, '_> {
       return Err(span.error("`!` requires a known Option or Result return type")
         .help("Declare the lambda result, for example `(x: Option<i32>) -> Option<i32> { Option::Some(x! + 1) }`."));
     }
-    let (Ty::Enum(..), Some(ret @ Ty::Enum(..))) = (&input.ty, &self.ret) else {
+    let Some(ret) = &self.ret else {
       return Err(
         span.error("`!` requires an Option or Result operand and a matching return type"),
       );
     };
-    let Some((source, _)) = input
+    let Some((source, target)) = input
       .ty
       .outcome()
       .zip(ret.outcome())
@@ -192,18 +191,36 @@ impl<'p> Builder<'p, '_> {
         input.ty
       )));
     };
-    // Both prelude enums use tag 0 for success and tag 1 for failure.
-    // The failure layout is independent of the success type.
-    let tag = self.op(Op::Field(input.reg, 0));
-    self.emit(Inst::If(tag, vec![Inst::Return(input.reg)], vec![]));
-    Ok(self.value(source.success.clone(), Op::Field(input.reg, 1)))
+    let nullable = target.error.is_none();
+    let output = target.success;
+    let tag = self.failure_test(input.reg, &source);
+    let (failure, ()) = self.scoped(|b| {
+      let reg = if nullable {
+        let absent = b.option_none(&output);
+        b.op(absent)
+      } else {
+        input.reg
+      };
+      b.emit(Inst::Return(reg));
+    });
+    self.emit(Inst::If(tag, failure, vec![]));
+    let reg = self.success_payload(input.reg, &source);
+    Ok(Value {
+      reg,
+      ty: source.success,
+    })
   }
 
   pub(super) fn variant_info(&self, ty: &Ident, variant: &Ident) -> Result<(Ty, usize, Vec<Ty>)> {
-    let Some(resolved @ Ty::Enum(name, _)) = self.env.lookup_type(ty) else {
+    let Some(resolved) = self.env.lookup_type(ty) else {
       return Err(self.env.unknown_item(ty, "enum"));
     };
-    let variants = &self.env.enums[name.as_str()];
+    let name = match resolved {
+      Ty::Enum(name, _) => name.as_str(),
+      _ if resolved.present_members().is_some() => "Option",
+      _ => return Err(self.env.unknown_item(ty, "enum")),
+    };
+    let variants = &self.env.enums[name];
     let (idx, (_, fields)) = variants
       .iter()
       .enumerate()
@@ -236,6 +253,34 @@ impl<'p> Builder<'p, '_> {
     }
     let (kind, slots) = self.env.expression_template(path, &kind)?;
     let (definition_args, mut bound) = self.constructor_types(path, &kind, slots, expected)?;
+    if let Some(payload) = kind.present_type() {
+      if let Some(target) = substitute(&kind, &bound, span)? {
+        target.validate(false, span)?;
+        return match args {
+          [expr] => self.expr(expr, Some(&target)),
+          _ => {
+            let unit = self.unit();
+            self.coerce(unit, Some(&target), span)
+          }
+        };
+      }
+      let Some(arg) = args.first() else {
+        if path.args.is_empty() {
+          return Ok(self.unit());
+        }
+        return Err(calls::missing_type(span));
+      };
+      let value = self.constructor_value(
+        arg,
+        &payload,
+        &mut bound,
+        self.partial_types(&path.args),
+        None,
+        None,
+      )?;
+      let target = constructed(path, &kind, &bound, span)?;
+      return self.coerce(value, Some(&target), span);
+    }
     let mut fields = vec![self.op(Op::Int(index as i32))];
     let partial = self.partial_types(&path.args);
     for (arg, ty) in args.iter().zip(&types) {
@@ -605,16 +650,12 @@ impl<'p> Builder<'p, '_> {
     let reg = self.new_reg();
     let (some, ()) = self.region(|b| {
       let item = payload(b)?;
-      let tag = b.op(Op::Int(0));
-      b.emit(Inst::Set(reg, Op::Pack(vec![tag, item])));
+      let op = b.option_some(item, &elem);
+      b.emit(Inst::Set(reg, op));
       Ok(())
     })?;
-    let none = self.op(Op::Int(1));
-    self.emit(Inst::If(
-      valid,
-      some,
-      vec![Inst::Set(reg, Op::Pack(vec![none]))],
-    ));
+    let none = self.option_none(&elem);
+    self.emit(Inst::If(valid, some, vec![Inst::Set(reg, none)]));
     Ok(Value {
       reg,
       ty: Ty::option(elem),

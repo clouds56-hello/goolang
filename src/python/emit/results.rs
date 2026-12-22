@@ -15,7 +15,7 @@ impl Transfer {
       Self::FromPython => *ty != Ty::PyObject,
       Self::ToPython => match ty {
         Ty::List(_) | Ty::Dict(..) | Ty::Set(_, false) | Ty::ByteArray | Ty::MemoryView => true,
-        Ty::Union(_) => ty.checked_python_value(),
+        Ty::Union(_) => ty.has_python_union(),
         Ty::Tuple(fields) => fields.iter().any(|field| self.needs_conversion(field)),
         _ => false,
       },
@@ -78,7 +78,9 @@ impl Builder {
     if let Ty::Union(members) = ty {
       let done = self.asm.label();
       for (tag, member) in members.iter().enumerate() {
-        if !Transfer::ToPython.needs_conversion(member) {
+        if !Transfer::ToPython.needs_conversion(member)
+          || (!member.checked_python_value() && !member.has_python_union())
+        {
           continue;
         }
         let next = self.asm.label();

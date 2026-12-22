@@ -87,8 +87,8 @@ fn early_exits_skip_the_remaining_lookup_expressions() {
     concat!(
       "key init bytearray(b'stop')\n",
       "key init index bytearray(b'hit')\n",
-      "empty Option::None\n",
-      "empty other Option::Some([4])\n",
+      "empty None\n",
+      "empty other [4]\n",
       "keys [3]\n",
       "keys key [4]\n",
     ),
@@ -114,7 +114,7 @@ fn inferred_buffers_keep_snapshots_and_later_rows_agree() {
       println(queue.append(2), status, seats);
     }
     "#,
-    "goo Goo Tea Lo\n[2] Option::None [3]\n",
+    "goo Goo Tea Lo\n[2] None [3]\n",
   );
 }
 
@@ -181,12 +181,12 @@ fn computed_keys_and_values_keep_their_declared_width() {
       println(f(8));
     }
     "#,
-    "Option::Some(9) 2\n4\n6\n8\n",
+    "9 2\n4\n6\n8\n",
   );
 }
 
 #[test]
-fn optional_payloads_distinguish_absence_from_a_stored_none() {
+fn nullable_lookups_collapse_absence_but_preserve_membership_and_defaults() {
   expect(
     r#"
     fn main() {
@@ -200,11 +200,15 @@ fn optional_payloads_distinguish_absence_from_a_stored_none() {
       let h: Option<bytearray | None> = get(dict::fromkeys("abcd"), "a");
       println(a, b, c, d);
       println(e, f, g, h);
+      let names: dict<str, str?> = {"a": None};
+      println(names.get("a"), names.get("b"), "a" in names, "b" in names);
+      println(names.get("a", "fallback"), names.get("b", "fallback"));
     }
     "#,
     concat!(
-      "Option::Some(bytearray(b'ok')) Option::Some(None) Option::None Option::Some(Option::None)\n",
-      "Option::None Option::Some(bytearray(b'ok')) Option::Some(None) Option::Some(None)\n",
+      "bytearray(b'ok') None None None\n",
+      "None bytearray(b'ok') None None\n",
+      "None None true false\nNone fallback\n",
     ),
   );
 }
@@ -324,12 +328,12 @@ fn a_missing_key_type_leaves_the_initializer_in_charge_of_its_own_type() {
     }
     "#,
     concat!(
-      "v1 ka Option::None\n",
+      "v1 ka None\n",
       "vx k2 other\n",
       "v3 kc 2147483648\n",
       "k4 true\n",
       "Go ok\n",
-      "v5 k5 v6 k6 Option::None 7\n",
+      "v5 k5 v6 k6 None 7\n",
     ),
   );
 }

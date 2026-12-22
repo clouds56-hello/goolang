@@ -44,7 +44,7 @@ fn arguments_run_once_and_the_entire_boundary_is_known_before_consumption() {
       println(drop_while(source(3), test(7)));
     }
     "#,
-    "IP[]\nIP[]\nIP1[]\nIP1[1, 2, 3, 4, 5]\nIP123Option::Some(1)\nIP123[]\nIP1233\nIP123[]\n",
+    "IP[]\nIP[]\nIP1[]\nIP1[1, 2, 3, 4, 5]\nIP1231\nIP123[]\nIP1233\nIP123[]\n",
   );
 }
 

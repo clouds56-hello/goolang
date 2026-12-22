@@ -32,8 +32,8 @@ fn find(lines: [str], word: str) -> Option<(i32, i32)> {
 ```
 
 ```text
-Option::Some((1, 1))
-Option::None
+(1, 1)
+None
 ```
 
 Here `#` starts a comment. A match ends the search immediately. A comment skips any further tokens on the same line.

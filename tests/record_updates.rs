@@ -24,7 +24,7 @@ fn update_errors_identify_the_bad_field_base_or_separator() {
     ("P::<str> { ..p };", "expected P<str>, found P<i32>", "p"),
     (
       "P { ..either };",
-      "expected a compatible `P` base, found None | P<i32>",
+      "expected a compatible `P` base, found P<i32> | None",
       "either",
     ),
     ("P { x: true, ..p };", "expected i32, found bool", "true"),
@@ -41,7 +41,7 @@ fn update_errors_identify_the_bad_field_base_or_separator() {
     ),
     (
       "P { ..Option::Some(p) };",
-      "found Option<P<i32>>",
+      "found P<i32> | None",
       "Option::Some(p)",
     ),
     ("P { x: 0 };", "missing field `y` on P", "P"),

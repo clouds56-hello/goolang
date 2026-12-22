@@ -43,11 +43,11 @@ fn a_result_supplies_only_the_missing_key_or_value() {
     }
     "#,
     concat!(
-      "[] [] [[]] [Option::None] (\"c\", 6)\n",
+      "[] [] [[]] [None] (\"c\", 6)\n",
       "5 5\n",
       "[] [] [] []\n",
       "[[], [30]] [[], []] []\n",
-      "Option::None [] [] 2 [[]] 0\n",
+      "None [] [] 2 [[]] 0\n",
     ),
   );
 }
@@ -80,11 +80,11 @@ fn columns_compose_in_logical_insertion_order() {
       "[-2, 7] [-2, 5, 7]\n",
       "[(5, \"z\"), (7, \"é\")]\n",
       "[(4, \"b\"), (5, \"é\"), (3, \"a\")]\n",
-      "Option::None -5 Option::Some((\"z\", 4))\n",
+      "None -5 (\"z\", 4)\n",
       "2 true true true\n",
       "[4, 5, 7]\n",
       "true [b'go', b'o']\n",
-      "0 Option::None Option::None\n",
+      "0 None None\n",
     ),
   );
 }

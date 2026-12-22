@@ -25,7 +25,7 @@ struct Adapter {
 pub(super) struct Generated {
   pub(super) inspection: Option<Box<inspect::Facts>>,
   pub(super) inference: Option<requirements::Inference>,
-  helper_keys: requirements::HelperKeys,
+  helper_evidence: requirements::HelperEvidence,
   pub(super) functions: Vec<Function>,
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   bound_entries: BTreeMap<usize, usize>,
@@ -141,11 +141,11 @@ impl Generated {
         if let Some(inference) = &mut self.inference {
           inference.begin_helper(&key);
         }
-        let slots = self.helper_keys.get(&key).cloned().unwrap_or_default();
+        let slots = self.helper_evidence.get(&key).cloned().unwrap_or_default();
         let arity = self.functions[index].params.len();
         let mut b = Builder::new(env, self, &[], None);
         b.next = arity as Reg + 1;
-        b.bind_key_slots(slots, span, &mut vec![]);
+        b.bind_evidence_slots(slots, span, &mut vec![]);
         match kind {
           Derived::Equal(_) => b.equality_body(&ty, span)?,
           Derived::Display => b.display_body(&ty, span)?,
@@ -173,9 +173,9 @@ impl Builder<'_, '_> {
     let mut captures = vec![];
     if let Some(inference) = &mut self.generated.inference {
       inference.derive(&key, span);
-    } else if let Some(slots) = self.generated.helper_keys.get(&key).cloned() {
+    } else if let Some(slots) = self.generated.helper_evidence.get(&key).cloned() {
       for slot in slots {
-        captures.push(self.key_tag(slot, span)?);
+        captures.push(self.evidence(slot, span)?);
       }
     }
     let index = self.generated.request(kind, key.1, span);

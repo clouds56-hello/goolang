@@ -41,7 +41,7 @@ fn methods_supply_callback_context_including_for_empty_inputs() {
       "[(\"lime\", 7), (\"pear\", 7)] [] [[], [(7, 1), (7, 2)]]\n",
       "4\n",
       "[1, 2] [(7, 5), (7, 6)]\n",
-      "Option::Some((7, \"box\"))\n",
+      "(7, \"box\")\n",
       "7 7\n",
     ),
   );

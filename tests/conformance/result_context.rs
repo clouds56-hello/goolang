@@ -69,8 +69,8 @@ fn result_templates_preserve_alias_order_and_outer_type_parameters() {
     }
     "#,
     concat!(
-      "Result::Err(\"lost\") Cache { rows: {} } [bytearray(b'ok')] (\"here\", Option::None) ",
-      "(1180591620717411303424, Option::None) (bytearray(b'goo'), []) [1, \"two\"]\n",
+      "Result::Err(\"lost\") Cache { rows: {} } [bytearray(b'ok')] (\"here\", None) ",
+      "(1180591620717411303424, None) (bytearray(b'goo'), []) [1, \"two\"]\n",
     ),
   );
 }
@@ -115,9 +115,9 @@ fn guarded_arguments_run_in_source_order_before_defaults() {
       "page\n",
       "new\n",
       "page\n",
-      "Option::Some([36893488147419103232])\n",
+      "[36893488147419103232]\n",
       "lambda\n",
-      "Option::None\n",
+      "None\n",
       "run\nouter 36893488147419103232\n",
     ),
   );

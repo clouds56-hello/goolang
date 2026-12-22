@@ -27,7 +27,7 @@ fn sampling_keeps_collection_order_and_element_context() {
     }
     "#,
     concat!(
-      "[] Option::None [[], [0, 2, 4]] [bytearray(b'hi'), bytearray(b'bye')]\n",
+      "[] None [[], [0, 2, 4]] [bytearray(b'hi'), bytearray(b'bye')]\n",
       "[None] [1, 3]\n",
       "[0, 120] [97, 99]\n",
       "[98, 100]\n",
@@ -64,9 +64,9 @@ fn sampling_preserves_argument_order_and_snapshot_semantics() {
     "#,
     concat!(
       "i23[1, 3]\n",
-      "i12Option::Some(3)\n",
-      "i3Option::Some(1)\n",
-      "i1232Option::Some(1)\n",
+      "i123\n",
+      "i31\n",
+      "i12321\n",
       "20\n",
       "[3, 5] [9]\n",
       "ifalse 7\n",
@@ -112,16 +112,16 @@ fn range_positions_and_reductions_survive_extreme_steps() {
     }
     "#,
     concat!(
-      "1073741824 Option::Some(2147483646) 2147483646\n",
-      "Option::None Option::None\n",
-      "Option::None\n",
+      "1073741824 2147483646 2147483646\n",
+      "None None\n",
+      "None\n",
       "[0] [0]\n",
       "[2147483646] []\n",
-      "[-2147483648, 2147483646] -2 Option::Some(-2147483648) Option::Some(2147483646)\n",
+      "[-2147483648, 2147483646] -2 -2147483648 2147483646\n",
       "true 0 false\n",
       "false\n",
       "1152921503533105152 -1073741824 false\n",
-      "[2147483646, 2147483644] Option::Some(2100000000)\n",
+      "[2147483646, 2147483644] 2100000000\n",
     ),
   );
 }
@@ -163,7 +163,7 @@ fn strides_compose_with_unicode_slices_reversal_and_numbering() {
     concat!(
       "[((1, \"a\"), \"Z\"), ((7, \"d\"), \"X\")]\n",
       "[\"a\", \"🌙\", \"d\"]\n",
-      "Option::Some(2) Option::Some(\"海\")\n",
+      "2 海\n",
       "[(7, \"d\"), (5, \"🌙\"), (3, \"é\"), (1, \"a\")]\n",
     ),
   );
@@ -235,7 +235,7 @@ fn later_arguments_cannot_reassign_an_earlier_stride_or_input() {
       "[(\"a\", 0), (\"c\", 1), (\"茶\", 2)] 1\n",
       "[\"海\", \"空\"] 🌙\n",
       "[72, 108] bytearray(b'Xello!')\n",
-      "Option::Some(6) []\n",
+      "6 []\n",
     ),
   );
 }

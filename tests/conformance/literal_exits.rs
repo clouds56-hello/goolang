@@ -150,6 +150,6 @@ fn projected_context_reaches_the_first_value_after_exits() {
       println(selected(), lookup(), first(), numbers());
     }
     "#,
-    "7 bytearray(b'x') [\"done\", 3] [Option::Some(5)]\n",
+    "7 bytearray(b'x') [\"done\", 3] [5]\n",
   );
 }

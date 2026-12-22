@@ -99,7 +99,7 @@ fn typed_predicates_accept_mixed_and_singleton_rows() {
     concat!(
       "[(0, \"\"), (1, \"a\")] [(0, \"\"), (1, \"a\")] []\n",
       "[true, true] true true\n",
-      "Option::Some(0) Option::Some((0, \"\"))\n",
+      "0 (0, \"\")\n",
       "true true false\n",
       "[true]\n",
       "false true true\n",

@@ -1,10 +1,13 @@
 //! Discover obligations while checking real expressions and selected
-//! calls. A preliminary lowering is reusable when no key evidence is
+//! calls. A preliminary lowering is reusable when no runtime evidence is
 //! needed. Otherwise lower again with the solved closure layouts.
 
 use super::*;
 use crate::{
-  resolve::{Signature, requirements::Graph},
+  resolve::{
+    Signature,
+    requirements::{Graph, Requirements},
+  },
   types::Substitution,
 };
 use generated::Derived;
@@ -15,7 +18,38 @@ pub(super) struct Inference {
   helpers: BTreeMap<(Derived, Ty), usize>,
 }
 
-pub(super) type HelperKeys = BTreeMap<(Derived, Ty), Vec<usize>>;
+#[derive(Clone, Copy)]
+pub(super) enum Evidence {
+  Key(usize),
+  Layout(usize),
+}
+
+impl Evidence {
+  fn name(self, span: Span) -> Ident {
+    let key = match self {
+      Self::Key(slot) => format!("$key{slot}"),
+      Self::Layout(slot) => format!("$layout{slot}"),
+    };
+    Ident::from_local_key(key, span)
+  }
+}
+
+impl Requirements {
+  fn needs_evidence(&self) -> bool {
+    !(self.keys.is_empty() && self.layouts.is_empty())
+  }
+
+  fn evidence(&self) -> impl Iterator<Item = Evidence> {
+    self
+      .keys
+      .keys()
+      .copied()
+      .map(Evidence::Key)
+      .chain(self.layouts.iter().copied().map(Evidence::Layout))
+  }
+}
+
+pub(super) type HelperEvidence = BTreeMap<(Derived, Ty), Vec<Evidence>>;
 
 impl Inference {
   pub(super) fn new(env: &Environment<'_>) -> Self {
@@ -42,22 +76,22 @@ impl Inference {
     self.current = self.helpers[key];
   }
 
-  pub(super) fn solve(self, env: &mut Environment<'_>) -> Result<Option<HelperKeys>> {
+  pub(super) fn solve(self, env: &mut Environment<'_>) -> Result<Option<HelperEvidence>> {
     let mut solved = self
       .graph
       .solve(|id| env.functions.get(id).map_or(&[], |sig| sig.generics))?;
-    if solved.iter().all(|needs| needs.keys.is_empty()) {
+    if !solved.iter().any(Requirements::needs_evidence) {
       return Ok(None);
     }
     let mut helpers = BTreeMap::new();
     for (key, id) in self.helpers {
-      if !solved[id].keys.is_empty() {
-        helpers.insert(key, solved[id].keys.keys().copied().collect());
+      if solved[id].needs_evidence() {
+        helpers.insert(key, solved[id].evidence().collect());
       }
     }
     for (sig, needs) in env.functions.iter_mut().zip(solved.drain(..)) {
-      if !needs.keys.is_empty() {
-        // A source caller supplies the key kind. A host has no such
+      if needs.needs_evidence() {
+        // A source caller supplies the layout or key kind. A host has no such
         // argument, just as it cannot supply an interface method table.
         sig.public = false;
         sig.inferred = needs;
@@ -75,16 +109,12 @@ impl Generated {
   }
 }
 
-fn name(slot: usize, span: Span) -> Ident {
-  Ident::from_local_key(format!("$key{slot}"), span)
-}
-
 impl Builder<'_, '_> {
   // Built-in functions used as values and collection interface methods
-  // run in private closures. Only capture keys their body actually uses.
-  pub(super) fn inherit_keys(&mut self, outer: &BTreeMap<String, Binding>) {
+  // run in private closures. Capture only evidence used by the body.
+  pub(super) fn inherit_evidence(&mut self, outer: &BTreeMap<String, Binding>) {
     for (name, binding) in outer {
-      if name.starts_with("$key") {
+      if name.starts_with("$key") || name.starts_with("$layout") {
         self.vars.insert(
           name.clone(),
           Binding {
@@ -106,23 +136,23 @@ impl Builder<'_, '_> {
 
   // Use the same capture machinery as interface bounds. The scalar
   // tag follows the method tables, in declaration parameter order.
-  pub(super) fn bind_keys(&mut self, sig: &Signature<'_>, tables: &mut Vec<Reg>) {
+  pub(super) fn bind_evidence(&mut self, sig: &Signature<'_>, tables: &mut Vec<Reg>) {
     if self.generated.inference.is_some() {
       return;
     }
-    self.bind_key_slots(sig.inferred.keys.keys().copied(), sig.name.span, tables);
+    self.bind_evidence_slots(sig.inferred.evidence(), sig.name.span, tables);
   }
 
-  pub(super) fn bind_key_slots(
+  pub(super) fn bind_evidence_slots(
     &mut self,
-    slots: impl IntoIterator<Item = usize>,
+    slots: impl IntoIterator<Item = Evidence>,
     span: Span,
     tables: &mut Vec<Reg>,
   ) {
     for slot in slots {
       let tag = self.value(Ty::I32, Op::Field(0, tables.len() as Reg + 1));
       tables.push(tag.reg);
-      self.bind(&name(slot, span), tag, false);
+      self.bind(&slot.name(span), tag, false);
     }
   }
 
@@ -131,10 +161,26 @@ impl Builder<'_, '_> {
       // A preliminary body that mentions a generic key will be rebuilt.
       return Ok(0);
     }
-    Ok(self.read(&name(slot, span))?.reg)
+    self.evidence(Evidence::Key(slot), span)
   }
 
-  pub(super) fn call_keys(
+  pub(super) fn evidence(&mut self, slot: Evidence, span: Span) -> Result<Reg> {
+    Ok(self.read(&slot.name(span))?.reg)
+  }
+
+  pub(super) fn parameter_layout(&mut self, slot: usize) -> Reg {
+    if let Some(inference) = &mut self.generated.inference {
+      inference.graph.direct[inference.current]
+        .layouts
+        .insert(slot);
+      return 0;
+    }
+    self
+      .evidence(Evidence::Layout(slot), Span::default())
+      .expect("nullable layout resolved in the first pass")
+  }
+
+  pub(super) fn call_evidence(
     &mut self,
     id: usize,
     types: &Substitution,
@@ -163,6 +209,12 @@ impl Builder<'_, '_> {
           _ => self.op(Op::Int(key.key_kind(span)? as i32)),
         };
         tables.push(reg);
+      }
+      for slot in &sig.inferred.layouts {
+        let ty = types
+          .get(slot)
+          .ok_or_else(|| span.error("cannot infer a nullable type argument"))?;
+        tables.push(self.value_layout(ty));
       }
     }
     Ok(())

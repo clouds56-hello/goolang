@@ -145,7 +145,7 @@ fn dictionary_aliases_use_short_owner_paths_and_typed_keys() {
       println(labels["a"], ids[4], by_key["a"], words(["a"], "go")["a"]);
     }
     "#,
-    "hi 8 Option::None go\n",
+    "hi 8 None go\n",
   );
 }
 

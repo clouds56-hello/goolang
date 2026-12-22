@@ -203,7 +203,8 @@ fn input(w: &mut InstructionSink<'_>, layout: &super::Layout, kind: super::Host)
     w.local_get(len).local_get(2).i32_gt_u().if_(Empty).unreachable().end();
   } else {
     w.i32_const(-1).i32_eq().if_(Empty);
-    w.i32_const(4).call(runtime["gc_object"]).local_tee(result).i32_const(1).i32_store(WORD);
+    w.i32_const(8).call(runtime["gc_object"]).local_tee(result).i32_const(1).i32_store(WORD);
+    w.local_get(result).i32_const(0).i32_store(payload);
     w.local_get(result).return_().end();
   }
   let max = if file { goo_runtime::MAX_SCALAR_BYTES as i32 } else { LIMIT - 4 };

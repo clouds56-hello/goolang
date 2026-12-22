@@ -54,7 +54,7 @@ fn slices_preserve_range_fields_and_compact_extreme_values() {
       "[-2, -1, 0, 1, 2] true false\n",
       "0\n",
       "[(7, (\"ß\", 4)), (6, (\"🌙\", 3)), (5, (\"海\", 2)), (4, (\"é\", 1))]\n",
-      "Option::Some((6, (\"🌙\", 3)))\n",
+      "(6, (\"🌙\", 3))\n",
       "[(\"ß\", \"x\")]\n",
     ),
   );
@@ -125,11 +125,11 @@ fn counts_and_bounds_are_evaluated_once_after_the_input() {
     "#,
     concat!(
       "[9] [(8, 4), (9, 5), (10, 6)] 100\n",
-      "vndOption::Some(2)\n",
-      "vxyOption::None\n",
+      "vnd2\n",
+      "vxyNone\n",
       "vlh[2, 1]\n",
       "01234[0]\n",
-      "01234Option::Some(2)\n",
+      "012342\n",
       "[4, 2] []\n",
       "(11, \"🌙\") (13, \"b\")\n",
       "0 9\n",
@@ -163,14 +163,14 @@ fn endpoint_and_window_types_follow_iteration_order_and_context() {
     }
     "#,
     concat!(
-      "Option::None Option::None [bytearray(b'abc')] [] [Option::None, Option::Some(20)] [[], [2, 3]] Option::None\n",
-      "Option::Some(None) Option::Some(Option::Some(3)) Option::None\n",
-      "Option::Some(\"ε\") Option::Some(\"🌙\") [0, 255] [67]\n",
-      "Option::Some(120) Option::Some(122)\n",
-      "Option::Some((\"x\", 1)) Option::Some((\"y\", 2)) Option::Some((\"b\", 1))\n",
-      "Option::Some((\"a\", 8)) Option::None\n",
-      "Option::Some(\"z\") Option::Some(\"a\") [\"b\", \"a\"] [\"z\", \"b\"]\n",
-      "[1, 2] Option::Some(8)\n",
+      "None None [bytearray(b'abc')] [] [None, 20] [[], [2, 3]] None\n",
+      "None 3 None\n",
+      "ε 🌙 [0, 255] [67]\n",
+      "120 122\n",
+      "(\"x\", 1) (\"y\", 2) (\"b\", 1)\n",
+      "(\"a\", 8) None\n",
+      "z a [\"b\", \"a\"] [\"z\", \"b\"]\n",
+      "[1, 2] 8\n",
     ),
   );
 }
@@ -198,7 +198,7 @@ fn new_queries_preserve_function_and_callable_field_resolution() {
     multi fn last(x: i32) -> i32 { x + 3 }
     multi fn last(x: str) -> str { x.upper() }
     "#,
-    "ff6 [1] ok! 9\nUSER 8 TEXT Option::Some(4)\n",
+    "ff6 [1] ok! 9\nUSER 8 TEXT 4\n",
   );
 }
 

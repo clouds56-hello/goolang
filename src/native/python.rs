@@ -58,6 +58,7 @@ pub(super) fn instance(value: &str, path: &str, message: &str) -> String {
 pub(super) fn exact_input(ty: &Ty) -> &'static str {
   match ty {
     Ty::NoneType => "arg == Py_None",
+    Ty::PyObject => "arg != Py_None",
     Ty::I32 | Ty::Int => "PyLong_CheckExact(arg)",
     Ty::Bool => "PyBool_Check(arg)",
     Ty::Float => "PyFloat_CheckExact(arg)",

@@ -211,7 +211,7 @@ fn missing_examples_use_the_first_uncovered_length_and_shared_positions() {
     (
       "Option<[bool]>",
       "Option::None => (), Option::Some([]) => (), Option::Some([.., true]) => ()",
-      "Option::Some([false])",
+      "[false]: [bool]",
     ),
     (
       "[bool] | None",

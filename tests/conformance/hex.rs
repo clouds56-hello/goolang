@@ -41,7 +41,7 @@ fn aliases_constants_and_sliced_views_keep_the_requested_types() {
     concat!(
       "00 7f80 feff 007f:80fe:ff 00.7f01.feff 7f-80-fe\n",
       "af00cd af00|cd af-00cd\n",
-      "[[], [b'\\xca\\xfe']] [Option::None, Option::Some(bytearray(b'\\x99'))] [[], [\"af00:cd\"]]\n",
+      "[[], [b'\\xca\\xfe']] [None, bytearray(b'\\x99')] [[], [\"af00:cd\"]]\n",
     ),
   );
 }

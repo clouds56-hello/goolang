@@ -68,8 +68,10 @@ is an error. A dynamic call can request the same check inline with
   subclasses and re-exports at runtime. Inspect only the active
   member of a narrower union. Pass the original Python object,
   so a mutable argument retains its identity.
-- A checked union needs distinguishable members. Exclude direct
-  `PyObject` alternatives, `i32 | int`, and multiple members with
+- A checked union needs distinguishable members. Allow
+  `PyObject?` by selecting `None` first and retaining any other object
+  by identity. Exclude other direct `PyObject` alternatives,
+  `i32 | int`, and multiple members with
   the same outer container kind. An unresolved or unsupported arm
   leaves the entire inferred position dynamic. An explicit check
   for an unsupported combination is an error. Ordinary Goo unions

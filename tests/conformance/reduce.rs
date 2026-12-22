@@ -21,12 +21,12 @@ fn empty_singleton_and_nested_options_keep_presence_separate_from_truth() {
     }
     "#,
     concat!(
-      "Option::None Option::Some(0)\n",
-      "Option::Some(false)\n",
-      "Option::Some(-5)\n",
-      "Option::Some(\".y\")\n",
-      "step Option::Some(None)\n",
-      "Option::Some(Option::None) Option::None\n",
+      "None 0\n",
+      "false\n",
+      "-5\n",
+      ".y\n",
+      "step None\n",
+      "None None\n",
     ),
   );
 }
@@ -54,10 +54,10 @@ fn the_input_and_step_run_once_even_when_no_step_is_called() {
     }
     "#,
     concat!(
-      "input step Option::None\n",
-      "input step Option::Some(0)\n",
-      "input step (0,1) (-1,2) (-3,3) Option::Some(-6)\n",
-      "input step (0,1) (-1,2) Option::Some(-3)\n",
+      "input step None\n",
+      "input step 0\n",
+      "input step (0,1) (-1,2) (-3,3) -6\n",
+      "input step (0,1) (-1,2) -3\n",
     ),
   );
 }
@@ -77,7 +77,7 @@ fn either_parameter_or_the_result_can_type_an_empty_traversal() {
       let rows: Option<[(int, str)]> = [[], [(1, "a")]].reduce((a, b) => a + b);
       let totals: Option<dict<str, int>> = [{}, {"one": 1}].reduce((x, y) => x | y);
       println(rows, totals);
-      let opt: Option<i32> | str = [].reduce(max);
+      let opt: Option<i32> | str = list::<i32>().reduce(max);
       let values: [int | str] = [1n, "x"];
       println(opt, values.reduce((a, b) => b));
       println([Option::None, [3n, 4n].reduce(max)]);
@@ -85,12 +85,12 @@ fn either_parameter_or_the_result_can_type_an_empty_traversal() {
     }
     "#,
     concat!(
-      "Option::None Option::None Option::None\n",
-      "Option::None Option::None\n",
-      "Option::Some([(1, \"a\")]) Option::Some({\"one\": 1})\n",
-      "Option::None Option::Some(\"x\")\n",
-      "[Option::None, Option::Some(4)]\n",
-      "[Option::Some([2]), Option::Some([])]\n",
+      "None None None\n",
+      "None None\n",
+      "[(1, \"a\")] {\"one\": 1}\n",
+      "None x\n",
+      "[None, 4]\n",
+      "[[2], []]\n",
     ),
   );
 }
@@ -116,15 +116,15 @@ fn direct_and_saved_rows_use_logical_order_for_every_item() {
     }
     "#,
     concat!(
-      "Option::Some(\"🍇x中\")\n",
-      "Option::Some(-101) Option::Some(-97)\n",
-      "Option::Some(96) Option::Some(-1)\n",
-      "Option::Some((1, \"ĸ🌟b\"))\n",
-      "Option::Some((0, \"x글Ä\")) Option::Some((0, \"x글Ä\"))\n",
-      "Option::None\n",
-      "Option::Some(\"onetwo\") Option::Some(-6)\n",
-      "Option::Some(-16)\n",
-      "Option::Some((5, 2, 6))\n",
+      "🍇x中\n",
+      "-101 -97\n",
+      "96 -1\n",
+      "(1, \"ĸ🌟b\")\n",
+      "(0, \"x글Ä\") (0, \"x글Ä\")\n",
+      "None\n",
+      "onetwo -6\n",
+      "-16\n",
+      "(5, 2, 6)\n",
     ),
   );
 }
@@ -149,10 +149,10 @@ fn step_functions_include_generic_overloaded_and_prelude_values() {
     }
     "#,
     concat!(
-      "Option::Some(-2147483648) Option::Some(\"a/b\")\n",
-      "Option::Some(64) Option::Some(7) Option::Some(1)\n",
-      "Option::Some([1, 2, 3])\n",
-      "Option::Some(6.25) Option::Some(3j)\n",
+      "-2147483648 a/b\n",
+      "64 7 1\n",
+      "[1, 2, 3]\n",
+      "6.25 3j\n",
       "4\n",
     ),
   );
@@ -182,9 +182,9 @@ fn retained_results_observe_the_original_input_and_capture_snapshots() {
     "#,
     concat!(
       "b'abc' bytearray(b'Xbc')\n",
-      "Option::Some([1, 2, 1, 2]) [9, 2]\n",
-      "Option::Some(7) [4, 2]\n",
-      "Option::Some(26) 20\n",
+      "[1, 2, 1, 2] [9, 2]\n",
+      "7 [4, 2]\n",
+      "26 20\n",
     ),
   );
 }
@@ -208,7 +208,7 @@ fn methods_fields_and_nearer_bindings_keep_their_own_arity() {
       println([4, 1].reduce(min));
     }
     "#,
-    "3 3 5\n2 1 3 3\nOption::Some(1)\n",
+    "3 3 5\n2 1 3 3\n1\n",
   );
 }
 
@@ -254,13 +254,13 @@ fn a_later_reduction_can_complete_a_missing_type_in_an_earlier_value() {
     }
     "#,
     concat!(
-      "[Option::None, Option::None, Option::Some(1)]\n",
+      "[None, None, 1]\n",
       "0 1\n",
-      "Option::None\n",
-      "[Option::None, Option::None]\n",
-      "[Option::None, Option::None]\n",
-      "[Option::None, Option::None]\n",
-      "[Option::None, Option::Some(bytearray(b'hi'))]\n",
+      "None\n",
+      "[None, None]\n",
+      "[None, None]\n",
+      "[None, None]\n",
+      "[None, bytearray(b'hi')]\n",
     ),
   );
 }

@@ -115,7 +115,7 @@ fn saved_traversals_use_context_for_list_inputs_and_generic_items() {
     }
     "#,
     concat!(
-      "[] [(0, bytearray(b'ok'))] [(0, (Option::None, 7))] [] [(1, bytearray(b'x')), (2, bytearray(b'x'))]\n",
+      "[] [(0, bytearray(b'ok'))] [(0, (None, 7))] [] [(1, bytearray(b'x')), (2, bytearray(b'x'))]\n",
       "[(0, \"ok\"), (1, \"茶\")] [(3, false)]\n",
       "{\"a\": 3, \"b\": 2} [(0, (\"a\", 3)), (1, (\"b\", 2))]\n[97, 99, 101]\n",
     ),
@@ -239,10 +239,7 @@ fn direct_indices_match_saved_rows_for_all_zip_boundaries() {
       println(x, buf[2]);
     }
     "#,
-    concat!(
-      "Option::None 0 Option::Some((\"x\",))\n",
-      "Option::Some(3) 1 Option::Some(8)\nb (1, 7)\n99 122\n",
-    ),
+    concat!("None 0 (\"x\",)\n", "3 1 8\nb (1, 7)\n99 122\n",),
   );
 }
 
@@ -271,7 +268,7 @@ fn direct_callbacks_preserve_evaluation_order_and_stop_on_the_decisive_item() {
     }
     "#,
     concat!(
-      "II20\nI2Option::Some(0)\nI02\nIP321false\nIP3true\nIPfalse\n",
+      "II20\nI20\nI02\nIP321false\nIP3true\nIPfalse\n",
       "I5S2105210\nIP3210[3, 2]\nI3210P3true\nfalse\n",
       "(\"🌙\", 3) (\"a\", 0)\n499500 198\n",
     ),
@@ -303,7 +300,7 @@ fn direct_queries_honor_method_and_function_resolution() {
     }
     fn sum(n: i32) -> i32 { n * 3 }
     "#,
-    "AAAAok 10 true 8\ngo! 12 Option::Some((\"b\",))\n[\"a\", \"b\"] [1, 2]\n",
+    "AAAAok 10 true 8\ngo! 12 (\"b\",)\n[\"a\", \"b\"] [1, 2]\n",
   );
 }
 

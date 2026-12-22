@@ -73,7 +73,7 @@ impl Builder<'_, '_> {
       unreachable!()
     };
     let mut b = Builder::new(self.env, self.generated, &[], None);
-    b.inherit_keys(&self.vars);
+    b.inherit_evidence(&self.vars);
     b.next = params.len() as Reg + 2;
     let source = Value {
       reg: 1,

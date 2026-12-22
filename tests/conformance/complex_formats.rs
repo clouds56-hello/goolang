@@ -123,8 +123,8 @@ fn formatting_respects_early_exits_and_capture_order() {
     }
     "#,
     concat!(
-      "1jOption::None\n",
-      "1j2jOption::Some(\"0+1j 3+4j 0e+00+2e+00j\")\n",
+      "1jNone\n",
+      "1j2j0+1j 3+4j 0e+00+2e+00j\n",
       "[\"0.00+1.00j\", \"1.00-2.00j\", \"-3.50-0.00j\"]\n",
       "8.0+1.0j   1j ok\n",
     ),

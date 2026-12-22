@@ -76,7 +76,7 @@ fn shared_fields_and_calls_evaluate_the_operand_once() {
       "nnnn-5 0 -5 true\n",
       "bbb0 true 1\n",
       "nff(-5, 1) (-1, 2) -0.5\n",
-      "fnbff[[], [(-1, 2)]] [Option::None, Option::Some((-5, 1))] [[], [0, 2]] [[], [0]] [[], [true, false]] true\n",
+      "fnbff[[], [(-1, 2)]] [None, (-5, 1)] [[], [0, 2]] [[], [0]] [[], [true, false]] true\n",
       "red -2 RED red -2\n",
     ),
   );

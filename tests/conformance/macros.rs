@@ -178,8 +178,8 @@ fn standard_logging_guide_and_gradient_example() {
   expect(
     include_str!("../../examples/trace_training.goo"),
     concat!(
-      "call update\ncall open\ndebug 2.0\ncall close\nOption::Some(1.5)\n",
-      "call update\ncall open\ncall close\nOption::None\n"
+      "call update\ncall open\ndebug 2.0\ncall close\n1.5\n",
+      "call update\ncall open\ncall close\nNone\n"
     ),
   );
 }

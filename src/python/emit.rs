@@ -593,7 +593,8 @@ impl Builder {
     self.asm.jump(JumpForward, done);
     self.asm.mark(missing);
     self.int(1);
-    self.asm.op(BuildTuple, 1);
+    self.literal(Literal::None);
+    self.asm.op(BuildTuple, 2);
     self.asm.mark(done);
   }
 

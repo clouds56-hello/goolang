@@ -33,7 +33,7 @@ fn expected(ty: &Ty) -> Option<&'static str> {
 fn checked(ty: &Ty) -> bool {
   ty.python_class().is_some()
     || expected(ty).is_some()
-    || matches!(ty, Ty::Union(_) if ty.checked_python_value())
+    || matches!(ty, Ty::Union(_) if ty.has_python_union())
 }
 
 fn require_kind(f: &mut Builder, ty: &Ty, slot: u32) {
@@ -116,14 +116,33 @@ impl Inputs {
       match ty {
         Ty::List(item) => self.prepare(module, std::slice::from_ref(item))?,
         Ty::Tuple(fields) => self.prepare(module, fields)?,
-        Ty::Union(members) if ty.checked_python_value() => {
+        Ty::Union(members) if ty.has_python_union() => {
           self.prepare(module, members)?;
           let name = format!("$sequence{}", self.sequences.len());
           let mut f = Builder::new(module.asm.version, &name, 1, 1, false);
-          f.union_input(INPUT, members, &format!("expected {ty}"), |f, member| {
-            self.check(f, member, INPUT);
+          if ty.checked_python_value() {
+            f.union_input(INPUT, members, &format!("expected {ty}"), |f, member| {
+              self.check(f, member, INPUT);
+              f.load(INPUT);
+            });
+          } else {
+            // A nullable Goo value with no external type discriminator
+            // has just two arms. Select None before checking its payload.
+            let absent = f.asm.label();
+            let done = f.asm.label();
             f.load(INPUT);
-          });
+            f.literal(Literal::None);
+            f.asm.op(IsOp, 0);
+            f.asm.jump(PopJumpIfTrue, absent);
+            self.check(&mut f, &members[0], INPUT);
+            f.int(0);
+            f.asm.jump(JumpForward, done);
+            f.asm.mark(absent);
+            f.int(1);
+            f.asm.mark(done);
+            f.load(INPUT);
+            f.asm.op(BuildTuple, 2);
+          }
           f.asm.op(ReturnValue, 0);
           module.define(&name, f.finish()?);
           self.sequences.insert(ty.clone(), name);

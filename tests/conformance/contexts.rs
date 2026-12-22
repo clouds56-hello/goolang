@@ -99,7 +99,7 @@ fn propagation_skips_unentered_scopes_and_leaves_active_ones_in_order() {
       println(maybe(Option::None), maybe(Option::Some(1)));
     }
     "#,
-    "aAResult::Err(\"setup\")\nabBAResult::Err(\"body\")\nabBAResult::Ok(\"abok\")\ncCcCOption::None Option::Some(11)\n",
+    "aAResult::Err(\"setup\")\nabBAResult::Err(\"body\")\nabBAResult::Ok(\"abok\")\ncCcCNone 11\n",
   );
 }
 
@@ -299,7 +299,7 @@ fn a_header_can_shadow_bindings_and_only_unwinds_entered_managers() {
       println(saved(), n);
     }
     "#,
-    "+1-1Option::None\n+1+3+4-4-3-1Option::Some(7)\n+1+5-5-1+2+6-6-28 7\n",
+    "+1-1None\n+1+3+4-4-3-17\n+1+5-5-1+2+6-6-28 7\n",
   );
 }
 

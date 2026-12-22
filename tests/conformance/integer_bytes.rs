@@ -38,7 +38,7 @@ fn aliases_constants_zero_width_and_integer_sequences() {
     "#,
     concat!(
       "-129 7fff 32 4 true false\n",
-      "-32767 [[], [384]] [Option::None, Option::Some(b'\\xff\\x7f')]\n",
+      "-32767 [[], [384]] [None, b'\\xff\\x7f']\n",
       "-1024 258 258\n",
       "0 1 80000000\n",
       "0fffffffffffffffffffffffff 100\n",

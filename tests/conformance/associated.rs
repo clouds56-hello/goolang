@@ -86,7 +86,7 @@ fn associated_calls_give_context_to_earlier_expressions() {
     }
     "#,
     concat!(
-      "[Boxed { data: [] }, Boxed { data: [1, 2] }] [[], [1, 2]] [Option::None, Option::Some(Boxed { data: \"7\" })] [Boxed { data: [] }, Boxed { data: [6] }] 2 Option::None\n",
+      "[Boxed { data: [] }, Boxed { data: [1, 2] }] [[], [1, 2]] [None, Boxed { data: \"7\" }] [Boxed { data: [] }, Boxed { data: [6] }] 2 None\n",
       "[Boxed { data: [] }, Boxed { data: [2] }]\n",
     ),
   );

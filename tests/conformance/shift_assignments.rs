@@ -9,29 +9,29 @@ fn shift_assignments_guide() {
 fn compact_nested_types_keep_their_initializers_comparisons_and_arrows() {
   expect(
     r#"
-    type Nested<T>=Option<Option<T>>;
+    type Nested<T>=list<Option<T>>;
     type Tables<T>=dict<str, list<T>>;
     fn main() {
       let mut xs: list<list<i32>>=[[1], [2]];
       let m: dict<str, list<list<i32>>>= {"a": xs};
-      let maybe: Option<Option<i32>>=Option::Some(Option::Some(xs[0][0]));
+      let maybe: list<Option<i32>>=[Option::Some(xs[0][0])];
       let sample: Nested<i32> | str = maybe;
       println(xs, m, maybe);
-      println(sample is Option<Option<i32>>==true);
-      assert(sample is (Option<Option<i32>>));
+      println(sample is list<Option<i32>>==true);
+      assert(sample is (list<Option<i32>>));
       let pair: (i32, bool) | str = (1, true);
       assert(pair is (i32, bool));
       match sample {
-        item: Option<Option<i32>>=> println(item),
+        item: list<Option<i32>>=> println(item),
         _: str => println("str"),
       }
       println(f"{4 >> 1:>>4d} {2 ** 3:04d}");
     }
     "#,
     concat!(
-      "[[1], [2]] {\"a\": [[1], [2]]} Option::Some(Option::Some(1))\n",
+      "[[1], [2]] {\"a\": [[1], [2]]} [1]\n",
       "true\n",
-      "Option::Some(Option::Some(1))\n",
+      "[1]\n",
       ">>>2 0008\n",
     ),
   );
@@ -105,7 +105,7 @@ fn read_once_before_effects_and_skip_writes_on_early_exit() {
       println(update(a, Option::Some(2)));
     }
     "#,
-    "kr[27, 5] [3, 5]\nb56\n7\nkOption::None\nkpOption::Some(729)\n",
+    "kr[27, 5] [3, 5]\nb56\n7\nkNone\nkp729\n",
   );
 }
 

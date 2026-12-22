@@ -72,7 +72,7 @@ fn single_evaluation_early_returns_and_call_precedence() {
       "7231\n",
       "4391\n",
       "35621 22 23\n",
-      "[[], [3]] [Option::None, Option::Some(4)] [[], [128]]\n",
+      "[[], [3]] [None, 4] [[], [128]]\n",
       "[1, 6, 4]\n",
       "2 16\n",
       "6\n",

@@ -42,7 +42,7 @@ The program prints
 <Ada><Bo>Result::Err("missing Bo")
 <Ada><Bo><Cy>Result::Err("missing Bo")
 <Ada><Cy>Result::Ok(8)
-Option::None
+None
 ```
 
 The first call stops at Bo. The second builds a list with `map` before `try_collect` can examine it, so the lookup for Cy also runs. The last call treats a missing item as a failure of the whole batch. Use `filter_map` to keep only the present items.
@@ -62,7 +62,7 @@ The following table uses `F<T>` for either `Option<T>` or `Result<T, E>` with a 
 - These are ordinary built-ins. Each accepts direct and dot syntax. The existing lookup rules for declarations, imports, local bindings and callable fields apply. A transparent alias of a prelude enum works. A user-defined enum with similarly named variants does not qualify.
 - Evaluate all argument expressions once from left to right before inspecting any rows. This includes constructing a callback even on an empty input. A list literal and any preceding eager operation finish normally before traversal starts.
 - Follow the input's ordinary iteration order. On `Some` or `Ok`, retain the payload and continue. On `None` or `Err`, return that failure immediately with its original error payload. No later step or converter runs. Earlier effects remain visible. A trap remains a trap.
-- `try_map` and `try_collect` produce an ordered list inside a single success. Only one layer is unwrapped. If an item is `Some(Option::None)`, the inner missing option is a successful list element. On empty input both operations succeed with an empty list.
+- `try_map` and `try_collect` produce an ordered list inside a single success. `Some(None)` is absence and stops iteration. To collect a successful missing item, use `Result::Ok(None)` with a declared result type. On empty input both operations succeed with an empty list.
 - `try_fold` starts with the seed and supplies the current accumulator first. Each successful result becomes the next accumulator. Empty input succeeds with the original seed. The callback must preserve the accumulator type.
 - An expected result can supply the wrapper and payload for a callback, input items for `try_collect` and the seed type for `try_fold`. Typed callbacks can supply the element type for an empty list. The checker still validates all callbacks on empty inputs. Use an explicit result annotation when a callback needs context for `!`, `return` or an otherwise undetermined type argument.
 - Direct ranges, windows, reversals and composed enumerations or zips can stop without collecting all input rows. The mapping loop grows the result as values arrive. A failure after a few items must work even if the remaining input would exceed the target's memory.

@@ -6,6 +6,8 @@ use std::ops::Bound;
 pub type Ident = Spanned<String>;
 pub type Type = Spanned<TypeKind>;
 pub type Expr = Spanned<ExprKind>;
+/// A private local in the present branch of a safe access.
+pub(crate) const SAFE_RECEIVER: &str = "$safe_receiver";
 pub type Stmt = Spanned<StmtKind>;
 pub type Pattern = Spanned<PatternKind>;
 
@@ -497,6 +499,8 @@ pub enum ExprKind {
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, IsTarget, bool),
   Try(Box<Expr>),
+  /// Evaluate the second expression only when the first has a payload.
+  Safe(Box<Expr>, Box<Expr>),
 }
 
 /// A bare name can denote a union member type or a Python reference.
@@ -611,7 +615,7 @@ impl ExprKind {
       | E::Try(e)
       | E::Is(e, ..)
       | E::Unary(_, e) => visit(e),
-      E::Binary(_, a, b) | E::Index(a, b) => visit(a) && visit(b),
+      E::Binary(_, a, b) | E::Index(a, b) | E::Safe(a, b) => visit(a) && visit(b),
       E::Range(bounds) => visit(&bounds.start) && visit(&bounds.end),
       E::Tuple(items) | E::List(items) | E::Set(items) => items.iter().all(visit),
       E::Dict(pairs) => pairs.iter().all(|(k, v)| visit(k) && visit(v)),

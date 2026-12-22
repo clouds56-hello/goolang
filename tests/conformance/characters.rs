@@ -59,7 +59,7 @@ fn conversion_calls_use_normal_resolution_and_evaluate_once() {
       println(ord("ok"), chr(3));
     }
     "#,
-    "rr[Option::None, Option::Some(28023)] [Option::None, Option::Some(\"A\")] [Option::None, Option::Some(\"海\")]\nffok! 9\nok! 9\n",
+    "rr[None, 28023] [None, \"A\"] [None, \"海\"]\nffok! 9\nok! 9\n",
   );
   expect(
     r#"

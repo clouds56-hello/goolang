@@ -32,7 +32,7 @@ fn main() {
 This prints
 
 ```text
-[Option::None, Option::Some(7)] [Result::Ok(7), Result::Err("missing")]
+[None, 7] [Result::Ok(7), Result::Err("missing")]
 [[], [1, 2]] {"today": [], "yesterday": [42]}
 Result::Err("empty") ["check"]
 Result::Ok(7) []

@@ -58,14 +58,14 @@ fn evaluation_preserves_factory_effects_snapshots_and_early_propagation() {
     }
     "#,
     concat!(
-      "SF<0><2><-4>Option::None\n",
-      "SFOption::Some([])\n",
+      "SF<0><2><-4>None\n",
+      "SF[]\n",
       "SIC[3+0][3+2][5+-4]Result::Err(\"bad -4\")\n",
       "SICResult::Ok(3)\n",
       "12-123sumResult::Err(\"bad\") Result::Ok(7)\n",
-      "MMOption::None\n",
-      "Option::Some([9, 7]) 5\n",
-      "Option::Some(556) 6\n",
+      "MMNone\n",
+      "[9, 7] 5\n",
+      "556 6\n",
     ),
   );
 }
@@ -111,25 +111,25 @@ fn item_shapes_aliases_and_literal_context_cross_collection_and_reduction() {
     }
     "#,
     concat!(
-      "Option::Some([0, 1])\n",
-      "Option::Some([false, true])\n",
+      "[0, 1]\n",
+      "[false, true]\n",
       "Result::Err(\"first\")\n",
-      "Option::Some([Option::None, Option::Some(3)])\n",
-      "Option::Some([None, None])\n",
+      "None\n",
+      "None\n",
       "Result::Ok([2, 4]) Result::Err(\"empty\")\n",
-      "Result::Ok(1234) Option::Some([1, 2, 3])\n",
-      "Option::Some([]) Result::Ok(0) Option::Some([])\n",
-      "Option::Some([\"é\", \"a\", \"🌙\"])\n",
-      "Option::Some([0, 255])\n",
-      "Option::Some([120, 121, 122])\n",
-      "Option::Some(363)\n",
-      "Option::Some([\"c\", \"a\", \"b\"])\n",
-      "Option::Some(\"123\")\n",
-      "Option::Some([\"a\", \"b\"])\n",
-      "Option::Some([5, 4, 3, 2])\n",
-      "Option::Some([\"c\", \"b\", \"a\"])\n",
-      "Option::None Result::Ok([]) Result::Ok([2, 4]) Result::Ok(3)\n",
-      "Option::None\n",
+      "Result::Ok(1234) [1, 2, 3]\n",
+      "[] Result::Ok(0) []\n",
+      "[\"é\", \"a\", \"🌙\"]\n",
+      "[0, 255]\n",
+      "[120, 121, 122]\n",
+      "363\n",
+      "[\"c\", \"a\", \"b\"]\n",
+      "123\n",
+      "[\"a\", \"b\"]\n",
+      "[5, 4, 3, 2]\n",
+      "[\"c\", \"b\", \"a\"]\n",
+      "None Result::Ok([]) Result::Ok([2, 4]) Result::Ok(3)\n",
+      "None\n",
       "Result::Err(\"bad\")\n",
     ),
   );
@@ -157,7 +157,7 @@ fn large_ranges_and_windows_stop_at_the_first_failure() {
       }));
     }
     "#,
-    "Result::Err(\"stop4\")\nResult::Err(\"stop4\")\nResult::Err(\"stop4\")\nOption::None\n",
+    "Result::Err(\"stop4\")\nResult::Err(\"stop4\")\nResult::Err(\"stop4\")\nNone\n",
   );
 }
 
@@ -205,7 +205,7 @@ fn callable_fields_and_local_functions_keep_precedence() {
       println([1].try_map(n => Option::Some(n)));
     }
     "#,
-    "collected 14 9\n4 8 2\nOption::Some([1])\n",
+    "collected 14 9\n4 8 2\n[1]\n",
   );
 }
 
@@ -259,18 +259,18 @@ fn type_evidence_flows_across_folds_windows_collections_and_recovery() {
     }
     "#,
     concat!(
-      "Option::Some([]) Option::Some([bytearray(b'abc')]) Result::Ok([2305843009213693952, 4611686018427387904]) Result::Ok([bytearray(b'x'), bytearray(b'x')]) Result::Ok(3) Result::Ok([1, 2, 3]) Option::Some(bytearray(b'x'))\n",
+      "[] [bytearray(b'abc')] Result::Ok([2305843009213693952, 4611686018427387904]) Result::Ok([bytearray(b'x'), bytearray(b'x')]) Result::Ok(3) Result::Ok([1, 2, 3]) bytearray(b'x')\n",
       "[3]\n",
       "[\"oops\"]\n",
-      "[Option::None, Option::Some([1])]\n",
-      "[Option::None, Option::Some(3)]\n",
-      "[Option::None, Option::Some([1])]\n",
-      "Result::Ok([Option::None, Option::Some(1)])\n",
-      "Option::Some([[1], []])\n",
-      "Option::Some(4)\n",
+      "[None, [1]]\n",
+      "[None, 3]\n",
+      "[None, [1]]\n",
+      "Result::Ok([None, 1])\n",
+      "[[1], []]\n",
+      "4\n",
       "Result::Err(\"bad\")\n",
-      "Option::Some([])\n",
-      "Option::Some(0)\n",
+      "[]\n",
+      "0\n",
     ),
   );
 }
@@ -294,7 +294,7 @@ fn callback_context_reaches_blocks_conditionals_and_match_branches() {
       println(fresh(), choice(true), choice(false), out);
     }
     "#,
-    "XOption::Some([4, 5]) Option::Some(7) Option::Some(8) Option::Some([1])\n",
+    "X[4, 5] 7 8 [1]\n",
   );
 }
 
@@ -323,12 +323,12 @@ fn one_layer_of_success_keeps_nested_errors_unit_and_false_values() {
     }
     "#,
     concat!(
-      "Result::Ok([None, None]) Result::Err(Option::None)\n",
-      "Result::Ok([Option::None, Option::Some(false), Option::Some(true)]) Result::Err(Option::Some(\"bad\"))\n",
-      "Result::Ok(3) Result::Err(Option::Some(\"bad\"))\n",
+      "Result::Ok([None, None]) Result::Err(None)\n",
+      "Result::Ok([None, false, true]) Result::Err(\"bad\")\n",
+      "Result::Ok(3) Result::Err(\"bad\")\n",
       "Result::Ok(None)\n",
-      "Result::Ok([Option::Some(2), Option::None])\n",
-      "Option::Some([false, None, true])\n",
+      "Result::Ok([2, None])\n",
+      "None\n",
     ),
   );
 }

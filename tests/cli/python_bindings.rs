@@ -132,11 +132,11 @@ fn invalid_signatures_are_checked_before_python_loads() {
       "without attributes",
     ),
     (
-      "fn f() -> [Option<float>] = m::sqrt;",
+      "fn f() -> [Result<float, int>] = m::sqrt;",
       "unsupported Python binding result",
     ),
     (
-      "fn f() -> Option<int> = m::sqrt;",
+      "fn f() -> range? = m::sqrt;",
       "unsupported Python binding result",
     ),
     (
@@ -201,7 +201,7 @@ fn sequence_result_guide_and_rejections() {
   fails(root, &["check", "rows.goo", "-t", "wasm"], "Python import");
   for ty in [
     "[range]",
-    "[(int, Option<str>)]",
+    "[(int, Result<str, bool>)]",
     "[(bool, [memoryview])]",
     "[Result<i32, PyObject>]",
   ] {
@@ -244,7 +244,7 @@ fn dictionary_guide_and_key_restrictions() {
   );
   for ty in [
     "dict<i32, str>",
-    "dict<str, Option<int>>",
+    "dict<str, Result<int, int>>",
     "[dict<str, dict<bool, str>>]",
   ] {
     write(
@@ -526,7 +526,7 @@ fn python_callbacks_require_concrete_supported_functions() {
     ("PyObject::callback()", "expected 1 argument"),
     ("PyObject::callback(3, 4)", "expected 1 argument"),
     (
-      "PyObject::callback((xs: [Option<i32>]) => xs.len())",
+      "PyObject::callback((xs: [Result<i32, bool>]) => xs.len())",
       "unsupported Python callback parameter 1",
     ),
     (
@@ -550,7 +550,7 @@ fn python_callbacks_require_concrete_supported_functions() {
       "unsupported Python callback result",
     ),
     (
-      "PyObject::callback(() => [Option::Some(7)])",
+      "PyObject::callback(() => [Result::<i32, bool>::Ok(7)])",
       "unsupported Python callback result",
     ),
     (

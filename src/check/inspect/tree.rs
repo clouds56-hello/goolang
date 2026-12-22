@@ -132,6 +132,7 @@ impl Tree<'_> {
       E::Macro(_) | E::Capture(_) => unreachable!("checked syntax has no unexpanded expressions"),
       E::Bool(_) | E::Int(_) | E::Literal(_) | E::Str(_) => ("Literal", Some(self.text(expr.span))),
       E::Interpolate(_) => ("Interpolate", None),
+      E::Var(name) if name.value == SAFE_RECEIVER => ("Receiver", None),
       E::Var(name) => ("Name", Some(name.value.clone())),
       E::Variant(path, name) => (
         "Variant",
@@ -207,6 +208,7 @@ impl Tree<'_> {
         ("Is", Some(label))
       }
       E::Try(..) => ("Try", None),
+      E::Safe(..) => ("SafeAccess", None),
     };
     let mut node = self.node(kind, expr.span, label);
     if let Some(info) = self.facts.expressions.get(&std::ptr::from_ref(expr)) {

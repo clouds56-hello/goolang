@@ -225,8 +225,10 @@ impl Coverage {
     for (test, index) in witness {
       let mut cursor = &mut example;
       for &step in &test.path {
-        let (Step::Field(i) | Step::Item(i)) = step else {
-          unreachable!("coverage uses absolute indexes")
+        let i = match step {
+          Step::Field(i) | Step::Item(i) => i,
+          Step::Present(_) | Step::Absent => 1,
+          _ => unreachable!("coverage uses absolute indexes"),
         };
         cursor = cursor.fields.entry(i).or_default();
       }
@@ -328,7 +330,7 @@ impl Coverage {
           if test.path == *path {
             let index = match test.case {
               Case::Bool(b) => usize::from(!b),
-              Case::Tag(i) => i,
+              Case::Tag(i) | Case::Nullable(_, i) => i,
               _ => unreachable!(),
             };
             choices.insert(index, &test.case);

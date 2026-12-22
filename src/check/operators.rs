@@ -76,7 +76,7 @@ impl OperatorMethod {
       );
     }
     let mut tables = vec![];
-    builder.call_keys(self.id, &self.types, self.span, &mut tables)?;
+    builder.call_evidence(self.id, &self.types, self.span, &mut tables)?;
     let op = builder.call_with_tables(self.id, &tables, vec![receiver.reg, arg.reg]);
     Ok(builder.value(self.result, op))
   }

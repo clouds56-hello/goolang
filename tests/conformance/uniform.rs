@@ -53,7 +53,7 @@ fn standard_calls_keep_the_written_name_for_method_lookup() {
       println(OFFSET, std::num::abs(-5), m::min(xs), xs.std::iter::max());
     }
     "#,
-    "42 8 8 107 107\n7 7 7 7 7\n10 8 8 7 7\n14 [1, 7]\n3 5 Option::Some(3) Option::Some(4)\n",
+    "42 8 8 107 107\n7 7 7 7 7\n10 8 8 7 7\n14 [1, 7]\n3 5 3 4\n",
   );
 }
 
@@ -75,7 +75,7 @@ fn standard_paths_work_without_imports_for_types_functions_and_macros() {
       println(seen, std::num::int::from_bytes(b"A"));
     }
     "#,
-    "call inspect\ndebug 3\nOption::Some(3) 6 [[1, 2], [3]]\nOption::Some(2.0) Option::Some(1.0)\n{\"red\": true} 65\n",
+    "call inspect\ndebug 3\n3 6 [[1, 2], [3]]\n2.0 1.0\n{\"red\": true} 65\n",
   );
 }
 
@@ -97,7 +97,7 @@ fn standard_type_and_operation_aliases_share_inference() {
       println(some, flags, other);
     }
     "#,
-    "Option::Some(3) {3: true} {3: true}\n",
+    "3 {3: true} {3: true}\n",
   );
 }
 
@@ -221,9 +221,9 @@ fn builtins_accept_receivers_before_checking_the_prelude_arity() {
     }
     "#,
     concat!(
-      "8 3 3 14 Option::Some(3)\n7 reverse 3 99 8 text\n",
-      "[[], [8]] [2, 3, 4] Option::Some(2147483646)\n",
-      "Option::Some(2147483646) 1 [(3, 5)]\n[\"yes\"] []\n[] [bytearray(b'hi')]\n",
+      "8 3 3 14 3\n7 reverse 3 99 8 text\n",
+      "[[], [8]] [2, 3, 4] 2147483646\n",
+      "2147483646 1 [(3, 5)]\n[\"yes\"] []\n[] [bytearray(b'hi')]\n",
     ),
   );
 }
@@ -291,7 +291,7 @@ fn overloaded_receiver_expressions_run_once_and_propagate_before_arguments() {
       Option::Some(get(v!, add: { print("C"); 2 }))
     }
     "#,
-    "AABB3 8 free free\nAB6 10\nAA4 2\nAA9 7\nAA3 4\nBBfree free\nACOption::None Option::Some(7)\n",
+    "AABB3 8 free free\nAB6 10\nAA4 2\nAA9 7\nAA3 4\nBBfree free\nACNone 7\n",
   );
 }
 
@@ -392,8 +392,8 @@ fn prelude_argument_hints_wait_for_method_and_field_lookup() {
     }
     "#,
     concat!(
-      "PPP7 4 Option::Some(3) [9] [-6]\nP18 7\n6 [4, 5] run 12 11\n",
-      "b'' b'' bytearray(b'') bytearray(b'')\n9 9\n[] Option::Some(2147483646)\n",
+      "PPP7 4 3 [9] [-6]\nP18 7\n6 [4, 5] run 12 11\n",
+      "b'' b'' bytearray(b'') bytearray(b'')\n9 9\n[] 2147483646\n",
     ),
   );
 }
@@ -658,8 +658,8 @@ fn generic_lookups_preserve_integer_widths_and_real_receivers() {
     }
     "#,
     concat!(
-      "[2] [2147483648] Option::Some(4) 5\n",
-      "Option::Some(2147483648) []\n",
+      "[2] [2147483648] 4 5\n",
+      "2147483648 []\n",
       "-2147483648 8 8\n",
       "9 9\n",
       "15\n",
@@ -720,10 +720,6 @@ fn overloaded_arguments_keep_possible_method_owners_through_projections() {
       fn abs(self) {}
     }
     "#,
-    concat!(
-      "Option::Some(2147483648) Option::Some(2) Option::Some(3)\n",
-      "Option::Some(4) Option::Some(5) Option::Some(6) Option::Some(7)\n",
-      "Option::Some(17) [[], [10]]\n",
-    ),
+    concat!("2147483648 2 3\n", "4 5 6 7\n", "17 [[], [10]]\n",),
   );
 }

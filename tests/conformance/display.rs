@@ -108,7 +108,7 @@ fn generic_records_aliases_enum_payloads_and_empty_cases() {
     r#"Empty {} Boxed { x: "📦\n", i: 1 }
 [Msg::Reset, Msg::Read(Boxed { x: "📦\n", i: 1 }), Msg::Mark(Boxed { x: "📦\n", i: 1 }, "tag")]
 <Tree::Node("r", [Tree::Node("l", [Tree::End]), Tree::End])>
-{"x": Option::Some(Boxed { x: "📦\n", i: 1 }), "y": Option::None}
+{"x": Boxed { x: "📦\n", i: 1 }, "y": None}
 [] true true true
 "#,
   );
@@ -135,7 +135,7 @@ fn nested_escaping_and_captures_reuse_the_typed_representation() {
     "#,
     r#"2[Event::Sent(Message { text: "say \"hi\"\\\t\n", id: 2, data: memoryview(b'\x00a') }), None, Event::Open, Event::Failed(("x", 4))]
 3Event::Sent(Message { text: "say \"hi\"\\\t\n", id: 3, data: memoryview(b'\x00a') })
-Result::Ok(Option::Some("ok")) true
+Result::Ok("ok") true
 "#,
   );
 }

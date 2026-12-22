@@ -29,8 +29,8 @@ fn a_present_value_wins_even_when_false_empty_or_none() {
     }
     "#,
     concat!(
-      "None 0 7 None\nOption::Some(None) Option::None 2\nfalse true 1\n0 12\n",
-      "Option::None Option::None Option::Some(Option::None)\n14 12\ntwo done\n",
+      "None 0 7 None\nNone None 2\nfalse true 1\n0 12\n",
+      "None None None\n14 12\ntwo done\n",
     ),
   );
 }
@@ -63,7 +63,7 @@ fn the_default_runs_once_after_the_key_and_before_lookup() {
     }
     "#,
     concat!(
-      "da711\ndb66\ndda009 8 7 Option::None Option::Some(9)\n",
+      "da711\ndb66\ndda009 8 7 None 9\n",
       "7 {\"a\": 11} b\n[12] 7 7\nu122\nek33\n",
     ),
   );
@@ -126,7 +126,7 @@ fn collection_context_reaches_missing_fields_and_stops_at_known_inputs() {
     }
     "#,
     concat!(
-      "1 bytearray(b'x') {\"ok\": 1} [] [] Option::None bytearray(b'x') [\"yes\"]\n",
+      "1 bytearray(b'x') {\"ok\": 1} [] [] None bytearray(b'x') [\"yes\"]\n",
       "(\"x\", 2)\n[9] (7, \"x\")\n[] [] n\n[b'x'] 2 12\n5 2 -1\n",
     ),
   );

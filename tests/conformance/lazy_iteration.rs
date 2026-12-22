@@ -61,7 +61,7 @@ fn each_step_runs_only_when_the_loop_demands_an_item() {
       println();
     }
     "#,
-    "sin0nn2n3\nsin[]\nsinnOption::None\nsinsinnsin0nnsin0n1nn\n",
+    "sin0nn2n3\nsin[]\nsinnNone\nsinsinnsin0nnsin0n1nn\n",
   );
 }
 

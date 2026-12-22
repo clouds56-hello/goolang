@@ -261,11 +261,11 @@ impl Function {
 
   pub(crate) fn python_result(&self) -> (&Ty, Option<&Ty>) {
     if self.python_raises {
-      let outcome = self
+      let (success, error) = self
         .result
-        .outcome()
+        .result_parts()
         .expect("validated Python Result export");
-      (outcome.success, outcome.error)
+      (success, Some(error))
     } else {
       (&self.result, None)
     }

@@ -70,7 +70,7 @@ fn owner_arguments_and_result_context_reach_keys_and_initializers() {
     "#,
     concat!(
       "{} {\"a\": [], \"b\": []} ok\n",
-      "{\"go\": None} Option::Some(None) Option::None\n",
+      "{\"go\": None} None None\n",
       "{\"a\": 3, \"b\": 3} {4: \"here\", 2: \"here\"}\n",
       "buf {1: 3, 2: 3}\n",
       "{\"Ω\": [1, 2], \"x\": [1, 2]} {0: [7, 8], 1: [7, 8]}\n",
@@ -122,7 +122,7 @@ fn the_initializer_runs_once_after_the_source_even_for_no_keys() {
       "KV{}\n",
       "KV{0: 4, 1: 4}\n",
       "AKB10 20\n",
-      "FKFOption::None Option::None\n",
+      "FKFNone None\n",
       "KV{0: 12, 1: 12} 12\n",
     ),
   );

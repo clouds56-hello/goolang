@@ -340,7 +340,7 @@ for dtype in (torch.float32, torch.float64):
   for (bad, diagnostic) in [
     (
       "let _: Tensor = p.grad;",
-      "expected torch.Tensor, found None | torch.Tensor",
+      "expected torch.Tensor, found torch.Tensor | None",
     ),
     ("let _: int = p.requires_grad;", "expected int, found bool"),
     ("let _: bool = p.dim();", "expected bool, found int"),

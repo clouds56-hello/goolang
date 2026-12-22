@@ -51,7 +51,6 @@ fn typed_nested_union_payloads_include_function_types() {
         Option::Some((0, b): (i32, i32)) => b,
         Option::Some((a, b): (i32, i32)) => a + b,
         Option::Some(f: (i32) => i32) => f(5),
-        Option::Some(None) => -1,
         Option::None => -2,
       }
     }
@@ -62,7 +61,7 @@ fn typed_nested_union_payloads_include_function_types() {
       println(number(Option::None));
     }
     "#,
-    "1\n0\n2\n9\n10\n-1\n-2\n",
+    "1\n0\n2\n9\n10\n-2\n-2\n",
   );
 }
 

@@ -34,7 +34,7 @@ The program prints
 ```text
 ["tap", "rest", "tap", "rest", "end"]
 [2, 3] [2, 3, 5, 2, 3, 5]
-[Option::None, Option::Some(7), Option::None, Option::Some(7)]
+[None, 7, None, 7]
 bytearray(b'Goo') bytearray(b'goo')
 ```
 

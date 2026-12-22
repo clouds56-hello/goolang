@@ -22,9 +22,9 @@ fn main() {
 ```
 
 ```text
-Option::Some({"Wed",})
-Option::None
-Option::Some(13)
+{"Wed",}
+None
+13
 ```
 
 The first reply supplies the initial set. With one reply its entire set survives. With two disjoint replies the intersection is `Option::Some(set())`. Only a missing first reply gives `Option::None`. The last line computes `(20 - 4) - 3`.
@@ -38,7 +38,7 @@ A step like `names.reduce((total, name) => total + name.len())` would start with
 - A known result of `Option<T>` can give an empty input its item type. Otherwise either parameter of a callback with a known signature can supply it. A source with an established type keeps that type. Reject a mismatched parameter or result even if there will be no calls. When `[].reduce(max)` lacks enough information, supply a result annotation or a typed list.
 - Evaluate the input and the callback expression once in source order, including for an empty input. Read the original input snapshot. Visit rows in the same order as `for`. This includes dictionary keys, sorted set members, Unicode scalars, binary octets, matching tuple fields and direct projections such as `zip`.
 - Use the first item unchanged. For each later item, set the accumulator to `combine(accumulator, item)`. Preserve the order of effects, rounding and failures. A callback failure stops execution at that invocation. No seed, truth conversion or early exit is implicit.
-- Return `Option::None` for zero rows. Otherwise return `Option::Some(accumulator)`. Keep an option-valued item intact, including `Option::Some(Option::None)`. Keep the accumulator and callback live across iterations. Both targets can construct the outer option once after the loop.
+- Return `None` for zero rows. Otherwise return the nullable accumulator. If the accumulator itself is `None`, the result is also `None`. Keep both accumulator and callback live across iterations.
 
 ## Alternatives and costs
 

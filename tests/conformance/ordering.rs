@@ -60,12 +60,12 @@ fn optional_extrema_follow_sequence_order_and_context() {
     }
     "#,
     concat!(
-      "Option::None Option::None Option::None Option::None Option::None\n",
-      "Option::None Option::Some(2147483646) Option::Some(2)\n",
-      "Option::Some(2147483646)\n",
-      "Option::Some(\"月\") Option::Some(90) Option::Some(65) Option::Some(111)\n",
-      "Option::Some(3) Option::Some(3) Option::Some(\"a\")\n",
-      "Option::Some(None) Option::Some(true) Option::Some(-0.0) Option::Some(0.0)\n",
+      "None None None None None\n",
+      "None 2147483646 2\n",
+      "2147483646\n",
+      "月 90 65 111\n",
+      "3 3 a\n",
+      "None true -0.0 0.0\n",
     ),
   );
 }
@@ -96,9 +96,9 @@ fn selectors_run_once_per_item_in_order_and_keep_the_original_payload() {
     }
     "#,
     concat!(
-      "321341 4\nik5274ik5274Option::Some(2) Option::Some(5)\nkOption::None\n",
-      "Option::Some(\"bb\")\nOption::Some((2, \"a\"))\nOption::Some((2, \"c\"))\n",
-      "Option::Some(\"a\")\nbeta 9\n5\n",
+      "321341 4\nik5274ik52742 5\nkNone\n",
+      "bb\n(2, \"a\")\n(2, \"c\")\n",
+      "a\nbeta 9\n5\n",
     ),
   );
 }
@@ -119,7 +119,7 @@ fn selection_with_duplicate_names_uses_ordinary_resolution() {
     }
     pub fn max(x: i32) -> i32 { x + 10 }
     "#,
-    "ffok! 14 8 7\nOption::Some(1)\n",
+    "ffok! 14 8 7\n1\n",
   );
 }
 
@@ -379,7 +379,7 @@ fn reversed_inputs_use_snapshot_order_and_native_elements() {
       "[90, 255, 0] [90, 255, 1] [90, 255, 0] [2, 1]\n",
       "[\"a\", \"y\", \"b\"] [9, 7, 2]\n[9, 8, 5] [-3, 0, 3, 6]\n",
       "月\u{301}e [(-2147483647, \"c\"), (-2147483648, \"b\"), (2147483647, \"a\")]\n",
-      "[(4, \"a\"), (5, \"b\"), (6, \"a\")] Option::Some((2, \"a\"))\n",
+      "[(4, \"a\"), (5, \"b\"), (6, \"a\")] (2, \"a\")\n",
       "[3, 2, 1] [1, 2, 3]\n[(\"d\", \"g\"), (\"c\", \"f\")] fg\n",
     ),
   );

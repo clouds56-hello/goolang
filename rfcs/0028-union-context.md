@@ -6,7 +6,7 @@
 
 ## Problem
 
-A declaration such as `let value: Option<int> | None = Option::None;` already specifies the only possible `Option` type. Requiring `Option::<int>::None` repeats it. The same loss of context affects empty lists, dictionary literals, anonymous functions and a byte literal inside a generic record.
+A declaration such as `let value: Result<int, str> | None = Result::Err("missing");` specifies the only possible `Result` type. Repeating both type arguments obscures the error. The same loss of context affects empty lists, dictionaries, anonymous functions and byte literals inside generic records.
 
 ## Guide
 
@@ -28,11 +28,11 @@ fn main() {
 This prints
 
 ```text
-Option::None Parcel { body: bytearray(b'goo') } [[], [1, 2], None]
+None Parcel { body: bytearray(b'goo') } [[], [1, 2], None]
 42
 ```
 
-`let x: Option<int> | Option<str> = Option::None;` still lacks a unique type. Use `Option::<str>::None` to select the string case. For a nonempty value, `Option::Some("tea")` can infer its own type from the payload.
+`let x: Option<int> | Option<str> = None;` has type `int | str | None`. Both options share the same absence. By comparison, `let y: Result<int, str> | Result<bool, str> = Result::Err("missing");` leaves the success type ambiguous. Use `Result::<int, str>::Err("missing")` to select one case.
 
 ## Rules
 

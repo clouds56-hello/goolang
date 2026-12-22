@@ -635,11 +635,10 @@ false true true
   Two tensors sharing storage can still be different objects.
 - When the left operand has a [Goo union type](language.md#unions-and-overloads),
   both operators test its member tag. In the example, `count`
-  sees an `i32` in the successful branch. A `PyObject | None`
-  can hold either Goo's `None` or a Python reference to `None`.
-  Direct tests of original members in the same Boolean expression
-  keep testing tags. To check the actual Python reference, use
-  `if value is None { return false; }` followed by `value is None`.
+  sees an `i32` in the successful branch. In `PyObject?`, Python's
+  `None` selects the missing arm even when the input originated in a
+  `PyObject` variable. This test uses identity and never calls
+  `__eq__` or `__bool__`.
   The [guard rules](../rfcs/0232-short-circuit-narrowing.md)
   explain when a type is narrowed.
 
@@ -1636,7 +1635,8 @@ with mixed elements could fall between two signatures.
 ### Handle optional and union values
 
 Python's `Optional[Tensor]`, `Union[Tensor, None]` and `Tensor | None`
-all give Goo the type `Tensor | None`. Use an immutable local and
+all give Goo the type `Tensor?`, also written `Tensor | None` or
+`Option<Tensor>`. Use an immutable local and
 test it before using a tensor method. With [installed PyTorch
 annotations](#use-an-installed-library), this also works for
 `weight` inherited by `CrossEntropyLoss`.
@@ -1667,7 +1667,7 @@ Goo first matches an exact built-in kind. A `bool` stays distinct
 from an `int`. If no built-in matches, precisely one imported class
 must match. A missing or ambiguous match raises `TypeError`.
 [Checked unions](../rfcs/0263-python-union-types.md) exclude
-`i32 | int`, `PyObject | None` and alternatives with the same
+`i32 | int`, `PyObject | str` and alternatives with the same
 container kind, such as `[int] | [str]`. If a Python annotation
 contains an unsupported member, that position stays dynamic.
 

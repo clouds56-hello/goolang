@@ -63,7 +63,7 @@ fn bounds_flow_through_defaults_callbacks_and_captures() {
     concat!(
       "[4, 5, 6] [1, 2, 3] [8, 9, 10]\n",
       "[[2, 3], [3, 4]]\n",
-      "range(2, 5) 2 Option::None range(3, 5) range(2, 4)\n",
+      "range(2, 5) 2 None range(3, 5) range(2, 4)\n",
       "[1, 3, 6]\n",
       "range(2, 6) range(3, 9)\n",
     ),
@@ -150,9 +150,9 @@ fn large_intervals_support_constant_work_without_materialization() {
     }
     "#,
     concat!(
-      "2147483647 2305843005992468481 Option::Some(2147483646)\n",
-      "2147483647 -2147483648 Option::Some(-2) -2305843010287435775\n",
-      "range(2147483646, 2147483647) 2147483647 2147483646 Option::None\n",
+      "2147483647 2305843005992468481 2147483646\n",
+      "2147483647 -2147483648 -2 -2305843010287435775\n",
+      "range(2147483646, 2147483647) 2147483647 2147483646 None\n",
       "0 0 7 3\n",
       "[2147483646, 2147483645, 2147483644] [-2147483648, -1147483648, -147483648]\n",
       "true true false\n",
@@ -188,8 +188,8 @@ fn bounds_run_once_in_order_with_ordinary_control_flow() {
       "16range(1, 6)\n",
       "314true\n",
       "110 12\n",
-      "2Option::None Option::None\n",
-      "13Option::Some(range(1, 4))\n",
+      "2None None\n",
+      "13range(1, 4)\n",
       "false true\n",
       "range(1, 4) 2\n",
     ),

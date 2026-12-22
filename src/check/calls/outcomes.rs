@@ -1,4 +1,4 @@
-//! Operations on the two prelude enums. Both use tag zero for success.
+//! Operations shared by nullable unions and tagged Results.
 //! Evaluate argument expressions before branching, but only read a payload
 //! or invoke a recovery callback on the branch that needs it.
 
@@ -42,8 +42,27 @@ impl Builder<'_, '_> {
       Input::Rows(rows) => (Ty::list(rows.elem), None),
     };
     let invalid = |family: &str| span.error(format!("`{name}` requires {family}, found {ty}"));
-    if ty == Ty::NoneType && matches!(name, "is_some" | "is_none") {
-      return Ok(self.value(Ty::Bool, Op::Bool(name == "is_none")));
+    if ty == Ty::NoneType {
+      match name {
+        "is_some" | "is_none" => return Ok(self.value(Ty::Bool, Op::Bool(name == "is_none"))),
+        "unwrap_or" | "unwrap_or_else" => {
+          let (fallback, ty) = self.fallback(&args[0], name == "unwrap_or_else", None, expected)?;
+          return Ok(Value {
+            ty,
+            reg: fallback.resolve(self, None),
+          });
+        }
+        "ok_or" | "ok_or_else" => {
+          let target = context::unique(expected, Ty::result_parts);
+          let (fallback, error) =
+            self.fallback(&args[0], name == "ok_or_else", None, target.map(|(_, e)| e))?;
+          let tag = self.op(Op::Int(1));
+          let error_value = fallback.resolve(self, None);
+          let ty = Ty::result(target.map_or(Ty::NoneType, |(s, _)| s.clone()), error);
+          return Ok(self.value(ty, Op::Pack(vec![tag, error_value])));
+        }
+        _ => {}
+      }
     }
     let outcome = ty.outcome().zip(source);
     let valid = match name {
@@ -55,11 +74,12 @@ impl Builder<'_, '_> {
         .ok_or_else(|| invalid("Result")),
       _ => outcome.ok_or_else(|| invalid("Option or Result")),
     };
-    let (outcome @ Outcome { success, error }, source) = valid?;
+    let (outcome, source) = valid?;
+    let (success, error) = (&outcome.success, outcome.error);
+    let tag = self.failure_test(source, &outcome);
     match name {
       "is_some" | "is_none" | "is_ok" | "is_err" => {
         let failed = matches!(name, "is_none" | "is_err");
-        let tag = self.op(Op::Field(source, 0));
         let wanted = self.op(Op::Int(i32::from(failed)));
         Ok(self.value(Ty::Bool, Op::Binary(Binary::Eq, tag, wanted)))
       }
@@ -67,20 +87,22 @@ impl Builder<'_, '_> {
         let (fallback, _) =
           self.fallback(&args[0], name == "unwrap_or_else", error, Some(success))?;
         Ok(self.select_outcome(
-          source,
+          tag,
           success.clone(),
-          |_| Op::Field(source, 1),
+          |b| Op::Copy(b.success_payload(source, &outcome)),
           |b| Op::Copy(fallback.resolve(b, error.map(|_| source))),
         ))
       }
       "ok_or" | "ok_or_else" => {
         let hint = context::unique(expected, |ty| ty.outcome()?.error);
         let (fallback, error) = self.fallback(&args[0], name == "ok_or_else", None, hint)?;
-        // Some and Ok have the same tag and payload representation.
         Ok(self.select_outcome(
-          source,
+          tag,
           Ty::result(success.clone(), error),
-          |_| Op::Copy(source),
+          |b| {
+            let value = b.option_payload(source, success);
+            Op::Pack(vec![b.op(Op::Int(0)), value])
+          },
           |b| {
             let error = fallback.resolve(b, None);
             let tag = b.op(Op::Int(1));
@@ -89,7 +111,6 @@ impl Builder<'_, '_> {
         ))
       }
       "ok" | "err" => {
-        let tag = self.op(Op::Field(source, 0));
         let (active, elem) = if name == "ok" {
           (self.op(Op::Unary(Unary::Not, tag)), success)
         } else {
@@ -98,7 +119,7 @@ impl Builder<'_, '_> {
         self.optional(active, elem.clone(), |b| Ok(b.op(Op::Field(source, 1))))
       }
       "map" | "filter" | "map_err" | "and_then" | "or_else" => {
-        self.transform_outcome(name, source, outcome, &args[0], expected)
+        self.transform_outcome(name, source, tag, outcome, &args[0], expected)
       }
       _ => unreachable!(),
     }
@@ -116,6 +137,7 @@ impl Builder<'_, '_> {
     &mut self,
     name: &str,
     source: Reg,
+    tag: Reg,
     input: Outcome<'_>,
     arg: &Expr,
     expected: Option<&Ty>,
@@ -124,7 +146,7 @@ impl Builder<'_, '_> {
     let param = if on_error {
       input.error
     } else {
-      Some(input.success)
+      Some(&input.success)
     };
     let compatible = |ty: &Ty| {
       ty.outcome().is_some_and(|out| {
@@ -137,7 +159,7 @@ impl Builder<'_, '_> {
     };
     let target = context::unique(expected, |ty| compatible(ty).then_some(ty));
     let hint = match name {
-      "map" => target.and_then(Ty::outcome).map(|out| out.success.clone()),
+      "map" => target.and_then(Ty::outcome).map(|out| out.success),
       "map_err" => target
         .and_then(Ty::outcome)
         .and_then(|out| out.error.cloned()),
@@ -145,15 +167,19 @@ impl Builder<'_, '_> {
       "or_else" if input.error.is_none() => Some(Ty::option(input.success.clone())),
       _ => target
         .cloned()
-        .or_else(|| self.chain_hint(arg, input, on_error)),
+        .or_else(|| self.chain_hint(arg, &input, on_error)),
     };
     let (function, returned) =
       self.callback(arg, param.map_or(&[][..], std::slice::from_ref), hint)?;
     let ty = match name {
-      "map" => input.with_success(returned),
-      "map_err" => Ty::result(input.success.clone(), returned),
+      "map" => input.with_success(returned.clone()),
+      "map_err" => Ty::result(input.success.clone(), returned.clone()),
       "filter" => Ty::option(input.success.clone()),
-      _ if compatible(&returned) => returned,
+      _ if compatible(&returned)
+        || (!on_error && input.error.is_none() && returned == Ty::NoneType) =>
+      {
+        returned.clone()
+      }
       _ => {
         let required = match (on_error, input.error) {
           (_, None) => "Option<_>".to_string(),
@@ -166,27 +192,38 @@ impl Builder<'_, '_> {
       }
     };
     let transform = |b: &mut Self| {
-      let value = b.invoke_payload(function, param.map(|_| source));
+      let value = if !on_error && input.error.is_none() {
+        let payload = b.option_payload(source, &input.success);
+        b.op(Op::Invoke(function, vec![payload]))
+      } else {
+        b.invoke_payload(function, param.map(|_| source))
+      };
       match name {
+        "map" if input.error.is_none() => b.option_some(value, &returned),
         "map" | "map_err" => {
           let tag = b.op(Op::Int(i32::from(on_error)));
           Op::Pack(vec![tag, value])
         }
         "filter" => {
           let result = b.op(Op::Copy(source));
-          let missing = b.op(Op::Int(1));
-          let clear = Inst::Set(result, Op::Pack(vec![missing]));
+          let clear = Inst::Set(result, b.option_none(&input.success));
           b.emit(Inst::If(value, vec![], vec![clear]));
           Op::Copy(result)
         }
         _ => Op::Copy(value),
       }
     };
-    let keep = |_: &mut Self| Op::Copy(source);
+    let keep = |b: &mut Self| {
+      if input.error.is_none() && !on_error && name != "filter" {
+        b.option_none(&returned)
+      } else {
+        Op::Copy(source)
+      }
+    };
     Ok(if on_error {
-      self.select_outcome(source, ty, keep, transform)
+      self.select_outcome(tag, ty, keep, transform)
     } else {
-      self.select_outcome(source, ty, transform, keep)
+      self.select_outcome(tag, ty, transform, keep)
     })
   }
 
@@ -209,12 +246,11 @@ impl Builder<'_, '_> {
 
   fn select_outcome(
     &mut self,
-    source: Reg,
+    tag: Reg,
     ty: Ty,
     success: impl FnOnce(&mut Self) -> Op,
     failure: impl FnOnce(&mut Self) -> Op,
   ) -> Value {
-    let tag = self.op(Op::Field(source, 0));
     let result = self.new_reg();
     let (yes, ()) = self.scoped(|b| {
       let op = success(b);

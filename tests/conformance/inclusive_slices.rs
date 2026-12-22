@@ -95,11 +95,11 @@ fn exits_can_skip_an_inclusive_read_or_write_and_supply_a_loop_result() {
       println(exits, data);
     }
     "#,
-    r#"rsrsOption::None Option::Some("oo")
-aOption::None
-abOption::None
-abcOption::None
-abcOption::Some([1, 4])
+    r#"rsrsNone oo
+aNone
+abNone
+abcNone
+abc[1, 4]
 [[], [1], [2], [3], [4]] [7, 8]
 "#,
   );
@@ -126,8 +126,8 @@ fn direct_windows_and_range_boundaries_stay_compact_near_i32_limits() {
 [2147483646, 2147483645, 2147483644] [2, 1, 0]
 [2147483646, 2147483644] [(2147483646, 2147483645), (2147483647, 2147483646)]
 [(1, 2147483645), (2, 2147483644)]
-Option::Some(2147483644)
-Option::Some(0)
+2147483644
+0
 range(2147483644, 2147483647, 3)
 range(-2147483645, -2147483648, -3)
 "#,
@@ -153,7 +153,7 @@ fn unicode_scalars_and_composed_rows_keep_their_positions() {
 [(4, "🌙"), (5, "é"), (6, "Σ")]
 ["A", "🌙"] ["é", "月"]
 range(18, 9, -3) range(12, 1, -3) range(3, 1, -3)
-Option::Some(("é", 9))
+("é", 9)
 [16, 14]
 "#,
   );

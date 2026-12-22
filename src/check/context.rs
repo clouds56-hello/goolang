@@ -124,6 +124,13 @@ impl<'a> Hint<'a> {
   // same indexes and tuple fields on that type before replacing it.
   pub(super) fn satisfied_by(self, ty: &Ty) -> bool {
     match (self, ty) {
+      (Self::Shape(Ty::Tuple(hints)), Ty::Tuple(fields)) => {
+        hints.len() == fields.len()
+          && hints
+            .iter()
+            .zip(fields)
+            .all(|(hint, field)| Self::data(hint).satisfied_by(field))
+      }
       (Self::Select(Selector::Index, next), Ty::List(item) | Ty::Dict(_, item)) => {
         next.satisfied_by(item)
       }
@@ -185,7 +192,12 @@ pub(super) fn unique<'a, T>(
   mut select: impl FnMut(&'a Ty) -> Option<T>,
 ) -> Option<T> {
   match expected? {
-    Ty::Union(members) => {
+    ty @ Ty::Union(members) => {
+      if ty.present_members().is_some()
+        && let Some(whole) = select(ty)
+      {
+        return Some(whole);
+      }
       let mut matches = members.iter().filter_map(select);
       let first = matches.next()?;
       matches.next().is_none().then_some(first)
@@ -286,7 +298,10 @@ pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&
 // context to a literal input without coercing other iterables.
 pub(super) fn iterable_element(expected: Option<&Ty>, optional: bool) -> Option<&Ty> {
   unique(expected, |ty| match ty {
-    Ty::Enum(key, params) if optional && key.as_str() == "Option" => params.first(),
+    Ty::Union(_) if optional => match ty.present_members()? {
+      [elem] => Some(elem),
+      _ => None,
+    },
     Ty::List(elem) if !optional => Some(elem.as_ref()),
     _ => None,
   })
@@ -313,7 +328,7 @@ pub(super) fn unzip_row(expected: Option<&Ty>) -> Option<Ty> {
 pub(super) fn collected_item(expected: Option<&Ty>) -> Option<Ty> {
   unique(expected, |ty| {
     let outcome = ty.outcome()?;
-    let Ty::List(elem) = outcome.success else {
+    let Ty::List(elem) = &outcome.success else {
       return None;
     };
     Some(outcome.with_success((**elem).clone()))

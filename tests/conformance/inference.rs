@@ -35,7 +35,7 @@ fn alias_templates_select_unique_members_and_keep_argument_order() {
     "#,
     concat!(
       "Pair { left: bytearray(b'l'), right: bytearray(b'r') } Pair { left: \"total\", right: 42 } 7\n",
-      "12= Pair { left: 2, right: 1 }\nOption::Some(bytearray(b'goo'))\n",
+      "12= Pair { left: 2, right: 1 }\nbytearray(b'goo')\n",
     ),
   );
 }
@@ -59,8 +59,8 @@ fn structural_literals_and_comprehensions_receive_element_context() {
     }
     "#,
     concat!(
-      "[1, 2] (3, bytearray(b'ok')) {\"x\": Option::None} frozenset({7, 8})\n",
-      "[Option::None, Option::None] {0: bytearray(b'a'), 1: bytearray(b'a')} frozenset({1,})\n",
+      "[1, 2] (3, bytearray(b'ok')) {\"x\": None} frozenset({7, 8})\n",
+      "[None, None] {0: bytearray(b'a'), 1: bytearray(b'a')} frozenset({1,})\n",
       "[None, {\"scores\": []}, None]\n",
     ),
   );
@@ -104,10 +104,10 @@ fn callback_arity_and_omitted_type_arguments_respect_union_context() {
       let b: Option<str> | Option<i32> = Option::<i32>::None;
       let c: [int] | [i32] = [7];
       let d: [int] | [i32] = list::<int>();
-      println(aliased, a, b is Option<i32>, c is [i32], d is [int]);
+      println(aliased, a, b is None, c is [i32], d is [int]);
     }
     "#,
-    "ok tea\nOption::None Option::Some(\"tea\") true true true\n",
+    "ok tea\nNone tea true true true\n",
   );
 }
 
@@ -142,8 +142,8 @@ fn complementary_constructors_use_concrete_generic_parameters_and_aliases() {
     "#,
     concat!(
       "[Result::Err(\"bad\"), Result::Ok(3)] [Result::Ok(3), Result::Err(\"bad\")]\n",
-      "[(Option::None, []), (Option::Some(\"ok\"), [4])] {\"miss\": Result::Err(\"oops\"), \"hit\": Result::Ok(3)}\n",
-      "[Reply::Wait, Reply::Reject(\"no\"), Reply::Accept(9)] [Option::None, Option::Some(b'hey')]\n",
+      "[(None, []), (\"ok\", [4])] {\"miss\": Result::Err(\"oops\"), \"hit\": Result::Ok(3)}\n",
+      "[Reply::Wait, Reply::Reject(\"no\"), Reply::Accept(9)] [None, b'hey']\n",
     ),
   );
 }
@@ -167,7 +167,7 @@ fn repeated_data_fields_fill_empty_values_in_source_order() {
     }
     "#,
     concat!(
-      "1234= Batch { sample: 1, items: [] } Pair { first: Option::Some(2), second: Option::None } ",
+      "1234= Batch { sample: 1, items: [] } Pair { first: 2, second: None } ",
       "Window::Range(Result::Ok(3), Result::Err(4))\n",
       "567= [Result::Err(5), Result::Ok(6), Result::Ok(7)]\n",
     ),
@@ -250,10 +250,10 @@ fn peer_evidence_crosses_nested_literals_calls_and_early_exits() {
     }
     "#,
     concat!(
-      "[[], [Option::None, Option::Some(3)]] [{}, {\"x\": Result::Ok(3), \"y\": Result::Err(\"bad\")}] [1] Option::None\n",
-      "[Option::None, Option::Some(1), Option::Some(-2147483648)] ",
-      "[Option::None, Option::Some(11), Option::Some(5)] [[], [], [2]] ",
-      "[Result::Ok(3), Result::Err(-1)] [Option::None, Option::Some(9)]\n",
+      "[[], [None, 3]] [{}, {\"x\": Result::Ok(3), \"y\": Result::Err(\"bad\")}] [1] None\n",
+      "[None, 1, -2147483648] ",
+      "[None, 11, 5] [[], [], [2]] ",
+      "[Result::Ok(3), Result::Err(-1)] [None, 9]\n",
     ),
   );
 }

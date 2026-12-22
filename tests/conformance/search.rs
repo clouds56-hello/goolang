@@ -30,21 +30,21 @@ fn first_matches_stop_before_later_faults_and_empty_inputs_create_the_callback()
     }
     "#,
     concat!(
-      "spOption::None\n",
-      "spOption::None\n",
-      "sfOption::None\n",
-      "sp01Option::None\n",
-      "sp01Option::None\n",
-      "sf01Option::None\n",
-      "sp012Option::Some(2)\n",
-      "sp012Option::Some(2)\n",
-      "sf012Option::Some(0)\n",
-      "sp012Option::Some(2)\n",
-      "sp012Option::Some(2)\n",
-      "sf012Option::Some(0)\n",
+      "spNone\n",
+      "spNone\n",
+      "sfNone\n",
+      "sp01None\n",
+      "sp01None\n",
+      "sf01None\n",
+      "sp0122\n",
+      "sp0122\n",
+      "sf0120\n",
+      "sp0122\n",
+      "sp0122\n",
+      "sf0120\n",
       "sf[]\n",
       "sf012[0]\n",
-      "0123p01Option::Some(1)\n",
+      "0123p011\n",
     ),
   );
 }
@@ -94,13 +94,13 @@ fn projections_preserve_false_and_empty_values_and_use_context() {
     }
     "#,
     concat!(
-      "Option::None Option::None\n",
-      "Option::None [] []\n",
-      "Option::None [] [Option::None, Option::None] 7\n",
-      "Option::Some(bytearray(b'goo')) [bytearray(b'G'), bytearray(b'G')] [1125899906842624, 1125899906842624] [bytearray(b'goo')] bytearray(b'Goo')\n",
-      "[Option::None, Option::Some([4])] 9 2\n",
-      "[0, 5] Option::Some(None) Option::Some(false)\n",
-      "[false, true] [None] [Option::Some(0), Option::None, Option::Some(5)]\n",
+      "None None\n",
+      "None [] []\n",
+      "None [] [None, None] 7\n",
+      "bytearray(b'goo') [bytearray(b'G'), bytearray(b'G')] [1125899906842624, 1125899906842624] [bytearray(b'goo')] bytearray(b'Goo')\n",
+      "[None, [4]] 9 2\n",
+      "[0, 5] None false\n",
+      "[false, true] [] [0, 5]\n",
       "[6]\n",
     ),
   );
@@ -138,18 +138,18 @@ fn text_binary_tables_ranges_and_composed_windows_keep_iteration_order() {
     }
     "#,
     concat!(
-      "1 4 Option::Some(3)\n",
-      "Option::Some(\"🌙\") [127769, 233, 23665, 127769]\n",
-      "Option::Some(3) Option::Some(3)\n",
-      "Option::Some((80, \"山\"))\n",
+      "1 4 3\n",
+      "🌙 [127769, 233, 23665, 127769]\n",
+      "3 3\n",
+      "(80, \"山\")\n",
       "[\"山\", \"🌙\"]\n",
-      "2 Option::Some(97) Option::Some(2)\n",
-      "Option::Some(0) [0, 194, 510, 510]\n",
-      "Option::Some(\"pear\")\n",
-      "Option::Some(2) [2, 3, 4]\n",
-      "Option::Some(3) Option::Some(0)\n",
-      "Option::Some(4) Option::None\n",
-      "Option::None Option::None\n",
+      "2 97 2\n",
+      "0 [0, 194, 510, 510]\n",
+      "pear\n",
+      "2 [2, 3, 4]\n",
+      "3 0\n",
+      "4 None\n",
+      "None None\n",
     ),
   );
 }
@@ -172,12 +172,12 @@ fn callback_parameters_supply_missing_input_types_across_traversals() {
     }
     "#,
     concat!(
-      "Option::None Option::None\n",
-      "Option::None\n",
+      "None None\n",
+      "None\n",
       "[] []\n",
-      "Option::Some(bytearray(b'hey'))\n",
+      "bytearray(b'hey')\n",
       "false true\n",
-      "7 [Option::None, Option::Some(2)]\n",
+      "7 [None, 2]\n",
     ),
   );
 }
@@ -222,10 +222,10 @@ fn call_precedence_snapshots_and_closures_keep_their_values() {
     concat!(
       "cc3 found xx\n",
       "21 HI GO\n",
-      "Option::Some(1)\n",
-      "Option::Some(9) [5]\n",
+      "1\n",
+      "9 [5]\n",
       "[0, 3, 6]\n",
-      "Option::Some(103) bytearray(b'Goo')\n",
+      "103 bytearray(b'Goo')\n",
     ),
   );
 }

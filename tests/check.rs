@@ -12,7 +12,7 @@ fn check(source: &str) -> Program {
 #[track_caller]
 fn assert_body_error(body: &str, expected: &str) {
   let pkg = Package::single(format!("fn main() {{ {body} }}"));
-  let err = pkg.check().unwrap_err();
+  let err = pkg.check().expect_err(body);
   assert!(
     err.message.contains(expected),
     "{body} should report {expected:?}\n{}",
@@ -179,18 +179,15 @@ fn type_arguments_and_propagation_must_be_consistent() {
       "expected bool",
     ),
     (
-      "fn f() { let x = Option::None; }",
+      "fn f() { let x = Result::Err(false); }",
       "cannot infer all type arguments",
     ),
     (
       "fn f() -> Result<i32, bool> { Result::Err(1) }",
       "expected bool",
     ),
-    ("fn f() { let _ = 1!; }", "requires an Option or Result"),
-    (
-      "fn f(x: Option<i32>) -> i32 { x! }",
-      "requires an Option or Result",
-    ),
+    ("fn f() { let _ = 1!; }", "cannot propagate"),
+    ("fn f(x: Option<i32>) -> i32 { x! }", "cannot propagate"),
     (
       "fn f(x: Result<i32, str>) -> Result<i32, i32> { Result::Ok(x!) }",
       "cannot propagate",
@@ -205,7 +202,7 @@ fn type_arguments_and_propagation_must_be_consistent() {
     ),
     (
       "type X = Option<i32>; fn f(x: Option<bool>) { match x { X::Some(i) => (), _ => () } }",
-      "expected Option<bool>",
+      "expected bool | None",
     ),
   ] {
     let e = Package::single(source).check().expect_err(source);
@@ -918,7 +915,7 @@ fn structural_equality_checks_even_inactive_fields_and_finite_expansion() {
     ),
     (
       "fn eq(a: Option<i32>, b: Option<int>) -> bool { a != b }",
-      "invalid operands for Ne",
+      "cannot compare",
     ),
   ] {
     let pkg = Package::single(source);
@@ -983,7 +980,7 @@ fn display_requires_all_fields_and_bounds_generic_expansion() {
     (
       "fn show<T>(x: Option<T>) { println(x); }",
       "cannot display T0",
-      "#1",
+      "match",
     ),
     (
       "enum Nest<T> { End, Next(Nest<[T]>) }
@@ -1035,9 +1032,9 @@ fn display_and_equality_have_distinct_shared_private_helpers() {
 fn union_context_never_picks_the_first_of_multiple_candidates() {
   for (left, right, expr, message) in [
     (
-      "Option<i32>",
-      "Option<str>",
-      "Option::None",
+      "Result<i32, str>",
+      "Result<str, str>",
+      "Result::Err(\"x\")",
       "cannot infer all type arguments",
     ),
     ("[i32]", "[str]", "[]", "cannot infer the element type"),
@@ -1069,13 +1066,13 @@ fn union_context_never_picks_the_first_of_multiple_candidates() {
       "Option<str>",
       "None",
       "Option::<int>::None",
-      "found Option<int>",
+      "found int | None",
     ),
     (
       "Option<bytearray>",
       "None",
       "Option::Some(raw)",
-      "expected bytearray, found bytes",
+      "expected bytearray | None, found bytes",
     ),
     (
       "[bytearray]",
@@ -1104,7 +1101,7 @@ fn related_literals_require_complete_and_compatible_evidence() {
   for (body, message) in [
     (r#"let rows = [[], []];"#, "cannot infer the element type"),
     (
-      r#"let entries = [Option::None, Option::None];"#,
+      r#"let entries = [Result::Err(0), Result::Err(1)];"#,
       "cannot infer all type arguments",
     ),
     (
@@ -1122,7 +1119,7 @@ fn related_literals_require_complete_and_compatible_evidence() {
     (r#"let values = [[1], ["x"]];"#, "expected i32, found str"),
     (
       r#"let values = [Option::None, Option::Some(1), Option::Some("x")];"#,
-      "expected i32, found str",
+      "expected i32 | None, found str",
     ),
     (
       r#"let outcome = if true { Result::Ok(1) } else { Result::Ok(2) };"#,
@@ -1134,11 +1131,11 @@ fn related_literals_require_complete_and_compatible_evidence() {
     ),
     (
       r#"let values: [Option<str>] = [Option::None, Option::Some(7)];"#,
-      "expected str, found i32",
+      "expected str | None, found i32",
     ),
     (
       r#"let xs = [Option::None, Option::Some(missing)];"#,
-      "cannot infer all type arguments",
+      "unknown name `missing`",
     ),
     (
       r#"let values = [Result::Ok(1), Result::Err("x"), Result::Err(None)];"#,
@@ -1150,11 +1147,11 @@ fn related_literals_require_complete_and_compatible_evidence() {
     ),
     (
       r#"let n = [Option::None, Option::Some(1), Option::<int>::None];"#,
-      "expected Option<i32>, found Option<int>",
+      "expected i32 | None, found int | None",
     ),
     (
       r#"let v = [Option::Some("x"),Option::Some(b"foo")];"#,
-      "expected str, found bytes",
+      "expected str | None, found bytes",
     ),
   ] {
     let pkg = Package::single(format!("fn f() {{ {body} }}"));
@@ -1169,18 +1166,18 @@ fn related_literals_require_complete_and_compatible_evidence() {
 
 #[test]
 fn related_literals_limit_lookahead_and_accept_an_explicit_type() {
-  let options = format!("{}Option::Some(1)", "Option::None, ".repeat(12000));
-  let pkg = Package::single(format!("fn f() {{ let values = [{options}]; }}"));
+  let results = format!("{}Result::Ok(1)", "Result::Err(false), ".repeat(12000));
+  let pkg = Package::single(format!("fn f() {{ let values = [{results}]; }}"));
   let err = pkg.check().unwrap_err();
   assert!(err.message.contains("cannot infer all type arguments"));
   assert!(err.help.is_some());
   check(&format!(
-    "fn f() {{ let values: [Option<i32>] = [{options}]; }}"
+    "fn f() {{ let values: [Result<i32, bool>] = [{results}]; }}"
   ));
 
   let fields = "i32, ".repeat(16382);
   let pkg = Package::single(format!(
-    "type Wide = ({fields}); fn f(x: Wide) {{ let values = [Option::None, Option::Some(x)]; }}"
+    "type Wide = ({fields}); fn f(x: Wide) {{ let values = [Option::Some(x), None]; }}"
   ));
   let err = pkg.check().unwrap_err();
   assert_eq!(err.message, "expanded type is too large");
@@ -1461,7 +1458,7 @@ fn extrema_diagnose_invalid_keys_and_call_shapes() {
     ("max_by([1], 3);", "expected (i32) => _, found i32"),
     ("min_by([1], (x: str) => x);", "expected i32, found str"),
     ("min_by([1], (x, y) => x);", "expected 1 argument, found 2"),
-    ("let x: i32 = max([1]);", "expected i32, found Option<i32>"),
+    ("let x: i32 = max([1]);", "expected i32, found i32 | None"),
   ] {
     assert_body_error(body, message);
   }
@@ -1559,7 +1556,7 @@ fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
     ("[1].sum(0,0);", "sum expects 1 or 2 arguments"),
     (
       "any([Option::Some(1)]);",
-      "any needs a predicate for elements of type Option<i32>",
+      "any needs a predicate for elements of type i32 | None",
     ),
     ("sum([1j], false);", "sum needs a numeric start, found bool"),
     ("[true].sum(0);", "sum requires numeric elements"),
@@ -1609,10 +1606,7 @@ fn windows_and_endpoints_require_iterables_and_i32_counts() {
     ("range(4).drop(2n);", "expected i32, found int"),
     ("take([],1);", "cannot infer the element type"),
     ("first([]);", "cannot infer the element type"),
-    (
-      "let x: i32 = [2].last();",
-      "expected i32, found Option<i32>",
-    ),
+    ("let x: i32 = [2].last();", "expected i32, found i32 | None"),
     (
       "let x: range = range(3).take(2);",
       "expected range, found [i32]",
@@ -1642,7 +1636,7 @@ fn defaults_check_wrappers_arity_and_each_payload() {
     ),
     (
       "Option::Some(1).is_ok();",
-      "`is_ok` requires Result, found Option<i32>",
+      "`is_ok` requires Result, found i32 | None",
     ),
     (
       "Result::<i32, str>::Err(\"x\").is_none();",
@@ -1650,11 +1644,11 @@ fn defaults_check_wrappers_arity_and_each_payload() {
     ),
     (
       "Option::Some(1).ok();",
-      "`ok` requires Result, found Option<i32>",
+      "`ok` requires Result, found i32 | None",
     ),
     (
       "Option::Some(1).err();",
-      "`err` requires Result, found Option<i32>",
+      "`err` requires Result, found i32 | None",
     ),
     (
       "Result::<i32, str>::Ok(1).ok_or(3);",
@@ -1684,25 +1678,22 @@ fn defaults_check_wrappers_arity_and_each_payload() {
       "Option::<i32>::None.unwrap_or_else(42);",
       "expected () => i32, found i32",
     ),
-    (
-      "Option::None.is_some();",
-      "cannot infer all type arguments of Option",
-    ),
+    ("Option::None.is_some(0);", "expected 1 argument, found 2"),
     (
       "let x: Result<i32, str> = Option::Some(1).ok_or(1);",
       "expected str, found i32",
     ),
     (
       "let v = Option::None.unwrap_or([]);",
-      "cannot infer all type arguments of Option",
+      "cannot infer the element type",
     ),
     (
       "[1].first().is_some::<i32>();",
       "`is_some` does not take type arguments",
     ),
     (
-      "let option: Option<int> | None = None; option.is_none();",
-      "`is_none` requires Option, found None | Option<int>",
+      "let either: int | str = 1n; either.is_none();",
+      "`is_none` requires Option, found str | int",
     ),
     (
       "zip([1], [2]).unwrap_or(3);",
@@ -1726,7 +1717,7 @@ fn chains_reject_incompatible_callbacks_even_on_inactive_branches() {
     ),
     (
       "Result::<i32, bool>::Ok(4).and_then(n => Option::Some(n));",
-      "returning Result<_, bool>, found Option<i32>",
+      "returning Result<_, bool>, found i32 | None",
     ),
     (
       "Result::<i32, bool>::Ok(4).and_then(n => Result::<i32, str>::Ok(n));",
@@ -1738,7 +1729,7 @@ fn chains_reject_incompatible_callbacks_even_on_inactive_branches() {
     ),
     (
       "Option::Some(1).or_else(() => Option::Some(\"x\"));",
-      "expected i32, found str",
+      "expected i32 | None, found str",
     ),
     (
       "Option::Some(1).filter(n => n);",
@@ -1746,7 +1737,7 @@ fn chains_reject_incompatible_callbacks_even_on_inactive_branches() {
     ),
     (
       "Option::Some(1).map_err(n => n);",
-      "`map_err` requires Result, found Option<i32>",
+      "`map_err` requires Result, found i32 | None",
     ),
     (
       "Result::<i32, str>::Ok(2).filter(n => true);",
@@ -1788,21 +1779,18 @@ fn chains_reject_incompatible_callbacks_even_on_inactive_branches() {
       "let x: Result<i32, str> = Result::<i32, bool>::Err(false).map_err(n => n);",
       "expected str, found bool",
     ),
+    ("Option::None.map(x => missing);", "unknown name `missing`"),
     (
-      "Option::None.map(x => 1);",
-      "cannot infer all type arguments of Option",
-    ),
-    (
-      "Option::None.or_else(() => Option::None);",
-      "cannot infer all type arguments of Option",
+      "Option::None.or_else(x => Option::None);",
+      "expected 0 arguments",
     ),
     (
       "Result::<i32, bool>::Err(false).map_err((e: i32) => e);",
       "expected bool, found i32",
     ),
     (
-      "[1].first().or_else(() => 12);",
-      "expected Option<i32>, found i32",
+      "[1].first().or_else(() => true);",
+      "expected i32 | None, found bool",
     ),
     (
       "range(3).or_else(() => range(1));",
@@ -1828,7 +1816,7 @@ fn searches_require_typed_inputs_predicates_or_option_projections() {
     ),
     (
       "Option::Some(1).position(n => n == 1);",
-      "expected a sequence, found Option<i32>",
+      "expected a sequence, found i32 | None",
     ),
     ("[1].find_first(n => n);", "expected bool, found i32"),
     ("[1].position(s => \"yes\");", "expected bool, found str"),
@@ -1850,15 +1838,15 @@ fn searches_require_typed_inputs_predicates_or_option_projections() {
     ),
     (
       "let x: [i32] = [1].filter_map(n => Option::Some(\"oops\"));",
-      "expected i32, found str",
+      "expected i32 | None, found str",
     ),
     (
       "let x: Option<bool> = range(5).find_map(n => Option::Some(n));",
-      "expected bool, found i32",
+      "expected bool | None, found i32",
     ),
     (
       "let x: i32 = range(5).position(x => x == 1);",
-      "expected i32, found Option<i32>",
+      "expected i32, found i32 | None",
     ),
     ("range(3).find_map(4);", "expected (i32) => _, found i32"),
     (
@@ -1870,8 +1858,8 @@ fn searches_require_typed_inputs_predicates_or_option_projections() {
       "cannot infer the element type of an empty list",
     ),
     (
-      "[1].filter_map(x => Option::None);",
-      "cannot infer all type arguments of Option",
+      "[1].filter_map(x => Result::Err(x));",
+      "cannot infer all type arguments of Result",
     ),
     (
       "[1].find_map::<i32>(v => Option::Some(v));",
@@ -1894,8 +1882,8 @@ fn searches_require_typed_inputs_predicates_or_option_projections() {
       "expected (str) => bool, found str",
     ),
     (
-      "[1].find_map(v => None);",
-      "`find_map` needs a callback returning Option<_>, found None",
+      "[1].find_map(v => v);",
+      "`find_map` needs a callback returning Option<_>, found i32",
     ),
     (
       "let xs: [i32] = [1].map(x => true);",
@@ -2074,7 +2062,7 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
     ),
     ("try_collect([]);", "cannot infer the element type"),
     (
-      "[Option::None].try_collect();",
+      "[Result::Err(true)].try_collect();",
       "cannot infer all type arguments",
     ),
     ("[1].try_fold(0);", "expected 3 arguments, found 2"),
@@ -2088,11 +2076,11 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
     ),
     (
       "[1].try_fold(0,(a,n)=>Option::Some(true));",
-      "expected i32, found bool",
+      "expected i32 | None, found bool",
     ),
     (
       "[1].try_fold(0,(a,n)=>Option::<bool>::Some(true));",
-      "expected Option<i32>, found Option<bool>",
+      "expected i32 | None, found bool | None",
     ),
     (
       "[1].try_fold(0,(a:bool,n:i32)=>Option::Some(a));",
@@ -2100,11 +2088,11 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
     ),
     (
       "let v: Result<i32, str> = [1].try_fold(0,(a,b)=>Option::Some(a));",
-      "expected Result<i32, str>, found Option<i32>",
+      "expected Result<i32, str>, found i32 | None",
     ),
     (
       "let x: Option<str> = [1].try_map(n=>Option::Some(n));",
-      "expected Option<str>, found Option<[i32]>",
+      "expected str | None, found [i32] | None",
     ),
     (
       "let x: Result<[i32], str> = [1].try_map(n=>Result::Err(1));",
@@ -2112,11 +2100,11 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
     ),
     (
       "let x: Option<[bool]> = [Result::<bool,str>::Ok(true)].try_collect();",
-      "expected Option<bool>, found Result<bool, str>",
+      "expected bool | None, found Result<bool, str>",
     ),
     (
       "let x: Result<[bool], str> = [Option::Some(false)].try_collect();",
-      "expected Result<bool, str>, found Option<bool>",
+      "expected Result<bool, str>, found bool | None",
     ),
     (
       "let x: Option<[str]> = [].try_map(n=>Option::Some(\"s\"));",
@@ -2131,8 +2119,8 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
       "`try_fold` needs a step",
     ),
     (
-      "[1].try_map(x=>None);",
-      "`try_map` needs a callback returning Option or Result, found None",
+      "[1].try_map(x=>false);",
+      "`try_map` needs a callback returning Option or Result, found bool",
     ),
     (
       "[1].try_map(n=>Result::Ok(n));",
@@ -2140,7 +2128,7 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
     ),
     (
       "Option::Some(3).try_map(n=>Option::Some(n));",
-      "expected a sequence, found Option<i32>",
+      "expected a sequence, found i32 | None",
     ),
     (
       "zip([1], [2]).try_collect();",
@@ -2359,8 +2347,8 @@ fn list_operators_require_known_matching_elements_and_integer_counts() {
       "cannot infer the element type",
     ),
     (
-      "[Option::None] * 3;",
-      "cannot infer all type arguments of Option",
+      "[Result::Err(false)] * 3;",
+      "cannot infer all type arguments",
     ),
     (
       "let a: [(i32) => i32] = []; a + [n => false];",
@@ -5498,16 +5486,16 @@ fn get_default_checks_stored_types_keys_indices_and_arity() {
       "cannot call a value of type i32",
     ),
     (
-      r#"let default: Option<i32> = [1].get(0, 2);"#,
-      "expected Option<i32>, found i32",
+      r#"let default: Option<bool> = [1].get(0, 2);"#,
+      "expected bool | None, found i32",
     ),
     (
-      r#"let d: dict<i32, i32> = {}; let v: Option<i32> = d.get(1, 2);"#,
-      "expected Option<i32>, found i32",
+      r#"let d: dict<i32, i32> = {}; let v: Option<bool> = d.get(1, 2);"#,
+      "expected bool | None, found i32",
     ),
     (
       r#"let x: i32 = {"x": 1}.get("x");"#,
-      "expected i32, found Option<i32>",
+      "expected i32, found i32 | None",
     ),
     (r#"dict().get([1], "x");"#, "not an orderable scalar key"),
     (
@@ -6359,15 +6347,12 @@ fn argument_context_requires_evidence_for_one_signature_and_respects_existing_ty
     ("[].join([1]);", "cannot infer the element type"),
     (
       "choose(Option::None, blank());",
-      "cannot infer all type arguments of Option",
+      "cannot infer all type arguments of `blank`",
     ),
-    (
-      "choose(Option::None, pick(1));",
-      "cannot infer all type arguments of Option",
-    ),
+    ("choose(Option::None, pick(1.0));", "no matching overload"),
     (
       "skipped(Option::None);",
-      "cannot infer all type arguments of Option",
+      "cannot infer the type of omitted argument `items` for `skipped`",
     ),
     ("pair(1, 2n);", "expected i32, found int"),
     ("pair((1, []), (2n, [5]));", "expected i32, found int"),
@@ -6874,7 +6859,7 @@ fn dictionary_lookup_preserves_fixed_entries_and_checks_missing_types() {
     ),
     (
       r#"let saved = {"a": b"raw"}; let x: Option<bytearray> = get(saved, "a");"#,
-      "expected Option<bytearray>, found Option<bytes>",
+      "expected bytearray | None, found bytes | None",
     ),
     (
       r#"let saved = {"a": b"raw"}; let x: bytearray = saved.get("a", b"none");"#,
@@ -8131,7 +8116,7 @@ fn reduce_checks_the_step_and_result_even_if_no_combination_runs() {
     ("[1].reduce((a, b) => a == b)", "expected i32, found bool"),
     (
       "[1].reduce((a, b) => Option::Some(a))",
-      "expected i32, found Option<i32>",
+      "expected i32, found i32 | None",
     ),
     (
       "[].reduce((a: int, b) => false)",
@@ -8146,11 +8131,11 @@ fn reduce_checks_the_step_and_result_even_if_no_combination_runs() {
   }
   assert_body_error(
     "let xs = [1]; let r: Option<int> = xs.reduce(max);",
-    "expected Option<int>, found Option<i32>",
+    "expected int | None, found i32 | None",
   );
   assert_body_error(
     "let f: ([int], (int, int) => int) => int = reduce;",
-    "expected int, found Option<int>",
+    "expected int, found int | None",
   );
   assert_body_error(
     "let reduce = 3; [1].reduce(max);",
@@ -9152,7 +9137,7 @@ fn declared_results_constrain_the_body_and_must_agree_with_the_context() {
     ),
     (
       "let f = (r: Option<i32>) -> Result<i32, str> { Result::Ok(r!) };",
-      "cannot propagate Option",
+      "cannot propagate i32 | None",
       "r!",
     ),
     (

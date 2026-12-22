@@ -1,6 +1,6 @@
 # RFC 0298 · Nullable values and safe navigation
 
-**Status** Accepted
+**Status** Implemented
 **Opened** 2026-12-22
 **Related work** [Generic data](0004-generic-data.md), [Union types](0007-union-dispatch.md), [Python primitives](0009-python-primitives.md), [Failure propagation](0299-failure-propagation.md)
 
@@ -89,3 +89,11 @@ Exercise CPython, Wasm and native execution.
 
 The language discussion chose a single absence value and retained
 constructor and pattern shorthand for existing Goo programs.
+
+The [checker](../src/check/nullable.rs) preserves the tags of present
+members and passes layout information to erased functions when needed.
+[Portable examples](../tests/conformance/outcomes.rs) exercise safe
+navigation, the singleton, generic closures and typed patterns.
+[Dictionary lookups](../tests/conformance/dictionary_lookups.rs) cover
+membership and defaults. [Python clients](../tests/cli/python_unions.rs)
+check reference identity and absence in both host implementations.

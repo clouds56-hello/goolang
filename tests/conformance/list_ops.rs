@@ -69,7 +69,7 @@ fn operand_order_propagation_and_compound_assignment_snapshots() {
       "ABC[1, 2, 3, 4, 3, 4]\n",
       "DEFG[] []\n",
       "VCTT[2, 3]\n",
-      "L-1L7KROption::None Option::Some([10, 11, 7, 7, 20, 21])\n",
+      "L-1L7KRNone [10, 11, 7, 7, 20, 21]\n",
       "[2, 3] [2, 3] [2, 3, 4] [2, 3, 4, 2, 3, 4]\n",
       "[7, 7, 7, 20] 5\n",
     ),
@@ -132,7 +132,7 @@ fn list_context_reaches_either_side_of_chains_and_functions() {
     "#,
     concat!(
       "[2, 5, 9] [2, 5] [2, 5]\n",
-      "[0, 2, 5] [bytearray(b'A'), bytearray(b'ab')] [bytearray(b'ab'), bytearray(b'B')] [Option::None, Option::None, Option::Some(1)]\n",
+      "[0, 2, 5] [bytearray(b'A'), bytearray(b'ab')] [bytearray(b'ab'), bytearray(b'B')] [None, None, 1]\n",
       "[([], [1]), ([], [1]), ([2], []), ([2], []), ([2], [])]\n",
       "true true true\n",
       "B[2, 5] [2, 5]\n",

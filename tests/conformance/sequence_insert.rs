@@ -61,7 +61,7 @@ fn the_item_and_expected_type_can_complete_the_receiver() {
       "true [bytearray(b'b'), bytearray(b'a')] 5 [[]] [\"x\", 1]\n",
       "wide narrow\n",
       "[3] [[1], []] [2]\n",
-      "[Option::Some(1), Option::None]\n",
+      "[1, None]\n",
       "[3, 2, 99, 1, 0] [(2, \"y\"), (1, \"x\")]\n",
     ),
   );

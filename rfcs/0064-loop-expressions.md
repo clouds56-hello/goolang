@@ -36,8 +36,8 @@ fn first_number(fields: [str]) -> Option<int> {
 
 ```text
 128 7
-Option::Some(42)
-Option::None
+42
+None
 ```
 
 The loop body repeats until it leaves by `break`, `return` or another exit such as `!`. An expression at the end of the body must produce unit or leave control flow. Write `break 3;` to give the loop a value. A body ending in `3` is a type error.

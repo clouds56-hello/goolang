@@ -27,7 +27,7 @@ fn main() {
 2 1
 4 0
 1
-Option::None
+None
 ```
 
 Searching from position 1 skips the first visit to the bay. The next visit is at position 2 in `stops`. The last two stops are both `"bay"`. The route visits `20, 17, 14, 11, 8, 5, 2`. Reading every second value from the end gives `2, 8, 14, 20`.

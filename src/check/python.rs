@@ -405,11 +405,8 @@ impl Builder<'_, '_> {
     } else {
       vec![]
     };
-    let (success, raises) = match result.outcome() {
-      Some(crate::types::Outcome {
-        success,
-        error: Some(Ty::Str | Ty::PyObject),
-      }) => (success, true),
+    let (success, raises) = match result.result_parts() {
+      Some((success, Ty::Str | Ty::PyObject)) => (success, true),
       _ => (result.as_ref(), false),
     };
     if !checked_value(success) {
@@ -494,11 +491,7 @@ impl Builder<'_, '_> {
     target: &Ident,
     sig: &crate::resolve::Signature<'_>,
   ) -> Result<Value> {
-    let Some(crate::types::Outcome {
-      success,
-      error: Some(ty),
-    }) = sig.result.outcome()
-    else {
+    let Some((success, ty)) = sig.result.result_parts() else {
       return self.call_binding(target, sig, &sig.result);
     };
     if *ty != Ty::PyObject {

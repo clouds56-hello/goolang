@@ -50,7 +50,7 @@ fn alignments_signs_constants_and_snapshot_types() {
       "00 1 true\n",
       "585a6259 58616259 ffff58616259ff 00006162 6162232323\n",
       "b'-0005' b'00ab' bytearray(b'+00')\n",
-      "[[], [b'0ab']] [Option::None, Option::Some(bytearray(b'XZbY'))]\n",
+      "[[], [b'0ab']] [None, bytearray(b'XZbY')]\n",
     ),
   );
 }

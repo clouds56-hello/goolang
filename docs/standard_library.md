@@ -67,7 +67,7 @@ fn main() {
 
 ```text
 [[103, 111, 111, 108], [97, 110, 103]]
-Option::Some(2.0)
+2.0
 ```
 
 Both `ids.chunks(4)` and `chunks(ids, 4)` use the imported function.
@@ -347,7 +347,7 @@ fn main() {
 ```
 
 ```text
-Option::Some(16) Option::Some(Value::Null) Option::None
+16 Value::Null None
 {"steps":16,"corpus":null}
 ```
 

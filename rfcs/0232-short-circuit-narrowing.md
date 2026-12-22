@@ -122,8 +122,8 @@ member tests to avoid breaking two-member disjunctions.
 [Portable checks](../tests/conformance/short_circuit.rs) cover the
 guide, tag remapping, closures, shadowing, overload selection, loop
 transfers, multiple surviving bindings and 19 rejected cases.
-[Python clients](../tests/fixtures/python_identity.py) distinguish
-an extracted Python `None` from the Goo union tag. An additional
+[Python clients](../tests/fixtures/python_identity.py) check that
+Python `None` selects the missing arm even through `PyObject`. An additional
 local comparison evaluated 120 generated expressions on 32 inputs
 each. All 3,840 results matched the independent Boolean evaluator
 on bytecode, Wasm and native Linux.

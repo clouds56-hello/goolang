@@ -71,7 +71,7 @@ fn nested_fields_preserve_buffer_snapshots_and_infer_empty_values() {
       println(queue, table);
     }
     "#,
-    "goo Goo\nEast\n{} [] Option::None\n[42] 123\n[1] {}\n",
+    "goo Goo\nEast\n{} [] None\n[42] 123\n[1] {}\n",
   );
 }
 
@@ -151,7 +151,7 @@ fn independently_typed_values_and_peers_keep_their_widths() {
     concat!(
       "-2147483648 -2147483648 -2147483648\n",
       "-2147483648 -2147483648 -2147483648\n",
-      "true true Option::None\n",
+      "true true None\n",
     ),
   );
 }
@@ -172,7 +172,7 @@ fn selected_sets_can_use_the_frozen_form() {
       println(total([{1, 2}][0], true), total({1, 2}, 3n));
     }
     "#,
-    "frozenset({1, 2}) frozenset({3, 4}) frozenset({1, 2}) Option::Some(frozenset({1, 2}))\n3 6\n",
+    "frozenset({1, 2}) frozenset({3, 4}) frozenset({1, 2}) frozenset({1, 2})\n3 6\n",
   );
 }
 
@@ -199,7 +199,7 @@ fn early_exits_skip_the_index() {
       println(entry(Option::Some(4)));
     }
     "#,
-    "[4]\nindex [5]\nOption::None\nindex Option::Some(0)\n",
+    "[4]\nindex [5]\nNone\nindex 0\n",
   );
 }
 

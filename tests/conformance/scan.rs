@@ -29,7 +29,7 @@ fn scan_evaluates_arguments_once_then_completes_the_history_in_order() {
     concat!(
       "IZF[10]\n",
       "IZF(10,1)[10, 9]\n",
-      "IZF(10,1)(9,2)(7,3)(4,4)Option::Some(10)\n",
+      "IZF(10,1)(9,2)(7,3)(4,4)10\n",
       "[0, 1, 3, 6] [10, 2, 3] 99\n",
     ),
   );
@@ -58,7 +58,7 @@ fn item_and_accumulator_types_can_differ_and_come_from_the_step_or_output() {
     "#,
     concat!(
       "[0] [1]\n",
-      "[0, 5] [[], [0], [0, 1], [0, 1, 2]] [Option::None, Option::Some(3), Option::Some(7)]\n",
+      "[0, 5] [[], [0], [0, 1], [0, 1, 2]] [None, 3, 7]\n",
       "[[], [0, 1]]\n",
       "[0, 1, 7, 7]\n",
       "[\"\", \"a\", \"ab\"]\n",

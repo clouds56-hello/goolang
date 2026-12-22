@@ -42,7 +42,7 @@ empty
 one 4
 1 to 3 with 0 between
 1 to 4 with 2 between
-["go", "goo"] Option::Some("go")
+["go", "goo"] go
 ```
 
 `let [x] = xs;` can fail when the list length differs from one. Use `if let [x] = xs { println(x); }` or add an `else` block that always exits.

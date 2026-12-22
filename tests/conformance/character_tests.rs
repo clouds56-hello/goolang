@@ -81,6 +81,6 @@ fn ordinary_calls_and_methods_evaluate_their_input_once() {
     fn isalnum(s: str) -> str { s + "!" }
     fn isnumeric(n: i32) -> i32 { n + 3 }
     "#,
-    "ravr[[], [true, true, true]] [Option::None, Option::Some(true)] true\n3 4 false\n4! A! 3\n",
+    "ravr[[], [true, true, true]] [None, true] true\n3 4 false\n4! A! 3\n",
   );
 }

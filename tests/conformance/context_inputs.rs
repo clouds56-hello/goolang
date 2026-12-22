@@ -278,7 +278,7 @@ fn a_lambda_can_still_propagate_its_own_failure() {
     }
     fn main() { println(run(3), run(-1)); }
     "#,
-    "Option::Some(4) Option::None\n",
+    "4 None\n",
   );
 }
 

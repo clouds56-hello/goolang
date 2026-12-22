@@ -64,8 +64,8 @@ fn written_values_then_base_run_once_and_stop_on_exit() {
       "CADBTriple { a: 1, b: 2, c: 3 }\n",
       "BTriple { a: 6, b: 7, c: 8 }\n",
       "CABTriple { a: 43, b: 10, c: 41 }\n",
-      "CCACAVCAVBOption::None Option::None Option::None Option::Some(Triple { a: 10, b: 6, c: 30 })\n",
-      "WBWOption::None Option::Some(Triple { a: 1, b: 9, c: 3 })\n",
+      "CCACAVCAVBNone None None Triple { a: 10, b: 6, c: 30 }\n",
+      "WBWNone Triple { a: 1, b: 9, c: 3 }\n",
       "ACBABABTriple { a: 10, b: 5, c: 30 } Triple { a: 8, b: 9, c: 10 } Triple { a: 9, b: 10, c: 11 }\n",
     ),
   );
@@ -117,7 +117,7 @@ fn generic_bases_supply_context_across_aliases_calls_and_defaults() {
     }
     "#,
     concat!(
-      "bytearray(b'old') Option::Some(bytearray(b'tag')) bytearray(b'new') Option::None bytearray(b'ok') []\n",
+      "bytearray(b'old') bytearray(b'tag') bytearray(b'new') None bytearray(b'ok') []\n",
       "[1180591620717411303424] []\n",
       "3 2 true\n",
       "2 []\n",
@@ -125,7 +125,7 @@ fn generic_bases_supply_context_across_aliases_calls_and_defaults() {
       "9 32\n",
       "true\n",
       "true true\n",
-      "[Model { label: \"A\", row: Option::None }, Model { label: \"new\", row: Option::Some(5) }]\n",
+      "[Model { label: \"A\", row: None }, Model { label: \"new\", row: 5 }]\n",
     ),
   );
 }
@@ -193,7 +193,7 @@ fn base_preview_respects_scope_narrowing_and_recursive_values() {
     concat!(
       "ABCouter inner outer inner [[], []] [[], []]\n",
       "Cell { values: [], name: \"outer\" } Cell { values: [], name: \"outer\" } Cell { values: [], name: \"outer\" }\n",
-      "Link { number: 2, next: Option::Some(Link { number: 3, next: Option::None }) } Link { number: 1, next: Option::Some(Link { number: 3, next: Option::None }) }\n",
+      "Link { number: 2, next: Link { number: 3, next: None } } Link { number: 1, next: Link { number: 3, next: None } }\n",
     ),
   );
 }

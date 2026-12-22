@@ -127,7 +127,7 @@ fn typed_outer_results_follow_pattern_scopes_guards_and_callbacks() {
       println(data, empty);
     }
     "#,
-    "[\"a\"] Option::Some(\"b\") [1] [4] [\"b\"]\n[3, 4] []\n",
+    "[\"a\"] b [1] [4] [\"b\"]\n[3, 4] []\n",
   );
 }
 
@@ -155,7 +155,7 @@ fn named_control_can_leave_implicit_comprehension_loops() {
       println(visited, total, first, second);
     }
     "#,
-    "5 21 Option::Some((2, 4)) [3]\n",
+    "5 21 (2, 4) [3]\n",
   );
 }
 
@@ -280,6 +280,6 @@ fn exits_in_arguments_items_slices_and_fields_preserve_source_order() {
       println(a, b, c, d);
     }
     "#,
-    "1[1] [\"ok\"] Option::Some(1) [false]\n",
+    "1[1] [\"ok\"] 1 [false]\n",
   );
 }

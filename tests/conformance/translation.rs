@@ -114,7 +114,7 @@ fn operands_run_once_in_order_and_early_exits_and_snapshots_survive() {
       println(x, y);
     }
     "#,
-    "0123yx\nab!az!zb\n1s27 8 9 6 Option::None\na 0 X\nafter Before\n",
+    "0123yx\nab!az!zb\n1s27 8 9 6 None\na 0 X\nafter Before\n",
   );
 }
 

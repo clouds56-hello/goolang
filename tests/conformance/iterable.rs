@@ -50,7 +50,7 @@ fn failure_and_labeled_continue_respect_loop_entry() {
       println(visit(true));
     }
     "#,
-    "siOption::None\nsisisisiOption::Some(0)\n",
+    "siNone\nsisisisi0\n",
   );
 }
 

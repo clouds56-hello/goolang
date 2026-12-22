@@ -64,8 +64,8 @@ fn arguments_preserve_effects_snapshots_loop_control_and_propagation() {
       "<1><3><2>123\n",
       "<1><3><2>123\n",
       "<1><3><2>123\n",
-      "<3><2><1>Option::Some(123)\n",
-      "<3><-2>Option::None\n",
+      "<3><2><1>123\n",
+      "<3><-2>None\n",
       "<3>99\n",
       "<3><2><1>123\n",
       "321 3\n",
@@ -117,7 +117,7 @@ fn named_generics_infer_earlier_callbacks_and_typed_literals() {
       "[1, 2]\n",
       "[9]\n",
       "3\n",
-      "Option::None\n",
+      "1\n",
       "7\n",
       "ADA\n",
     ),
@@ -187,7 +187,7 @@ fn declared_call_results_supply_context_to_peers_and_nested_callbacks() {
     }
     "#,
     concat!(
-      "[Option::None, Option::Some(3)] [Option::None, Option::Some(1152921504606846976)] [Option::None, Option::Some(\"abc\")] [Option::None, Option::Some(\"def\")] 5 10 6\n",
+      "[None, 3] [None, 1152921504606846976] [None, \"abc\"] [None, \"def\"] 5 10 6\n",
       "3\n",
     ),
   );

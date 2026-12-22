@@ -1,6 +1,36 @@
 use super::{expect, run};
 
 #[test]
+fn nullable_guide() {
+  super::expect_guide(include_str!("../../rfcs/0298-nullable-values.md"));
+}
+
+#[test]
+fn safe_access_short_circuits_one_receiver_and_flattens_its_result() {
+  expect(
+    r#"
+    struct Counter { pair: (i32, str)?, n: i32 }
+    fn get_counter(enabled: bool) -> Counter? {
+      println("get", enabled);
+      if enabled { Counter { pair: (5, "value"), n: 0 } } else { None }
+    }
+    fn next() -> i32 { println("argument"); 3 }
+    fn plus(counter: Counter, value: i32) -> i32? { counter.n + value }
+    fn main() {
+      println(get_counter(false)?.plus(next()), "continued");
+      println(get_counter(true)?.plus(next()));
+      let c = get_counter(true);
+      let empty: Counter? = None;
+      println(c?.pair?.1?.upper(), empty?.pair?.1, c?.n);
+      let callbacks: [i32?] = [true, false].map(flag => get_counter(flag)?.n);
+      println(callbacks);
+    }
+    "#,
+    "get false\nNone continued\nget true\nargument\n3\nget true\nVALUE None 0\nget true\nget false\n[0, None]\n",
+  );
+}
+
+#[test]
 fn presence_tests_accept_the_singleton_and_evaluate_receivers_once() {
   expect(
     r#"
@@ -8,9 +38,95 @@ fn presence_tests_accept_the_singleton_and_evaluate_receivers_once() {
     fn main() {
       println(None.is_none(), None.is_some(), ().is_none(), is_none(None));
       println(missing().is_none(), Option::Some(0).is_some(), Option::Some(false).is_none());
+      println(Some(None).is_none(), Option::Some(()).is_some(), [None].first().is_none());
     }
     "#,
-    "true false true true\nonce\ntrue true false\n",
+    "true false true true\nonce\ntrue true false\ntrue false true\n",
+  );
+}
+
+#[test]
+fn nullable_inference_handles_either_order_and_does_not_test_truth() {
+  expect(
+    r#"
+    fn main() {
+      let a = [None, 0, 1];
+      let b = [0, None, 2];
+      let c = if true { None } else { false };
+      let d = match false { true => "", false => None };
+      let names = {0: "", 1: None};
+      let convert: (i32) => i32? = Some;
+      println(a, b, c, d, names, convert(0));
+      println([false, true].map(Some), [1].filter_map(x => None), [1].find_map(x => None));
+      println([None].try_collect(), [1].try_map(x => None), [1].try_fold(None, (a, x) => None));
+      let empty: [i32] = [];
+      println(Option::None.is_none(), Some("").is_some(), Some(empty).is_some());
+    }
+    "#,
+    "[None, 0, 1] [0, None, 2] None None {0: \"\", 1: None} 0\n[false, true] [] None\nNone None None\ntrue true true\n",
+  );
+}
+
+#[test]
+fn nullable_layout_reaches_defaults_nested_closures_and_typed_patterns() {
+  expect(
+    r#"
+    fn later<T>(item: T, empty: T? = None) -> (bool) => T? {
+      let keep = () => Some(item);
+      yes => if yes { keep() } else { empty }
+    }
+    fn absent<T>(value: T?) -> bool {
+      match value {
+        n: None => n.is_none(),
+        Some(_) => false,
+      }
+    }
+    fn main() {
+      let input: str | bool = false;
+      let with_null: str | bool | None = false;
+      let missing: str | bool | None = None;
+      println(later(1)(false), later(input)(true), later(with_null)(true), later(missing)(true));
+      println(later(None)(true), later(None)(false), later::<i32?>(None, 4)(false));
+      println(absent::<None>(None), absent::<str | bool>(with_null), absent(missing));
+      println(absent::<str | bool | None>(missing), absent::<i32?>(0));
+    }
+    "#,
+    "None false false None\nNone None 4\ntrue false true\ntrue false\n",
+  );
+}
+
+#[test]
+fn optional_spelling_and_representation_survive_generic_substitution() {
+  expect(
+    r#"
+    type Maybe<T> = T?;
+    fn wrap<T>(value: T) -> Option<T> { value }
+    fn head<T>(values: [T]) -> T | None { values.first() }
+    fn outer<T>(v: T?) -> Maybe<T> { wrap(v) }
+    fn fallback<T>(v: T?, other: T) -> T {
+      match v { Some(value) => value, None => other }
+    }
+    fn guard<T>(v: T?, other: T) -> T {
+      if v is None { other } else { v }
+    }
+    fn main() {
+      let a: i32?? = Some(0);
+      let b: Option<Maybe<i32>> = None;
+      let c: i32 | None = Option::Some(a);
+      let d: str | bool | None = false;
+      println(a, b, c, a.is_some(), b.is_none());
+      println(wrap(a), wrap(b), wrap(0), wrap(None), head([b]), head([None]));
+      println(wrap(d), head([d]), head([1]), head::<i32?>([]));
+      println(outer(a), outer(b), outer::<i32?>(a), outer::<None>(None));
+      println(fallback(a, 4), fallback(b, 4), fallback::<i32?>(a, b), fallback::<None>(None, None));
+      println(guard(a, 4), guard(b, 4), guard::<i32?>(a, b), guard::<None>(None, None));
+      match d {
+        Some(item) => println(item),
+        () => println("missing"),
+      }
+    }
+    "#,
+    "0 None 0 true true\n0 None 0 None None None\nfalse false 1 None\n0 None 0 None\n0 4 0 None\n0 4 0 None\nfalse\n",
   );
 }
 
@@ -68,7 +184,7 @@ fn defaults_supply_context_for_incomplete_constructors_and_lookups() {
       let missing: Maybe<bool> = Maybe::None;
       println(or_value(missing, true), recover(none, e => [e.len().int()]));
       let mixed = Option::Some(Option::<int>::None);
-      println(mixed.unwrap_or(Option::Some(5)), mixed.is_some());
+      println(mixed.unwrap_or(5), mixed.is_some());
     }
     fn get_default() -> int {
       [].last().unwrap_or(1 << 45)
@@ -81,7 +197,7 @@ fn defaults_supply_context_for_incomplete_constructors_and_lookups() {
       "Goo gOo\n",
       "Result::Err(\"missing\") Result::Ok(36893488147419103232) Result::Err(bytearray(b'bad'))\n",
       "true [7]\n",
-      "Option::None true\n",
+      "5 false\n",
     ),
   );
 }
@@ -121,8 +237,8 @@ fn default_arguments_are_eager_and_callbacks_are_conditional() {
       "rmc7\n",
       "refmissing-1\n",
       "reResult::Err(\"missing\")\n",
-      "3 Option::None\n",
-      "0 Option::None\n",
+      "3 None\n",
+      "0 None\n",
       "false\n",
     ),
   );
@@ -143,7 +259,7 @@ fn named_recovery_functions_and_peer_expressions_supply_evidence() {
       println(a, b, options, results);
     }
     "#,
-    "fallback 5 [Option::None, Option::Some(7)] [Result::Ok(2), Result::Ok(3)]\n",
+    "fallback 5 [None, 7] [Result::Ok(2), Result::Ok(3)]\n",
   );
 }
 
@@ -173,10 +289,10 @@ fn presence_is_independent_of_payload_truth() {
     }
     "#,
     concat!(
-      "2 3 true false None\n",
-      "true false Option::Some([]) Option::None []\n",
-      "false true true false Option::None Option::Some(\"\")\n",
-      "Result::Ok(None) Option::Some(None) Option::None\n",
+      "2 3 false true None\n",
+      "true false [] None []\n",
+      "false true true false None \n",
+      "Result::Err(false) None false\n",
       "Result::Ok(0) 0 true\n",
       "[] []\n",
     ),
@@ -288,11 +404,11 @@ fn chain_factories_run_in_order_and_callbacks_see_only_active_payloads() {
       "rpPmMaAeoResult::Ok(3)\n",
       "rpPmaeEoOResult::Ok(3)\n",
       "rpmaeEoOResult::Ok(3)\n",
-      "Option::None\n",
-      "Option::Some(0)\n",
+      "None\n",
+      "0\n",
       "Result::Ok(0)\n",
       "Result::Err(\"\")\n",
-      "Option::Some(4) Option::None\n",
+      "4 None\n",
     ),
   );
 }
@@ -304,7 +420,7 @@ fn chains_accept_generic_callbacks_and_context_through_each_call_style() {
     fn identity<T>(v: T) -> T { v }
 
     fn flatten<T>(outer: Option<Option<T>>) -> Option<T> {
-      outer.and_then(identity::<Option<T>>)
+      outer.and_then(x => Option::Some(identity::<T>(x)))
     }
 
     fn apply<T, U, E>(v: Result<T, E>, f: (T) => Result<U, E>) -> Result<U, E> {
@@ -333,10 +449,10 @@ fn chains_accept_generic_callbacks_and_context_through_each_call_style() {
     concat!(
       "8 8 8\n",
       "Goo gOo goO Boo\n",
-      "[Option::None, Option::Some(3)] [1, 3]\n",
-      "Option::Some(5) Option::None\n",
+      "[None, 3] [1, 3]\n",
+      "5 None\n",
       "Result::Ok(7)\n",
-      "Option::None Option::Some(0)\n",
+      "None 0\n",
     ),
   );
 }
@@ -368,7 +484,7 @@ fn chains_preserve_overloads_local_bindings_callable_fields_and_list_methods() {
     multi fn and_then(n: i32) -> i32 { n + 7 }
     multi fn and_then(s: str) -> str { s + s }
     "#,
-    "hhh11 OK true 5\n9 mm [9]\nOption::None\n",
+    "hhh11 OK true 5\n9 mm [9]\nNone\n",
   );
 }
 
@@ -464,12 +580,12 @@ fn chain_inference_uses_unchanged_payloads_and_scopes_return_to_the_callback() {
     }
     "#,
     concat!(
-      "Option::None Option::None Result::Err(\"no\") Result::Ok(2) Result::Ok(5) Option::Some(7) Result::Ok(2)\n",
-      "Result::Ok(7) Result::Err(8) Option::Some(8)\n",
-      "Option::None Option::Some([]) Result::Ok(bytearray(b'goo')) Result::Err(bytearray(b'!'))\n",
-      "[Option::None, Option::Some(8)] [Result::Ok(3), Result::Err(8)] Result::Ok(5) Result::Err(\"missing\") Result::Err(\"zero\")\n",
-      "Option::Some(Option::Some(None))\n",
-      "Option::Some(false)\n",
+      "None None Result::Err(\"no\") Result::Ok(2) Result::Ok(5) 7 Result::Ok(2)\n",
+      "Result::Ok(7) Result::Err(8) 8\n",
+      "None [] Result::Ok(bytearray(b'goo')) Result::Err(bytearray(b'!'))\n",
+      "[None, 8] [Result::Ok(3), Result::Err(8)] Result::Ok(5) Result::Err(\"missing\") Result::Err(\"zero\")\n",
+      "None\n",
+      "false\n",
     ),
   );
 }

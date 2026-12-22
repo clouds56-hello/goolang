@@ -37,7 +37,7 @@ fn tab_stops_measure_scalars_and_bytes_and_reset_on_cr_or_lf() {
       "5 9\n",
       "ab abc\n",
       "585a09ff59 58612020ff59 6120ff 6120202020202020ff\n",
-      "[[], [bytearray(b'XZ      \\xffY')]] [Option::None, Option::Some(b'a \\xff')]\n",
+      "[[], [bytearray(b'XZ      \\xffY')]] [None, b'a \\xff']\n",
     ),
   );
 }

@@ -158,7 +158,7 @@ fn arguments_keep_order_and_earlier_mutable_reads_are_snapshots() {
       println(hits, r.len());
     }
     "#,
-    "s7132\ns7021\n7130\nss4s7s736 5 Option::None Option::Some(2)\n[9] 2 0 2\n1 0\n",
+    "s7132\ns7021\n7130\nss4s7s736 5 None 2\n[9] 2 0 2\n1 0\n",
   );
 }
 

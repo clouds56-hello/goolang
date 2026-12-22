@@ -131,7 +131,7 @@ fn a_method_on_a_specialized_alias_can_return_an_unknown_payload() {
       println(v.project(), Keyed::project(v));
     }
     "#,
-    "Option::Some(2) Option::Some(2)\n",
+    "2 2\n",
   );
 }
 
@@ -215,6 +215,6 @@ fn a_call_with_an_inferred_option_propagates_normally() {
     }
     fn main() { println(read(7), read(-1)); }
     "#,
-    "Option::Some(16) Option::None\n",
+    "16 None\n",
   );
 }

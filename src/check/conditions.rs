@@ -24,6 +24,10 @@ pub(super) fn bind(b: &mut Builder<'_, '_>, projections: &mut [Projection<'_>]) 
   for p in projections {
     let value = &p.source;
     let reg = *p.projected.get_or_insert_with(|| match (&value.ty, &p.ty) {
+      (_, Ty::NoneType) => b.op(Op::Unit),
+      (_, ty) if matches!(value.ty.present_members(), Some([Ty::Param(_)])) => {
+        b.option_payload(value.reg, ty)
+      }
       (Ty::Union(from), Ty::Union(to)) => b.retag(value.reg, from, to).reg,
       _ => b.op(Op::Field(value.reg, 1)),
     });
@@ -146,6 +150,9 @@ impl Builder<'_, '_> {
       };
       return Err(expr.span.error(message));
     };
+    if value.ty == Ty::NoneType && self.ty(ty).is_ok_and(|t| t == Ty::NoneType) {
+      return Ok((self.op(Op::Bool(!negated)), Facts::default()));
+    }
     let Ty::Union(types) = &value.ty else {
       return Err(
         expr
@@ -158,7 +165,11 @@ impl Builder<'_, '_> {
       ty.span
         .error(format!("{member} is not a member of {}", value.ty))
     })?;
-    let tag = self.op(Op::Field(value.reg, 0));
+    let tag = if let Some([payload @ Ty::Param(_)]) = value.ty.present_members() {
+      self.option_missing(value.reg, payload)
+    } else {
+      self.op(Op::Field(value.reg, 0))
+    };
     let expected = self.op(Op::Int(index as i32));
     let op = if negated { Binary::Ne } else { Binary::Eq };
     let test = self.op(Op::Binary(op, tag, expected));

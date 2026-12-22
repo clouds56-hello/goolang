@@ -977,8 +977,8 @@ fn closing_generic_angles_preserve_adjacent_comparisons_guards_and_match_arrows(
   let build = |gap: &str| {
     let mut source = String::new();
     for depth in 1..=6 {
-      let ty = format!("{}i32{}", "Option<".repeat(depth), ">".repeat(depth));
-      let value = format!("{}7{}", "Option::Some(".repeat(depth), ")".repeat(depth));
+      let ty = format!("{}i32{}", "list<".repeat(depth), ">".repeat(depth));
+      let value = format!("{}7{}", "[".repeat(depth), "]".repeat(depth));
       source.push_str(&format!(
         r#"
         pub fn check_{depth}() -> str {{
@@ -2973,7 +2973,7 @@ fn selected_literals_preserve_artifacts_across_file_and_declaration_order() {
       let packet: bytearray = [{true: b"A"}][0][true];
       let pending: Option<int> | None = [Option::None][0];
       let extra: [int] = {i: [] for i in range(2)}[1];
-      assert(pending is Option<int>);
+      assert(pending is None);
       sum(row) + row.sum() + stored(row) + id(packet[0]) + extra.len()
     }
     fn main() { println(total()); }

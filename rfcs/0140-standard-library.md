@@ -23,7 +23,7 @@ fn main() {
 
 ```text
 [[1, 2, 2, 3], [3, 4]]
-Option::Some(2.0)
+2.0
 ```
 
 Calling `ids.chunks(4)` in another file requires its own import. Use `use std::iter::chunks;` in that file or in the block containing the call. A receiver method retains priority in either ordinary spelling. To select the module function directly, use `ids.std::iter::chunks(4)` or `std::iter::chunks(ids, 4)`.

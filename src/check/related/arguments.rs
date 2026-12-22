@@ -489,6 +489,9 @@ impl Preview<'_, '_, '_> {
     match (actual, expected) {
       (Ty::Never, _) | (Ty::I32, Ty::Int) | (Ty::Bytes, Ty::ByteArray) => true,
       (Ty::Set(a, false), Ty::Set(b, true)) => Self::compatible(a, b),
+      (Ty::Union(from), Ty::Union(to)) => from
+        .iter()
+        .all(|a| to.iter().any(|t| Self::compatible(a, t))),
       (_, Ty::Union(ts)) => actual == expected || ts.iter().any(|ty| Self::compatible(actual, ty)),
       _ => crate::types::match_parts(actual, expected, Self::compatible),
     }

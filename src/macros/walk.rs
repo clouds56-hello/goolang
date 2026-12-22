@@ -355,7 +355,7 @@ impl Expansion<'_, '_> {
         }
         self.ident(name);
       }
-      E::Index(a, b) | E::Binary(_, a, b) => {
+      E::Index(a, b) | E::Binary(_, a, b) | E::Safe(a, b) => {
         self.expr(a, depth)?;
         self.expr(b, depth)?;
       }

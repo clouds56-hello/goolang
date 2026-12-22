@@ -35,6 +35,7 @@ The output is `4 9 blue boolean`. The narrower overload handles numbers and stri
 
 ## Rules
 
+- Normalize `T?` and `Option<T>` as `T | None`. Keep `None` last in tag order so adding it preserves every present tag. Collapse nested unions and repeated alternatives.
 - A member enters a union implicitly. A union can widen to another if each of its members is present there. Preserve the active payload and translate its tag to the destination ordering. There is no implicit conversion between list, tuple or function types containing different unions.
 - An `if x is T` test on an immutable binding gives the true branch a value of type `T`. The false branch sees the remaining members. One remaining member becomes a plain value. Use a direct test of a single member. Keep mutable bindings at their declared type.
 - Select an overload from the static types of the arguments. First discard signatures that cannot accept them. A signature is more specific if the other would accept all of its parameter types together and the converse fails. Test this using member injection, union containment, and ordinary type parameter inference with one substitution shared by the whole signature. Use symbolic types for the candidate's own parameters.

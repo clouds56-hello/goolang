@@ -102,7 +102,17 @@ impl Builder<'_, '_> {
     use related::LookupContext;
     let optional = fallback.is_none();
     let item = if optional {
-      Hint::Value(context::iterable_element(context.known(), true))
+      let mut hint = context::iterable_element(context.known(), true);
+      // A lookup of T? also returns T?. Preserve nullable values in the
+      // input literal when using the output to choose literal widths.
+      if hint.is_some()
+        && let Some(Ty::Dict(_, value) | Ty::List(value)) =
+          related::Preview::new(self).collection_shape(first)
+        && (value.present_members().is_some() || *value == Ty::NoneType)
+      {
+        hint = context.known();
+      }
+      Hint::Value(hint)
     } else {
       context
     };

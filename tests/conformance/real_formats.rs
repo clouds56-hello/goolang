@@ -134,7 +134,7 @@ fn formatted_numbers_respect_effects_conversions_and_shadowing() {
     }
     "#,
     concat!(
-      "2.02.03.0Option::None Option::Some(\"200% 1.2 3e+00\")\n",
+      "2.02.03.0None 200% 1.2 3e+00\n",
       "9.0 1.80e+01 2700.0%\n",
       "[\"+0.0    -0.0\", \"-1.2    -1.2\", \"+2.8    2.75\"]\n",
     ),

@@ -171,7 +171,7 @@ fn field_diagnostics_distinguish_absence_from_none_and_unknown_keys() {
       r#"api::echo(b["meta"])"#,
       "expected fields.Common, found fields.Metadata",
     ),
-    ("api::accept(false)", "expected None | fields.Common"),
+    ("api::accept(false)", "expected fields.Common | None"),
     (
       "x$(api::Batch | fields::Metadata)",
       "unsupported Python type check",

@@ -1,5 +1,5 @@
-//! One traversal per operation. Both prelude enums use tag zero for success.
-//! A failure is independent of the success type and can be returned intact.
+//! One traversal per operation. A Result error keeps its tag. Nullable
+//! failures use the absence tag of the output type.
 
 use super::*;
 use crate::check::traversal::Rows;
@@ -43,13 +43,19 @@ impl Builder<'_, '_> {
         Some(f) => b.op(Op::Invoke(f, vec![item])),
         None => item,
       };
-      b.emit(Inst::Set(tag, Op::Field(value, 0)));
+      let failed = b.failure_test(value, &outcome);
+      let failure = if outcome.error.is_some() {
+        Op::Copy(value)
+      } else {
+        b.option_none(&Ty::list(outcome.success.clone()))
+      };
+      b.emit(Inst::Set(tag, Op::Copy(failed)));
       b.emit(Inst::If(
         tag,
-        vec![Inst::Set(result.reg, Op::Copy(value)), Inst::Break],
+        vec![Inst::Set(result.reg, failure), Inst::Break],
         vec![],
       ));
-      let payload = b.op(Op::Field(value, 1));
+      let payload = b.success_payload(value, &outcome);
       b.emit(Inst::Set(values, Op::GrowList(values, payload)));
     });
     self.emit(Inst::If(
@@ -70,14 +76,14 @@ impl Builder<'_, '_> {
     let target = context::unique(expected, |ty| ty.outcome().map(|_| ty));
     let seed_hint = target
       .and_then(Ty::outcome)
-      .map(|out| out.success.clone())
+      .map(|out| out.success)
       .or_else(|| self.reducer_input(step, 0));
     let seed = self.expr(start, seed_hint.as_ref())?;
     let hint = target
       .cloned()
       .or_else(|| self.reducer_hint(step, &seed.ty, &rows.elem));
     let (function, output) = self.callback(step, &[seed.ty.clone(), rows.elem.clone()], hint)?;
-    if output.outcome().is_none_or(|out| out.success != &seed.ty) {
+    if output.outcome().is_none_or(|out| out.success != seed.ty) {
       return Err(step.span.error(format!(
         "`try_fold` needs a step returning Option<{}> or Result<{}, _>, found {output}",
         seed.ty, seed.ty
@@ -85,14 +91,27 @@ impl Builder<'_, '_> {
     }
     // Keep the wrapped accumulator. Empty folds return the original seed
     // and every nonempty fold reuses the last result of its step.
-    let ok = self.op(Op::Int(0));
-    let state = self.value(output, Op::Pack(vec![ok, seed.reg]));
+    let nullable = output.result_parts().is_none();
+    let initial = if nullable {
+      self.option_some(seed.reg, &seed.ty)
+    } else {
+      Op::Pack(vec![self.op(Op::Int(0)), seed.reg])
+    };
+    let state = self.value(output, initial);
     let end = rows.length;
     self.for_window(rows, None, end, |b, row, _| {
       let item = row.register(b);
-      let acc = b.op(Op::Field(state.reg, 1));
+      let acc = if nullable {
+        b.option_payload(state.reg, &seed.ty)
+      } else {
+        b.op(Op::Field(state.reg, 1))
+      };
       b.emit(Inst::Set(state.reg, Op::Invoke(function, vec![acc, item])));
-      let failed = b.op(Op::Field(state.reg, 0));
+      let failed = if nullable {
+        b.option_missing(state.reg, &seed.ty)
+      } else {
+        b.op(Op::Field(state.reg, 0))
+      };
       b.emit(Inst::If(failed, vec![Inst::Break], vec![]));
     });
     Ok(state)

@@ -273,8 +273,11 @@ impl TypeResolver<'_> {
       TypeKind::Function(args, ret) => Ty::function(self.parts(args)?, self.part(ret)?),
       TypeKind::Union(members) => {
         let types = self.parts(members)?;
+        let parameter = types.iter().position(Ty::has_param);
+        let union = Ty::union(types);
         if !self.template
-          && let Some(i) = types.iter().position(Ty::has_param)
+          && !matches!(union.present_members(), Some([_]))
+          && let Some(i) = parameter
         {
           return Err(
             members[i]
@@ -282,7 +285,7 @@ impl TypeResolver<'_> {
               .error("a union member must have a concrete type"),
           );
         }
-        Ty::union(types)
+        union
       }
     })
   }
