@@ -1,7 +1,7 @@
 import { decode, type Artifacts, type Request, type Response } from "./compiler.ts";
-import type { Example } from "./examples.ts";
+import { defaultTab, type Example } from "./examples.ts";
 import { icon } from "./icons.ts";
-import { bytecode, instructions, typedTree, type TypedRow } from "./listing.ts";
+import { bytecode, entryDeclaration, instructions, treeMarkup, typedTree, type TypedRow } from "./listing.ts";
 import { highlight, lineNumbers } from "./syntax.ts";
 import { copy, get, notice } from "./ui.ts";
 
@@ -43,6 +43,7 @@ export function playground() {
   let runtimeError = "";
   let failure = "";
   let artifacts: Artifacts | undefined;
+  let tree: Artifacts["hir"] | undefined;
   let declaration: number | undefined;
   let linked: number | undefined;
   const formats = { hir: "steps", ir: "steps" };
@@ -60,7 +61,7 @@ export function playground() {
     } else {
       url.searchParams.set("example", selected.id);
     }
-    if (active !== (selected.python ? "bytecode" : "output")) url.searchParams.set("tab", active);
+    if (active !== defaultTab(selected)) url.searchParams.set("tab", active);
     if (version.value !== "14") url.searchParams.set("python", version.value);
     if (edited || selected.id === "snippet") url.hash = "code=" + encodeURIComponent(source.value);
     return url;
@@ -88,8 +89,8 @@ export function playground() {
   }
 
   function chooseFunction(index: number) {
-    if (!artifacts) return;
-    const functions = artifacts.hir.functions;
+    if (!tree) return;
+    const functions = tree.functions;
     if (active === "hir") {
       declaration = index;
       linked = functions[index].linked_function ?? undefined;
@@ -103,16 +104,15 @@ export function playground() {
   // A source declaration can be dropped, and a generated helper has no
   // source declaration. Never use an index from one list in the other.
   function rebuildFunctionOptions() {
-    if (!artifacts) return;
-    const { hir, ir } = artifacts;
+    if (!tree) return;
     const typed = active === "hir";
     const count = new Map<string, number>();
-    for (const fn of hir.functions) count.set(fn.name, (count.get(fn.name) ?? 0) + 1);
+    for (const fn of tree.functions) count.set(fn.name, (count.get(fn.name) ?? 0) + 1);
     const options = typed
-      ? hir.functions.map((fn, index) => ({ fn, index }))
+      ? tree.functions.map((fn, index) => ({ fn, index }))
         .sort((a, b) => a.fn.span.file - b.fn.span.file || a.fn.span.start - b.fn.span.start)
         .map(({ fn, index }) => new Option(count.get(fn.name)! > 1 ? fn.signature : fn.name, String(index)))
-      : ir.functions.map((fn, index) => new Option(fn.name, String(index)));
+      : (artifacts?.ir.functions ?? []).map((fn, index) => new Option(fn.name, String(index)));
     const index = typed ? declaration : linked;
     if (index === undefined && options.length) {
       const missing = new Option(typed ? "Generated function" : "No linked body", "");
@@ -121,14 +121,6 @@ export function playground() {
     }
     func.replaceChildren(...options);
     func.value = index === undefined ? "" : String(index);
-  }
-
-  function showTree(rows: TypedRow[]) {
-    text.innerHTML = rows.map(({ text, span }) => {
-      const line = highlight(text);
-      if (!span || span.file !== 0 || span.end <= span.start) return line;
-      return `<button class="hir-source" type="button" title="Select source" data-start="${span.start}" data-end="${span.end}">${line}</button>`;
-    }).join("\n");
   }
 
   text.onclick = event => {
@@ -150,9 +142,9 @@ export function playground() {
   function render() {
     const python = selected.python && !edited;
     const inspect = python || active !== "output";
-    const hasFunctions = artifacts && func.options.length > 0;
-    const chosen = Number(func.value);
     const hir = active === "hir";
+    const hasFunctions = (hir ? tree : artifacts) && func.options.length > 0;
+    const chosen = Number(func.value);
     const listing = active === "ir" || hir;
     const raw = listing && (format.value === "json" || !hasFunctions);
     const assembly = active === "bytecode";
@@ -173,33 +165,38 @@ export function playground() {
     if (busy) body = loading;
     else if (error) body = error;
     else if (active === "output" && output !== null) body = output || "Program finished without output.";
-    else if (artifacts && hir && raw) body = JSON.stringify(artifacts.hir, null, 2);
-    else if (artifacts && active !== "output" && hasFunctions && !func.value && !raw) {
+    else if (tree && hir && raw) body = JSON.stringify(tree, null, 2);
+    else if (tree && active !== "output" && hasFunctions && !func.value && !raw) {
       info = true;
       body = hir ? "This function was generated during lowering." : "This declaration was removed during linking.";
-    } else if (artifacts && hir) {
-      rows = typedTree(artifacts.hir, chosen);
+    } else if (tree && hir) {
+      rows = typedTree(tree, chosen);
       body = rows.map(row => row.text).join("\n");
     } else if (artifacts && active === "ir") body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
     else if (artifacts && assembly) body = artifacts.bytecode[chosen]?.body ?? "No functions to display.";
     else {
       info = true;
       body = python && active === "output"
-        ? "Run this module in Python. Open the Bytecode tab to inspect it."
+        ? "Run this module in Python. Inspect its types in HIR or its instructions in Bytecode."
         : active === "output" ? "Press Run to see output." : "Press Compile to inspect your code.";
     }
     text.className = busy || info ? "hint" : error ? "diagnostic" : "";
     const showCode = !error && !busy && !info && body.length <= 100_000;
     if (showCode && assembly) text.innerHTML = bytecode(body);
-    else if (showCode && rows) showTree(rows);
+    else if (showCode && rows) text.innerHTML = treeMarkup(rows);
     else if (showCode && listing) text.innerHTML = highlight(body);
     else text.textContent = body;
     get("prompt").hidden = !!error || active !== "output";
     result.scrollTo(0, 0);
     get("copy-result").hidden = busy || info || !body;
     if (save) {
+      get("editor-hint").textContent = showCode && rows && text.querySelector(".hir-source")
+        ? "Select a row to highlight its source."
+        : "Compiles in this tab. Your code stays here.";
+      get("shortcut-action").textContent = "to " + label.toLowerCase();
       const extension = hir ? "hir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
-      save.hidden = busy || !artifacts || !(listing || (assembly ? artifacts.pyc : artifacts.wasm));
+      const available = listing ? (hir ? tree : artifacts) : assembly ? artifacts?.pyc : artifacts?.wasm;
+      save.hidden = busy || !!failure || !available;
       save.title = "Download ." + extension;
       save.setAttribute("aria-label", save.title);
     }
@@ -228,11 +225,10 @@ export function playground() {
       status.textContent = "Compilation failed. " + failure;
     } else {
       artifacts = data;
+      tree = data.hir;
       if (declaration === undefined && linked === undefined) {
-        const entry = data.ir.entry ?? 0;
-        const original = data.hir.functions.findIndex(fn => fn.linked_function === entry);
-        if (data.hir.functions.length) declaration = Math.max(0, original);
-        linked = data.ir.functions.length ? entry : undefined;
+        if (tree.functions.length) declaration = entryDeclaration(data);
+        linked = data.ir.functions.length ? data.ir.entry ?? 0 : undefined;
       }
       rebuildFunctionOptions();
       if (response.output !== undefined) output = response.output;
@@ -287,13 +283,14 @@ export function playground() {
     }
     result.setAttribute("aria-labelledby", "tab-" + tab);
     syncUrl();
-    if (tab !== "output" && inspect && !artifacts && !busy) compile(false);
+    if (tab !== "output" && inspect && !(tab === "hir" ? tree : artifacts) && !busy) compile(false);
     else render();
   }
 
   function invalidate() {
     if (busy) clearWorker();
     artifacts = undefined;
+    tree = undefined;
     declaration = linked = undefined;
     output = null;
     failure = runtimeError = "";
@@ -302,7 +299,7 @@ export function playground() {
 
   function submit() {
     if (busy) return stopped("Stopped.");
-    if (selected.python && !edited && active === "output") activate("bytecode", false);
+    if (selected.python && !edited && active === "output") activate(defaultTab(selected), false);
     compile(active === "output");
   }
 
@@ -331,10 +328,15 @@ export function playground() {
     source.scrollTo(0, 0);
     syncSource();
     if (!edited) output = example.output;
+    if (example.preview && code === undefined) {
+      tree = example.preview.hir;
+      declaration = example.preview.declaration;
+      linked = tree.functions[declaration].linked_function ?? undefined;
+    }
     describe();
     // Shared fragments can contain arbitrary programs. Compiling and
     // running those always requires an explicit visitor action.
-    activate(tab || (example.python ? "bytecode" : "output"), !edited && example.id !== "snippet");
+    activate(tab ?? defaultTab(example, !!expand), code === undefined && example.id !== "snippet");
   }
 
   tabs.forEach((name, index) => {
@@ -367,14 +369,14 @@ export function playground() {
       submit();
     }
   };
-  sample.onchange = () => open(examplesById.get(sample.value)!);
+  sample.onchange = () => open(examplesById.get(sample.value)!, active === "hir" ? "hir" : undefined);
   get("copy").onclick = () => copy(get("copy"), source.value, "Source copied");
   get("copy-result").onclick = () => copy(get("copy-result"), text.textContent!);
   if (!expand) {
     get("share").onclick = () => copy(get("share"), address().href, "Playground link copied");
     save.onclick = () => {
+      if (active === "hir" && tree) download(selected.id + ".hir.json", JSON.stringify(tree, null, 2) + "\n");
       if (!artifacts) return;
-      if (active === "hir") download(selected.id + ".hir.json", JSON.stringify(artifacts.hir, null, 2) + "\n");
       if (active === "ir") download(selected.id + ".json", artifacts.ir_json + "\n");
       if (active === "bytecode" && artifacts.pyc) download(selected.id + ".pyc", decode(artifacts.pyc));
       if (active === "output" && artifacts.wasm) download(selected.id + ".wasm", decode(artifacts.wasm));

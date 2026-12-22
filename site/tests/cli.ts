@@ -26,12 +26,16 @@ async function compare(data: string, name: string) {
 try {
   let modules = 0;
   let bytecode = 0;
-  for (const { file, id, source, python } of programs) {
+  for (const { file, id, source, python, preview } of programs) {
     await Bun.write(resolve(dir, file), source);
     const ir = cli(["ir", file]);
     const hir = JSON.parse(cli(["hir", file]));
     assert.equal(hir.files[0], file);
     hir.files[0] = "main.goo";
+    if (preview) {
+      assert.deepEqual(preview.hir, hir, "Initial HIR mismatch for " + file);
+      assert.equal(hir.functions[preview.declaration].linked_function, JSON.parse(ir).entry ?? 0);
+    }
     for (const minor of [12, 13, 14]) {
       const data = compile(source, minor);
       if ("error" in data) throw new Error(data.error);

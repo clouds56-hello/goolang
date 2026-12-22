@@ -36,9 +36,11 @@ The generator replaces the contents of `site/dist/`.
   files, preserves later amendments and links back to source. Complete Goo
   examples accepted by the compiler can open in the playground.
 - The [browser compiler](compiler/src/lib.rs) uses the same package checker,
-  HIR, IR and emitters as `goo`. Open **Gradual typing** and choose **HIR**
-  to compare Python, `int` and `i32` addition. Select an expression to
-  highlight it in the editor. Switch to **IR** or **Bytecode** to follow
+  HIR, IR and emitters as `goo`. The full playground opens in **HIR**.
+  The build includes the typed trees for **Sum of squares** and **Gradual
+  typing** so they appear before the compiler loads. Edit the source and
+  choose **Compile** to update the tree. Select an expression to highlight
+  it in the editor. Switch to **IR** or **Bytecode** to follow
   the same function through lowering. A dropped declaration remains
   available in HIR. Both HIR and IR offer whole-package JSON downloads.
   To see a generic key requirement, open **Word counts**, choose **IR**

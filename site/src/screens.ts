@@ -3,10 +3,17 @@ import { action, icon } from "./icons.ts";
 import { motif, scene } from "./illustrations.ts";
 import { codeBlock, intro, repo } from "./layout.ts";
 import { proposalLink, proposals } from "./library.ts";
+import { treeMarkup, typedTree } from "./listing.ts";
 import { escape, highlight, json, lineNumbers } from "./syntax.ts";
 
 function editor(examples: Example[], compact = false) {
   const initial = examples[0];
+  const preview = compact ? undefined : initial.preview;
+  const active = preview ? "hir" : "output";
+  const actionLabel = preview ? "Compile" : "Run";
+  const result = preview
+    ? treeMarkup(typedTree(preview.hir, preview.declaration))
+    : escape(initial.output ?? "");
   const tabs = ["Output", "HIR", "IR", "Bytecode"];
   const select = (id: string, label: string, options: string) =>
     `<label class="choice"><select id="${id}" aria-label="${label}">${options}</select>${icon("chevron", 16)}</label>`;
@@ -24,7 +31,7 @@ function editor(examples: Example[], compact = false) {
           ${compact ?
             `<a id="expand" class="icon-button" aria-label="Open in playground" title="Open in playground" href="./playground/">${icon("expand", 18)}</a>` :
             action("link", "Copy playground link", 'id="share"')}
-          <button type="button" class="run" id="run" title="Run (Ctrl or ⌘ + Enter)">${icon("run", 17)} Run</button>
+          <button type="button" class="run" id="run" title="${actionLabel} (Ctrl or ⌘ + Enter)">${icon("run", 17)} ${actionLabel}</button>
         </div>
       </div>
       <div class="code-area">
@@ -38,7 +45,10 @@ function editor(examples: Example[], compact = false) {
     <div class="results">
       <div class="result-head">
         <div role="tablist" aria-label="Compiler output">
-          ${tabs.map((tab, i) => `<button type="button" id="tab-${tab.toLowerCase()}" role="tab" aria-controls="result" aria-selected="${i === 0}" tabindex="${i ? "-1" : "0"}">${tab}</button>`).join("")}
+          ${tabs.map(tab => {
+            const id = tab.toLowerCase();
+            return `<button type="button" id="tab-${id}" role="tab" aria-controls="result" aria-selected="${id === active}" tabindex="${id === active ? "0" : "-1"}">${tab}</button>`;
+          }).join("")}
         </div>
         <div class="actions">
           ${action("copy", "Copy result", 'id="copy-result"')}
@@ -51,9 +61,9 @@ function editor(examples: Example[], compact = false) {
           `<option value="${n}">CPython 3.${n}</option>`).join(""))}
         ${select("format", "IR format", '<option value="steps">Instructions</option><option value="json">Raw JSON</option>')}
       </div>
-      <div id="result" role="tabpanel" aria-labelledby="tab-output" tabindex="0">
-        <span id="prompt">${icon("prompt", 18)}</span>
-        <pre id="result-text">${escape(initial.output ?? "")}</pre>
+      <div id="result" role="tabpanel" aria-labelledby="tab-${active}" data-tab="${active}" tabindex="0">
+        <span id="prompt"${preview ? " hidden" : ""}>${icon("prompt", 18)}</span>
+        <pre id="result-text">${result}</pre>
       </div>
       <span role="status" id="editor-status" class="sr-only"></span>
     </div>
@@ -112,8 +122,8 @@ export function playground(examples: Example[]) {
     </div>
     ${editor(examples)}
     <div class="editor-help">
-      <p>${icon("cpu", 18)}Compiles in this tab. Your code stays here.</p>
-      <p><kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Enter</kbd> to run</p>
+      <p>${icon("cpu", 18)}<span id="editor-hint">Select a row to highlight its source.</span></p>
+      <p><kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Enter</kbd> <span id="shortcut-action">to compile</span></p>
     </div>
     <section class="explain">
       <h2 id="sample-title">${escape(examples[0].title)}</h2>
@@ -124,7 +134,7 @@ export function playground(examples: Example[]) {
     <details class="more">
       <summary>How the playground works</summary>
       <p>Run executes a single Goo file as WebAssembly. The browser captures standard output and error. It has no Python interpreter, file access or command-line arguments. Python modules can still be compiled here.</p>
-      <p>HIR shows a tree of expressions with their types, conversions and resolved calls. Select a row to locate its source. Functions that were removed during linking remain visible here.</p>
+      <p>HIR stands for high-level intermediate representation. Its tree shows expressions with their types, conversions and resolved calls. Select a row to locate its source. Functions removed during linking remain visible here.</p>
       <p>IR shows the instructions after lowering and linking. Choose a function or select Raw JSON for the whole package in either view.</p>
       <p>Bytecode shows the CPython instructions for each compiled function, with byte offsets. Inline caches, module setup and Python wrappers are omitted from the listing. The downloadable .pyc contains the full module. Match the selected CPython version to your interpreter.</p>
       <p>Files are limited to 32 KiB, with 64 KiB of printed output. Use the <a href="../start/">Goo CLI</a> for larger packages.</p>
@@ -135,7 +145,7 @@ export function playground(examples: Example[]) {
 export function gallery(examples: Example[]) {
   const groups = [...new Set(examples.map(item => item.group))].sort();
   return `<section class="wrap primary">
-    ${intro("Examples", "Run Goo in your browser or inspect a Python module’s bytecode. Open any example to edit it.")}
+    ${intro("Examples", "Run Goo in your browser or explore typed expressions and CPython bytecode. Open any example to edit it.")}
     <div class="filters library-filters">
       <div class="group-filters" role="group" aria-label="Filter examples">
         ${["All", ...groups].map(group => `<button type="button" aria-pressed="${group === "All"}">${group}</button>`).join("")}
@@ -150,7 +160,7 @@ export function gallery(examples: Example[]) {
         <div class="sample-label">${item.group} <span>${item.file}</span></div>
         <h2><a class="sample-link" href="../playground/?example=${item.id}">${escape(item.title)}</a></h2>
         <p>${escape(item.summary)}</p>
-        <span class="open">${item.python ? icon("cpu", 17) + "Inspect bytecode" : icon("terminal", 17) + "Open in playground"}</span>
+        <span class="open">${item.preview ? icon("cpu", 17) + "Inspect HIR" : item.python ? icon("cpu", 17) + "Inspect bytecode" : icon("terminal", 17) + "Open in playground"}</span>
       </div>
     </article>`).join("")}</div>
     <div id="none" class="empty" hidden>No matching examples. <button type="button" class="text-link">Clear filters</button></div>

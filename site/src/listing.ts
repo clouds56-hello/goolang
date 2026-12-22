@@ -1,9 +1,22 @@
 import type { Artifacts, HirNode, SourceSpan } from "./compiler.ts";
-import { escape } from "./syntax.ts";
+import { escape, highlight } from "./syntax.ts";
 
 export interface TypedRow {
   text: string;
   span?: SourceSpan;
+}
+
+export function entryDeclaration({ hir, ir }: Artifacts) {
+  const index = hir.functions.findIndex(fn => fn.linked_function === (ir.entry ?? 0));
+  return Math.max(0, index);
+}
+
+export function treeMarkup(rows: TypedRow[]) {
+  return rows.map(({ text, span }) => {
+    const line = highlight(text);
+    if (!span || span.file !== 0 || span.end <= span.start) return line;
+    return `<button class="hir-source" type="button" title="Select source" data-start="${span.start}" data-end="${span.end}">${line}</button>`;
+  }).join("\n");
 }
 
 function shortSignature(signature: string) {

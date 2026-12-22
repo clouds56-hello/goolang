@@ -21,6 +21,15 @@ test("the site includes each guide, RFC and example from the checkout", async ()
   for (const [id] of examples) expect(gallery).toContain('href="../playground/?example=' + id + '"');
 });
 
+test("the standalone playground includes typed expressions in its initial HTML", async () => {
+  const playground = await Bun.file(resolve(dist, "playground/index.html")).text();
+  expect(playground).toMatch(/id="tab-hir"[^>]*aria-selected="true"/);
+  expect(playground).toMatch(/<pre id="result-text"><button class="hir-source"/);
+  const home = await Bun.file(resolve(dist, "index.html")).text();
+  expect(home).toMatch(/id="tab-output"[^>]*aria-selected="true"/);
+  expect(home).toContain('<pre id="result-text">Sum of squares: 55');
+});
+
 test("all local links, resources, guide references and fragments resolve under a project prefix", async () => {
   const prefix = "https://example.invalid/projects/goo/";
   const ids = new Map<string, Set<string>>();

@@ -5,6 +5,7 @@ import { compiler, run } from "./src/compiler.ts";
 import { examples as definitions, type Example } from "./src/examples.ts";
 import { page } from "./src/layout.ts";
 import { article, documents, listGuides, listProposals, processDoc, proposals } from "./src/library.ts";
+import { entryDeclaration } from "./src/listing.ts";
 import { gallery, home, playground, start } from "./src/screens.ts";
 
 const site = import.meta.dir;
@@ -53,7 +54,11 @@ for (const [id, title, group, summary, guide, python] of definitions) {
   if ("error" in result) throw new Error(file + "\n" + result.error);
   if (!result.pyc || !result.bytecode.length) throw new Error(file + "\n" + result.python_error);
   const output = python ? null : await run(result);
-  examples.push({ id, file, title, group, summary, source, output, guide, python });
+  // Show the opening trees before the browser downloads the compiler.
+  const preview = id === "squares" || id === "add"
+    ? { hir: result.hir, declaration: entryDeclaration(result) }
+    : undefined;
+  examples.push({ id, file, title, group, summary, source, output, guide, python, preview });
 }
 
 if (existsSync(dist)) {

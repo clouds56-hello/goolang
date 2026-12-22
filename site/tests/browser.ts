@@ -47,6 +47,11 @@ async function testEditor(page: Page) {
   page.on("request", r => { if (r.url().endsWith(".wasm")) wasmRequests.push(r.url()); });
   assert(await page.evaluate(() => !performance.getEntriesByType("resource").some(e => e.name.endsWith(".wasm"))));
   assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  await page.selectOption("#example", "hello");
+  await page.selectOption("#example", "squares");
+  assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  assert.match(await page.getAttribute("#expand", "href") ?? "", /tab=output/);
+  assert.equal(page.workers().length, 0);
   await page.click("#run");
   assert.equal((await finish(page)).trim(), "Sum of squares: 55");
   await page.click("#tab-ir");
@@ -112,6 +117,11 @@ async function testEditor(page: Page) {
   const examples: Example[] = JSON.parse((await page.textContent("#examples"))!);
   for (const example of examples) {
     await page.selectOption("#example", example.id);
+    if (example.preview) {
+      assert.match(await finish(page), /fn .*\(/, example.file);
+      assert.equal(await page.locator("#tab-hir").getAttribute("aria-selected"), "true");
+      await page.click(example.python ? "#tab-bytecode" : "#tab-output");
+    }
     if (example.python) {
       assert.match(await finish(page), /RESUME/, example.file);
       assert(await page.locator("#python-help").isVisible());
@@ -139,8 +149,31 @@ async function testEditor(page: Page) {
 }
 
 async function testHir(page: Page) {
-  await page.goto(root + "playground/?example=add&tab=hir");
+  await page.goto(root + "playground/");
+  assert.match(await finish(page), /Let numbers: \[i32\]/);
+  assert.equal(await page.locator("#tab-hir").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator("#shortcut-action").innerText(), "to compile");
+  assert.equal(page.workers().length, 0);
+  await page.click("#tab-output");
+  assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  assert.equal(await page.locator("#shortcut-action").innerText(), "to run");
+  await page.reload();
+  assert.equal((await finish(page)).trim(), "Sum of squares: 55");
+  await page.click("#tab-hir");
+  await page.fill("#source", "fn main() { println(99); }");
+  assert.match(await finish(page), /Press Compile/);
+  assert.equal(await page.locator(".hir-source").count(), 0);
+  assert(await page.locator("#download").isHidden());
+  await page.click("#run");
+  assert.match(await finish(page), /Literal 99: i32/);
+  await page.click("#reset");
+  assert.match(await finish(page), /Let numbers: \[i32\]/);
+  await page.selectOption("#example", "hello");
+  assert.match(await finish(page), /fn main\(/);
+  assert.equal(await page.locator("#tab-hir").getAttribute("aria-selected"), "true");
+  await page.goto(root + "playground/?example=add");
   assert.match(await finish(page), /Binary Add: PyObject +\/\/ Python dispatch/);
+  assert.equal(page.workers().length, 0);
   await page.selectOption("#function", { label: "add_integers" });
   assert.match(await finish(page), /Binary Add: int +\/\/ arbitrary-precision integer/);
   await page.selectOption("#function", { label: "add_i32" });
@@ -149,6 +182,7 @@ async function testHir(page: Page) {
   const hir = JSON.parse(await finish(page));
   assert.equal(hir.functions.length, 3);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(await download(page, "add.hir.json"))), hir);
+  assert.equal(page.workers().length, 0);
   await page.click("#tab-ir");
   assert.match(await finish(page), /fn add_i32\(/);
   await page.click("#tab-bytecode");
@@ -199,6 +233,13 @@ fn main() { println(choose(1), choose("go")); }`);
   await page.selectOption("#function", { label: "fn choose(n: i32) -> i32" });
   await page.click("#tab-bytecode");
   assert.match(await finish(page), /\$add_i32/);
+  await page.goto(root + "playground/?example=add&tab=bytecode");
+  assert.match(await finish(page), /RESUME/);
+  await page.goto(root + "playground/?example=add&tab=hir#code=" + encodeURIComponent("pub fn shared(x: i32) -> i32 { x }"));
+  assert.match(await finish(page), /Press Compile/);
+  assert.equal(page.workers().length, 0);
+  await page.click("#run");
+  assert.match(await finish(page), /fn shared\(/);
   console.log("Checked HIR source selection, downloads, dispatch and linked functions.");
 }
 
@@ -258,7 +299,7 @@ async function testLibrary(page: Page) {
 async function testLayout(page: Page) {
   for (const width of [320, 390, 768, 880, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ["", "playground/?example=tensors", "playground/?example=add&tab=hir", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+    for (const route of ["", "playground/", "playground/?example=tensors", "playground/?example=add&tab=hir", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);
       if (route.startsWith("playground")) await finish(page);
@@ -293,7 +334,7 @@ async function testLayout(page: Page) {
   await page.getByRole("link", { name: "Features" }).click();
   assert(page.url().endsWith("#features"));
   assert(!await page.locator("#navigation").isVisible());
-  console.log("Checked nine routes at six viewport widths, mobile navigation and theme persistence.");
+  console.log("Checked ten routes at six viewport widths, mobile navigation and theme persistence.");
 }
 
 try {
