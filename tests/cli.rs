@@ -26,6 +26,8 @@ mod layout;
 mod lines;
 #[path = "cli/macros.rs"]
 mod macros;
+#[path = "cli/mir.rs"]
+mod mir;
 #[path = "cli/modules.rs"]
 mod modules;
 #[path = "cli/process.rs"]

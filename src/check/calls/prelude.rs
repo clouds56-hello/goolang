@@ -187,6 +187,7 @@ impl Builder<'_, '_> {
         python_method: false,
         python_error_formats: vec![],
         result_slots: vec![],
+        hints: body.hints,
         params: inputs.iter().copied().cloned().collect(),
         result: value.ty,
         locals: body.next,

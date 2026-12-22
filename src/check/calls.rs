@@ -520,6 +520,7 @@ impl Builder<'_, '_> {
       python_method: false,
       python_error_formats: vec![],
       result_slots: vec![],
+      hints: b.hints,
       params: types,
       result,
       locals: b.next,

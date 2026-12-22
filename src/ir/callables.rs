@@ -79,6 +79,7 @@ pub(crate) fn adapter(params: &[Ty], result: &Ty, span: Span) -> Function {
     python_method: false,
     python_error_formats: vec![],
     result_slots: vec![],
+    hints: Default::default(),
     params: params.to_vec(),
     result: result.clone(),
     locals: value + 1,

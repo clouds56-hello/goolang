@@ -83,6 +83,14 @@ enum Action {
   },
   /// Show the checked source tree with expression types and resolved calls.
   Hir(Input),
+  /// Show typed SSA values, basic blocks and control flow.
+  Mir {
+    #[command(flatten)]
+    input: Input,
+    /// Emit the graph as JSON.
+    #[arg(long)]
+    json: bool,
+  },
   /// Show the checked program as JSON, before target-specific emission.
   Ir(Input),
 }
@@ -575,6 +583,20 @@ fn execute(cli: Cli) -> Result<(), String> {
       serde_json::to_writer_pretty(io::stdout().lock(), &hir).map_err(|e| e.to_string())?;
       println!();
       Ok(())
+    }
+    Action::Mir { input, json } => {
+      let package = Package::load(&input.path)?;
+      let (_, _, mir) = package.check_with_mir().map_err(|e| package.render(&e))?;
+      let mut output = io::stdout().lock();
+      if json {
+        serde_json::to_writer_pretty(&mut output, &mir).map_err(|e| e.to_string())?;
+        writeln!(output).map_err(|e| e.to_string())
+      } else {
+        write!(output, "{mir}").or_else(|e| match e.kind() {
+          io::ErrorKind::BrokenPipe => Ok(()),
+          _ => Err(e.to_string()),
+        })
+      }
     }
     Action::Ir(input) => {
       let (_, program) = input.check()?;

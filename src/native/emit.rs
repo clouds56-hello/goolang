@@ -280,6 +280,7 @@ fn needs_roots(code: &[Inst]) -> bool {
         | Op::Binary(..)
         | Op::Length(_)
         | Op::Field(..)
+        | Op::ResultTag(_)
         | Op::TakePayload(_)
         | Op::Index(..)
         | Op::TupleIndex(..)

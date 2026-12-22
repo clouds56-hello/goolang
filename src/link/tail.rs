@@ -226,6 +226,7 @@ fn dispatch(program: &mut Program, members: &[usize], captured: bool) {
     python_method: false,
     python_error_formats: vec![],
     result_slots: vec![],
+    hints: Default::default(),
     params,
     result,
     locals: scratch + count,

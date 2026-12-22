@@ -5,35 +5,23 @@
 use crate::ir::{Function, Inst, Op, PythonOp, Reg};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
-/// Visit only the source slots. Reuse the same exhaustive traversal as
-/// compaction. No valid input slot can equal the maximum local count.
-pub(crate) fn inputs(op: &Op, mut visit: impl FnMut(Reg)) {
-  if matches!(op, Op::Str(_) | Op::Scalar(_)) {
-    return;
-  }
-  registers(&mut Inst::Set(Reg::MAX, op.clone()), |&mut reg| {
-    if reg != Reg::MAX {
-      visit(reg);
-    }
-  });
-}
-
-pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
-  match inst {
-    Inst::Set(dest, op) => {
-      visit(dest);
+// Keep operand order identical across SSA construction, verification
+// and local allocation. Walk shared inputs without cloning variable-size
+// operations or Python argument lists.
+macro_rules! input_visitor {
+  ($name:ident, $iter:ident $(, $access:tt)?) => {
+    fn $name(op: &$($access)? Op, visit: &mut dyn FnMut(&$($access)? Reg)) {
       match op {
-        Op::Python(op) => match &mut **op {
-          PythonOp::BoxValue(value) => visit(&mut value.reg),
-          PythonOp::Imported(_) | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {
-          }
+        Op::Python(op) => match &$($access)? **op {
+          PythonOp::BoxValue(value) => visit(&$($access)? value.reg),
+          PythonOp::Imported(_) | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {}
           PythonOp::CallKeywords { function, mapping } => {
             visit(function);
-            visit(&mut mapping.reg);
+            visit(&$($access)? mapping.reg);
           }
           PythonOp::PushArgument { list, value, .. } => {
             visit(list);
-            visit(&mut value.reg);
+            visit(&$($access)? value.reg);
           }
           PythonOp::MergeKeywords {
             function,
@@ -43,7 +31,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           } => {
             visit(function);
             visit(dict);
-            visit(&mut value.reg);
+            visit(&$($access)? value.reg);
           }
           PythonOp::CallExpanded {
             function,
@@ -68,7 +56,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           } => {
             visit(closure);
             for arg in defaults {
-              visit(&mut arg.reg);
+              visit(&$($access)? arg.reg);
             }
           }
           PythonOp::Next(r, end) | PythonOp::IsEnd(r, end) => {
@@ -76,25 +64,25 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
             visit(end);
           }
           PythonOp::Binary(_, left, right) | PythonOp::Slice(left, right) => {
-            visit(&mut left.reg);
-            visit(&mut right.reg);
+            visit(&$($access)? left.reg);
+            visit(&$($access)? right.reg);
           }
           PythonOp::Index(base, value)
           | PythonOp::Contains(base, value)
           | PythonOp::Identical(base, value)
           | PythonOp::SetAttribute(base, _, value) => {
             visit(base);
-            visit(&mut value.reg);
+            visit(&$($access)? value.reg);
           }
           PythonOp::SetItem(base, key, value) => {
             visit(base);
-            visit(&mut key.reg);
-            visit(&mut value.reg);
+            visit(&$($access)? key.reg);
+            visit(&$($access)? value.reg);
           }
           PythonOp::Call { function, args, .. } => {
             visit(function);
             for arg in args {
-              visit(&mut arg.reg);
+              visit(&$($access)? arg.reg);
             }
           }
         },
@@ -111,7 +99,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           }
           visit(reverse);
         }
-        Op::ModularPower(_, args) => args.iter_mut().for_each(visit),
+        Op::ModularPower(_, args) => args.$iter().for_each(visit),
         Op::GenericKey(_, kind, a, b) => {
           visit(kind);
           visit(a);
@@ -126,6 +114,8 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
           }
         }
         Op::Copy(a)
+        | Op::MakeResult { payload: a, .. }
+        | Op::ResultTag(a)
         | Op::Unary(_, a)
         | Op::Field(a, _)
         | Op::TakePayload(a)
@@ -187,7 +177,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         }
         Op::Invoke(f, args) => {
           visit(f);
-          args.iter_mut().for_each(visit);
+          args.$iter().for_each(visit);
         }
         Op::Host(_, args)
         | Op::Call(_, args)
@@ -197,9 +187,29 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
         | Op::Text(_, args)
         | Op::Hex(_, args)
         | Op::IntegerBytes(_, args) => {
-          args.iter_mut().for_each(visit);
+          args.$iter().for_each(visit);
         }
       }
+    }
+  };
+}
+
+input_visitor!(read_inputs, iter);
+input_visitor!(edit_inputs, iter_mut, mut);
+
+pub(crate) fn inputs(op: &Op, mut visit: impl FnMut(Reg)) {
+  read_inputs(op, &mut |&reg| visit(reg));
+}
+
+pub(crate) fn visit_inputs(op: &mut Op, mut visit: impl FnMut(&mut Reg)) {
+  edit_inputs(op, &mut visit);
+}
+
+pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
+  match inst {
+    Inst::Set(dest, op) => {
+      visit(dest);
+      visit_inputs(op, visit);
     }
     Inst::TryPython { error, .. } => visit(error),
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {

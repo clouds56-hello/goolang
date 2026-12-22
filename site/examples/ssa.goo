@@ -1,0 +1,15 @@
+fn main() {
+  let limit = 9;
+  let first = if limit % 2 == 0 {
+    2
+  } else {
+    1
+  };
+  let mut n = first;
+  let mut total = 0;
+  while n <= limit {
+    total += n;
+    n += 2;
+  }
+  println(total);
+}

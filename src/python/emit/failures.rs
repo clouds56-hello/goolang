@@ -160,6 +160,11 @@ impl Builder {
         self.asm.op(StoreFast, tag);
         return true;
       }
+      Op::MakeResult { failed, payload } if let Some(tag) = tag => {
+        self.int(i64::from(*failed));
+        self.asm.op(StoreFast, tag);
+        self.load(*payload);
+      }
       Op::Copy(value) if let Some(tag) = tag => {
         self.field(*value, 0);
         self.field(*value, 1);

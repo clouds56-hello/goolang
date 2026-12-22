@@ -15,7 +15,8 @@ type of the gradient accumulation count.
 
 The [Goo site and playground](site/README.md) include editable examples,
 the language guides and a searchable RFC reader. Run Goo in your browser
-and inspect typed expressions, linked IR or CPython bytecode for each function.
+and inspect typed expressions, [SSA control flow](docs/compiler.md#typed-ssa-mir),
+linked IR and CPython bytecode for each function.
 
 Build from this checkout with a recent stable Rust toolchain supporting
 the 2024 edition. The compiler embeds a managed runtime built for
@@ -150,6 +151,7 @@ such as `#[protocol(enter)]`.
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
 | `goo hir [path]` | Print the [typed source tree](docs/compiler.md#inspect-typed-expressions), including call targets, conversions and source locations, as JSON |
+| `goo mir [path] [--json]` | Inspect [typed SSA control flow](docs/compiler.md#typed-ssa-mir), including block arguments, Result branches and cleanup paths |
 | `goo ir [path]` | Print the checked, linked intermediate representation and [inferred type requirements](docs/language.md#inferred-type-requirements) as JSON |
 | `goo help build` | Show options including `--out-dir` and `-o` |
 

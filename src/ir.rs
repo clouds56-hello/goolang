@@ -246,6 +246,9 @@ pub struct Function {
   /// across copies and branch joins. The Python emitter can keep them apart.
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub result_slots: Vec<Reg>,
+  /// Checked types of virtual locals. Consumed by SSA construction.
+  #[serde(skip)]
+  pub(crate) hints: crate::mir::Hints,
   /// Includes the implicit environment and parameters.
   pub locals: u32,
   pub body: Code,
@@ -395,6 +398,15 @@ pub enum Op {
   Closure(usize, Vec<Reg>),
   Invoke(Reg, Vec<Reg>),
   Pack(Vec<Reg>),
+  /// A Result with a statically known variant. A backend can forward
+  /// this directly at a return or materialize the ordinary tagged pair.
+  MakeResult {
+    failed: bool,
+    payload: Reg,
+  },
+  /// Read the discriminator of a checked Result. Other enums and
+  /// pairs use Field even when their physical layout is identical.
+  ResultTag(Reg),
   Field(Reg, u32),
   /// Read field 1 of a checked result and release its dead local. A
   /// payload can retain a whole tuple of tensors after destructuring.

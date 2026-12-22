@@ -773,6 +773,8 @@ mod context_outcomes;
 mod contexts;
 #[path = "conformance/macros.rs"]
 mod macros;
+#[path = "conformance/mir.rs"]
+mod mir;
 #[path = "conformance/protocols.rs"]
 mod protocols;
 

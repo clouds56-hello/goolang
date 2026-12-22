@@ -8,7 +8,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 mod locals;
-pub(crate) use locals::inputs;
+pub(crate) use locals::{inputs, visit_inputs};
 mod names;
 mod results;
 mod rows;
@@ -208,7 +208,8 @@ pub(crate) fn link(
   mut program: Program,
   env: &Environment<'_>,
   hir: Option<&mut crate::hir::Program>,
-) -> Program {
+  mir: Option<&mut crate::mir::Program>,
+) -> Result<Program, crate::Diagnostic> {
   let declared = env.functions.len();
   let (live, order) = reachable(&mut program);
   // Keep source declarations in signature order, followed by helpers
@@ -221,14 +222,14 @@ pub(crate) fn link(
   }
   selected.extend(order.into_iter().filter(|&id| id >= declared));
   let (mut linked, references) = select(program, selected, declared);
+  crate::mir::lower(&mut linked, mir)?;
   rows::lower(&mut linked, &references);
-  results::direct_calls(&mut linked);
   tail::lower(&mut linked);
   results::identify(&mut linked);
   for func in &mut linked.functions {
     locals::compact(func);
   }
-  linked
+  Ok(linked)
 }
 
 #[cfg(test)]

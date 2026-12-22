@@ -746,7 +746,12 @@ impl Builder {
         self.arguments(args);
       }
       Op::Pack(fields) => self.pack(fields, 0),
+      Op::MakeResult { failed, payload } => {
+        self.int(i64::from(*failed));
+        self.pack(&[*payload], 1);
+      }
       Op::Field(value, index) => self.field(*value, *index),
+      Op::ResultTag(value) => self.field(*value, 0),
       Op::TakePayload(value) => {
         self.field(*value, 1);
         self.asm.op(DeleteFast, *value);

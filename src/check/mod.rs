@@ -74,9 +74,24 @@ impl Package {
   pub fn check_with_hir(&self) -> Result<(Program, crate::hir::Program)> {
     let module = self.parse()?;
     let mut hir = crate::hir::Program::default();
-    let program = lower(resolve(&module)?, &module, Some((self, &mut hir)))
+    let program = lower(resolve(&module)?, &module, Some((self, &mut hir)), None)
       .map_err(|e| module.trace_macro(e))?;
     Ok((program, hir))
+  }
+
+  /// Keep the verified SSA graph, source facts and backend code for inspection.
+  pub fn check_with_mir(&self) -> Result<(Program, crate::hir::Program, crate::mir::Program)> {
+    let module = self.parse()?;
+    let mut hir = crate::hir::Program::default();
+    let mut mir = crate::mir::Program::default();
+    let program = lower(
+      resolve(&module)?,
+      &module,
+      Some((self, &mut hir)),
+      Some(&mut mir),
+    )
+    .map_err(|e| module.trace_macro(e))?;
+    Ok((program, hir, mir))
   }
 
   pub fn test_suite(&self, filter: &str) -> Result<TestSuite> {
@@ -88,13 +103,13 @@ impl Package {
       sig.public = sig.test && sig.name.value.contains(filter);
     }
     Ok(TestSuite {
-      program: lower(env, &module, None).map_err(|e| module.trace_macro(e))?,
+      program: lower(env, &module, None, None).map_err(|e| module.trace_macro(e))?,
     })
   }
 }
 
 pub fn check(module: &Module) -> Result<Program> {
-  lower(resolve(module)?, module, None).map_err(|e| module.trace_macro(e))
+  lower(resolve(module)?, module, None, None).map_err(|e| module.trace_macro(e))
 }
 
 pub(crate) fn prelude_module(name: &str) -> Option<&'static str> {
@@ -148,6 +163,7 @@ fn declarations(
       python_method: sig.public && sig.python_method,
       python_error_formats: vec![],
       result_slots: vec![],
+      hints: b.hints,
       parameter_labels: if sig.public && sig.kernel.is_none() {
         sig.labels(0)
       } else {
@@ -178,6 +194,7 @@ fn lower(
   mut env: Environment<'_>,
   module: &Module,
   output: Option<(&Package, &mut crate::hir::Program)>,
+  mir: Option<&mut crate::mir::Program>,
 ) -> Result<Program> {
   let mut pass = declarations(&env, None, output.is_some())?;
   if let Some(helpers) = pass.inference.take().unwrap().solve(&mut env)? {
@@ -190,7 +207,13 @@ fn lower(
   // generated default initializers and wrappers in the same lowering.
   let mut unannotated_function = None;
   for function in &mut functions {
-    for ty in function.params.iter_mut().chain([&mut function.result]) {
+    let arity = function.params.len();
+    for (index, ty) in function
+      .params
+      .iter_mut()
+      .chain([&mut function.result])
+      .enumerate()
+    {
       if *ty == Ty::PythonDynamic {
         unannotated_function.get_or_insert_with(|| function.name.clone());
         *ty = Ty::PyObject;
@@ -198,7 +221,14 @@ fn lower(
       if function.public
         && let std::borrow::Cow::Owned(repr) = env.transparent.host_type(ty, function.span)?
       {
-        *ty = repr;
+        // Host conversion belongs to the export. Keep the nominal Goo
+        // contract for MIR, including unused and destructured parameters.
+        let declared = std::mem::replace(ty, repr);
+        if index == arity {
+          function.hints.declared_result = Some(Box::new(declared));
+        } else {
+          function.hints.record(index as Reg + 1, &declared);
+        }
       }
     }
   }
@@ -223,7 +253,7 @@ fn lower(
       .program(pkg, env, &program.type_requirements);
     hir
   });
-  Ok(crate::link::link(program, env, hir))
+  crate::link::link(program, env, hir, mir)
 }
 
 #[derive(Clone, Debug)]
@@ -263,6 +293,7 @@ struct Builder<'p, 'a> {
   next: Reg,
   spreads: BTreeMap<String, calls::SpreadField>,
   loops: Vec<loops::LoopFrame>,
+  hints: crate::mir::Hints,
   code: Code,
 }
 
@@ -286,6 +317,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       next: 1,
       spreads: BTreeMap::new(),
       loops: vec![],
+      hints: Default::default(),
       code: vec![],
     }
   }
@@ -307,10 +339,9 @@ impl<'p, 'a> Builder<'p, 'a> {
   }
 
   fn value(&mut self, ty: Ty, op: Op) -> Value {
-    Value {
-      reg: self.op(op),
-      ty,
-    }
+    let reg = self.op(op);
+    self.hints.record(reg, &ty);
+    Value { reg, ty }
   }
 
   fn unit(&mut self) -> Value {
@@ -319,6 +350,16 @@ impl<'p, 'a> Builder<'p, 'a> {
 
   fn bind(&mut self, name: &Ident, mut value: Value, mutable: bool) {
     value.ty = value.ty.into_parameter_value();
+    // A transparent pattern can bind a different type without extracting
+    // a field. Give the payload a typed name in SSA. Immutable aliases
+    // share the original storage when lowering.
+    if let Some(input) = self.hints.get(value.reg)
+      && input != &value.ty
+      && self.env.transparent.get(input).is_some()
+    {
+      value.reg = self.op(Op::Copy(value.reg));
+    }
+    self.hints.record(value.reg, &value.ty);
     if name.value != "_" {
       self.vars.insert(
         name.local_key().into_owned(),
@@ -347,6 +388,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       if let PatternKind::Bind(name, false) = &pattern.value {
         self.bind(name, value, false);
       } else {
+        self.hints.record(value.reg, ty);
         self.bind_pattern(pattern, traversal::Row::Item(value))?;
       }
     }
@@ -655,6 +697,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       handler.returns_result |= returns::can_return_error(self.env, expr, &value.ty, expected);
     }
     let value = self.finish_value(value, expected, expr.span)?;
+    self.hints.record(value.reg, &value.ty);
     if let Some(facts) = &mut self.generated.inspection {
       facts.coercion(expr, &value.ty, self.generics);
     }
@@ -681,6 +724,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       _ => self.non_call(expr, hint, tail),
     }?;
     TypeSize::default().include(&value.ty, expr.span)?;
+    self.hints.record(value.reg, &value.ty);
     if let Some(facts) = &mut self.generated.inspection {
       facts.expression(expr, &value, self.generics, self.code.last());
     }

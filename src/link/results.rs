@@ -2,61 +2,8 @@
 //! sharing registers. A copy can be an alias, a mutable reassignment, or
 //! one arm of a join, including the unchanged arm of map and map_err.
 
-use super::{locals, retain, walk};
-use crate::ir::{Function, Inst, Op, Program, Reg};
-use std::collections::BTreeMap;
-
-// Calling an immutable, capture-free function by a local name does not
-// require the first-class closure convention. Prove the local is used
-// only as a callee before tail recursion and register reuse.
-pub(super) fn direct_calls(program: &mut Program) {
-  let fallible = fallible_functions(program);
-  if !fallible.contains(&true) {
-    return;
-  }
-  for function in &mut program.functions {
-    let mut candidates = BTreeMap::<Reg, usize>::new();
-    walk(&mut function.body, &mut |inst| {
-      if let Inst::Set(r, Op::Closure(id, captures)) = inst
-        && *r as usize > function.params.len()
-        && captures.is_empty()
-        && fallible[*id]
-      {
-        candidates.insert(*r, *id);
-      }
-    });
-    if candidates.is_empty() {
-      continue;
-    }
-    walk(&mut function.body, &mut |inst| match inst {
-      Inst::Set(r, Op::Closure(id, captures))
-        if candidates.get(r) == Some(id) && captures.is_empty() => {}
-      Inst::Set(out, Op::Invoke(_, args)) => {
-        candidates.remove(out);
-        for arg in args {
-          candidates.remove(arg);
-        }
-      }
-      _ => locals::registers(inst, |r| {
-        candidates.remove(r);
-      }),
-    });
-    if candidates.is_empty() {
-      continue;
-    }
-    retain(
-      &mut function.body,
-      &|inst| !matches!(inst, Inst::Set(r, Op::Closure(..)) if candidates.contains_key(r)),
-    );
-    walk(&mut function.body, &mut |inst| {
-      if let Inst::Set(out, Op::Invoke(f, args)) = inst
-        && let Some(&id) = candidates.get(f)
-      {
-        *inst = Inst::Set(*out, Op::Call(id, std::mem::take(args)));
-      }
-    });
-  }
-}
+use super::walk;
+use crate::ir::{Function, Inst, Op, Program};
 
 fn fallible_functions(program: &Program) -> Vec<bool> {
   program
@@ -95,6 +42,7 @@ fn identify_locals(function: &mut Function, returns: &[bool], fallible: bool) {
   opaque[..=function.params.len()].fill(true);
   walk(&mut function.body, &mut |inst| match inst {
     Inst::Set(_, Op::Call(id, _)) if returns[*id] => (),
+    Inst::Set(_, Op::MakeResult { .. }) => (),
     Inst::Set(_, Op::Pack(fields)) if fields.len() == 2 => (),
     Inst::Set(out, Op::Copy(value)) => {
       copies[*out as usize].push(*value);

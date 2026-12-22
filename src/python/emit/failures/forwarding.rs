@@ -39,47 +39,20 @@ impl Plan {
     plan
   }
 
-  // The common tail is a fresh Ok/Err with a constant discriminator.
-  // The operands have already been evaluated in source order.
+  // MIR has already proved the constructor and variant, before local
+  // reuse. The operands have been evaluated in source order.
   fn constructor(&mut self, code: &[Inst], end: usize, value: Reg) {
-    let [before @ .., Inst::Set(dest, Op::Pack(fields))] = &code[..end] else {
-      return;
-    };
-    let [tag, payload] = fields.as_slice() else {
-      return;
-    };
-    if *dest != value {
-      return;
-    }
-    for (i, inst) in before.iter().enumerate().rev() {
-      let Inst::Set(reg, op) = inst else { return };
-      if reg != tag {
-        continue;
-      }
-      if let Op::Int(n @ (0 | 1)) = op {
-        if tag != payload
-          && before[i + 1..].iter().all(|op| {
-            matches!(
-              op,
-              Inst::Set(
-                _,
-                Op::Unit | Op::Str(_) | Op::Int(_) | Op::Bool(_) | Op::Scalar(_)
-              )
-            )
-          })
-        {
-          self.0.insert(i, Action::Omit);
-        }
-        self.0.insert(end - 1, Action::Omit);
-        self.0.insert(
-          end,
-          Action::Construct {
-            failed: *n == 1,
-            payload: *payload,
-          },
-        );
-      }
-      return;
+    if let [.., Inst::Set(dest, Op::MakeResult { failed, payload })] = &code[..end]
+      && *dest == value
+    {
+      self.0.insert(end - 1, Action::Omit);
+      self.0.insert(
+        end,
+        Action::Construct {
+          failed: *failed,
+          payload: *payload,
+        },
+      );
     }
   }
 
@@ -115,7 +88,7 @@ impl Plan {
         steps.push((at, Action::Tail { delayed: pending }));
         break;
       }
-      let Some(Inst::Set(test, Op::Field(r, 0))) = code.get(at) else {
+      let Some(Inst::Set(test, Op::ResultTag(r))) = code.get(at) else {
         return;
       };
       if *r != value {
@@ -221,7 +194,7 @@ impl Plan {
           save(f, 0);
         }
       }
-      (Action::Guard { delayed }, Inst::Set(_, Op::Field(r, 0))) => {
+      (Action::Guard { delayed }, Inst::Set(_, Op::ResultTag(r))) => {
         if *delayed {
           resume(f, *r);
         }
@@ -243,8 +216,7 @@ impl Plan {
 }
 
 fn packs_success(code: &[Inst], value: Reg) -> bool {
-  matches!(code, [.., Inst::Set(tag, Op::Int(0)), Inst::Set(out, Op::Pack(fields))]
-    if *out == value && fields.len() == 2 && fields[0] == *tag)
+  matches!(code, [.., Inst::Set(out, Op::MakeResult { failed: false, .. })] if *out == value)
 }
 
 fn resume(f: &mut Builder, value: Reg) {

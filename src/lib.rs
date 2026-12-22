@@ -36,6 +36,7 @@ pub mod types;
 mod check;
 pub mod hir;
 pub mod ir;
+pub mod mir;
 pub mod native;
 pub use check::{TestSuite, check};
 pub mod python;

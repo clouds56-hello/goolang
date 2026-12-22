@@ -52,7 +52,8 @@ impl Builder<'_, '_> {
 
   pub(super) fn failure_test(&mut self, reg: Reg, ty: &Outcome<'_>) -> Reg {
     if ty.error.is_some() {
-      self.op(Op::Field(reg, 0))
+      self.hints.record(reg, &ty.with_success(ty.success.clone()));
+      self.op(Op::ResultTag(reg))
     } else {
       self.option_missing(reg, &ty.success)
     }

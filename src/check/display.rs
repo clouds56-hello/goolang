@@ -17,7 +17,9 @@ impl Builder<'_, '_> {
   // retaining an oversized rendering of many references to shared data.
   fn parts(&mut self, count: Reg, separator: &'static str) -> Parts {
     Parts {
-      list: self.op(Op::ListWithCapacity(count)),
+      list: self
+        .value(Ty::List(Box::new(Ty::Str)), Op::ListWithCapacity(count))
+        .reg,
       remaining: self.op(Op::Int(
         (goo_runtime::MAX_SCALAR_BYTES + separator.len()) as i32,
       )),
@@ -143,17 +145,18 @@ impl Builder<'_, '_> {
       Ty::Union(members) => {
         let tag = self.op(Op::Field(v.reg, 0));
         let result = self.new_reg();
-        for (i, ty) in members.iter().enumerate() {
-          let index = self.op(Op::Int(i as i32));
-          let matches = self.op(Op::Binary(Binary::Eq, tag, index));
+        let mut arms = Vec::with_capacity(members.len());
+        for ty in members {
           let (body, _) = self.region(|b| {
             let member = b.value(ty.clone(), Op::Field(v.reg, 1));
             let text = b.render_value(member, nested, span)?;
             b.emit(Inst::Set(result, Op::Copy(text.reg)));
             Ok(())
           })?;
-          self.emit(Inst::If(matches, body, vec![]));
+          arms.push(body);
         }
+        let code = self.display_arms(tag, 0, &mut arms);
+        self.code.extend(code);
         Value {
           reg: result,
           ty: Ty::Str,
@@ -167,6 +170,29 @@ impl Builder<'_, '_> {
         );
       }
     })
+  }
+
+  // A checked union always selects one arm. Independent comparisons
+  // would give SSA a spurious path with no definition for the text.
+  // Split large unions in half to keep nesting logarithmic.
+  fn display_arms(&mut self, tag: Reg, start: usize, arms: &mut [Code]) -> Code {
+    match arms {
+      [] => vec![Inst::Trap("invalid union tag")],
+      [body] => std::mem::take(body),
+      _ => {
+        let (left, right) = arms.split_at_mut(arms.len() / 2);
+        let split = start + left.len();
+        let mid = self.new_reg();
+        let before = self.new_reg();
+        let yes = self.display_arms(tag, start, left);
+        let no = self.display_arms(tag, split, right);
+        vec![
+          Inst::Set(mid, Op::Int(split as i32)),
+          Inst::Set(before, Op::Binary(Binary::Lt, tag, mid)),
+          Inst::If(before, yes, no),
+        ]
+      }
+    }
   }
 
   fn render_collection(&mut self, value: Value, span: Span) -> Result<Value> {

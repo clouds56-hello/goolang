@@ -131,9 +131,9 @@ in different expressions. The inspector records each occurrence separately.
 The `type_requirements` entries refer to the original declarations and
 separate written requirements from inferred ones.
 
-Use `goo ir` to follow a function past lowering and linking. Its index
-in that listing is `linked_function` in HIR. A null index means the linker
-removed the body. Generated helpers appear only in IR. The CPython
+Use `goo mir` and `goo ir` to follow a function past checking and linking.
+Its index in both listings is `linked_function` in HIR. A null index means
+the linker removed the body. The CPython
 bytecode view shows target choices such as the automatic call to
 [the wrapping addition helper](python.md#accelerate-wrapping-addition).
 
@@ -142,14 +142,55 @@ The [inspector](../src/check/inspect.rs) records decisions from the last
 checker pass, including any second pass for generic requirements. Ordinary
 builds skip this recording. See [RFC 0296](../rfcs/0296-typed-hir.md).
 
+## Typed SSA MIR
+
+Run `goo mir site/examples/ssa.goo` or open **Branches and loops** in the
+playground. Each `%` number has one definition in its function. The type
+appears next to that definition. The two arms of the `if` pass different
+values to the same block, much like a phi instruction. The loop header
+takes two arguments, the current number and the accumulated sum. Follow
+the `goto` at the bottom to see both values change together.
+
+```text
+  bb1:
+    %6: i32 = const 2
+    goto bb3(%6)
+  bb2:
+    %7: i32 = const 1
+    goto bb3(%7)
+  bb3(%8: i32):
+```
+
+Every build uses the [mid-level intermediate representation](../src/mir/mod.rs)
+to track checked values before the compiler reuses local slots. The checker
+records HIR separately when you request source information. `env` is the implicit
+closure environment. `word` denotes an internal value with an erased
+representation. Square brackets on a block header mark a value supplied
+by a successful invocation, Python entry or exception handler. An
+`inactive` value on an edge stands for a guarded temporary that has no
+payload along that path. It produces no machine load.
+
+Try `goo mir site/examples/saved_result.goo`. In `delayed`, `read` runs
+once. The two writes precede `branch_result`. Only the error arm executes
+`propagate_err`. The other arm reads the success payload. Inside a protected
+region an `invoke` also has an unwind edge for host exceptions. A Goo
+`Err` travels on the normal edge until the program inspects it.
+
+`goo mir --json` exports the complete graph. Rust callers can use
+`Package::check_with_mir()` to get `(ir, hir, mir)` from one check.
+MIR and IR include reachable generated helpers. Tail recursion can add
+worker functions at the end of the IR listing. Select **Raw JSON** in
+the playground for the complete listings. See [RFC 0303](../rfcs/0303-ssa-mir.md).
+
 ## Compilation path
 
 1. [Package discovery](../src/package.rs) finds the enclosing manifest and sorts member paths for reproducible diagnostics. The [lexer](../src/lexer.rs) and [parser](../src/parser.rs) process each file independently. The [binder](../src/package/imports.rs) resolves the package's imports before [macro expansion](../src/macros.rs) replaces applications with ordinary syntax.
 2. [Resolution](../src/resolve.rs) groups all declarations before looking up a single body. A dependency graph orders aliases, default types and constants, detecting cycles with an explicit stack. Each caller sees its own declarations and the names it explicitly imports. Function IDs follow names and signatures, so source reordering preserves generated code.
 3. The [checker](../src/check/mod.rs) checks every body, resolves overloads, infers generic arguments, checks match coverage and lowers expressions to [structured intermediate code](../src/ir.rs). Closures become functions with explicit environments. All program targets share the same branches, loops and early returns. The [loop checker](../src/check/loops.rs) tracks exit targets in lexical order. Each `break` value goes through the ordinary expression checker and into a common result register before the branch. A loop with no value-producing exit has the internal bottom type.
 4. The checker reserves [comparison and display helpers](../src/check/generated.rs) before expanding their fields. Recursive types can refer to their own helper and repeated comparisons share a single definition.
-5. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
-6. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. The [native emitter](../src/native/mod.rs) builds executables, C libraries or CPython extensions. See the [target guide](targets.md) for host interfaces and limits.
+5. The [linker](../src/link.rs) retains functions reachable from exports and the entry point. Test mode selects only the matching tests as roots. The [MIR builder](../src/mir/build.rs) splits each retained function into basic blocks. [SSA construction](../src/mir/ssa.rs) inserts live block arguments and renames definitions along the dominator tree. The [verifier](../src/mir/verify.rs) checks the graph before and after [optimization](../src/mir/optimize.rs).
+6. [Structured lowering](../src/mir/lower.rs) assigns virtual locals and emits moves for block arguments. The [tail-call pass](../src/link/tail.rs) rewrites eligible recursive calls into loops and preserves argument values through parallel assignment. The [local allocation pass](../src/link/locals.rs) reuses slots for temporaries with disjoint lifetimes, keeping loop inputs live across each iteration.
+7. The [WebAssembly emitter](../src/wasm/mod.rs) selects runtime helpers, lays out static data, and encodes functions and exports. The [CPython emitter](../src/python.rs) assembles versioned instructions and serializes the module as a standalone `.pyc`. The [native emitter](../src/native/mod.rs) builds executables, C libraries or CPython extensions. See the [target guide](targets.md) for host interfaces and limits.
 
 For [generic collections](../rfcs/0294-type-requirements.md), the
 [resolver](../src/resolve/requirements.rs) first follows type applications
@@ -473,6 +514,11 @@ A compact range has at most one matching row. `RangePosition` yields the origina
 The [nullable layout helpers](../src/check/nullable.rs) use the tag order of `T | None`. Adding `None` to a union preserves its other tags. A generic function that needs this information receives a hidden integer describing the actual argument. Zero denotes the singleton, negative values select a plain or opaque Python payload, and positive values count the present union members. The [requirements pass](../src/check/requirements.rs) forwards that information through calls and captures.
 
 The [return checker](../src/check/returns.rs) passes a `Result` context down value-producing paths of blocks, branches, matches and loop exits. It wraps a plain success once. Widening a result converts the active field and preserves its outer tag. Postfix `!` branches to the nearest status hook or returns the failure to the caller. HIR preserves the checked type. The shared IR describes the ordinary tagged value.
+
+The [MIR pass](../src/mir/results.rs) identifies known `Result` variants,
+guarded payloads and unchanged errors. `MakeResult` carries a known
+variant and payload into the backend IR. `ResultTag` keeps checked
+discriminators distinct from ordinary field reads.
 
 The [linker](../src/link/results.rs) follows calls, copies, joins and
 returns before reusing local slots. It records `result_slots` for

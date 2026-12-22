@@ -305,8 +305,8 @@ fn transparent_storage_is_the_payload_or_its_existing_union() {
     );
   }
   assert!(matches!(body("tagged").as_slice(), [
-    Inst::Set(_, Op::Int(1)), Inst::Set(_, Op::Pack(fields)), Inst::Return(_),
-  ] if fields.len() == 2));
+    Inst::Set(dest, Op::MakeResult { failed: true, payload: 1 }), Inst::Return(value),
+  ] if dest == value));
 }
 
 #[test]
@@ -7884,14 +7884,17 @@ fn tuple_addition_checks_fields_shape_and_context() {
 fn a_tuple_result_does_not_retype_the_other_side_of_an_early_exit() {
   for body in ["(1,) + { return; }", "{ return; } + (1,)"] {
     let source = format!("fn main() {{ let pair: (int, int) = {body}; }}");
-    let program = check(&source);
-    let function = &program.functions[program.entry.unwrap()];
-    assert!(
-      function
-        .body
-        .iter()
-        .any(|inst| { matches!(inst, goolang::ir::Inst::Set(_, goolang::ir::Op::Int(1))) })
-    );
+    // Both operands are checked even though code after return has no
+    // reachable block and a discarded constant can be eliminated.
+    let (_, hir) = Package::single(&source).check_with_hir().unwrap();
+    let add = &hir.functions[0].body.children[0].children[0];
+    let tuple = add
+      .children
+      .iter()
+      .find(|node| node.kind == "Tuple")
+      .unwrap();
+    assert_eq!(tuple.ty.as_deref(), Some("(i32,)"));
+    assert_eq!(tuple.children[0].ty.as_deref(), Some("i32"));
   }
   check("fn main() { let pair: (i32, i32) = (1n,) + {return;}; }");
 }

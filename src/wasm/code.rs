@@ -365,6 +365,9 @@ impl<'code> Codegen<'_, 'code> {
           .call_indirect(0, self.types.id(internal_arity(args.len()), true));
       }
       Op::Pack(fields) => self.pack(w, dest, None, fields),
+      Op::MakeResult { failed, payload } => {
+        self.pack(w, dest, Some(i32::from(*failed)), &[*payload])
+      }
       Op::TupleFields {
         source,
         start,
@@ -434,6 +437,9 @@ impl<'code> Codegen<'_, 'code> {
           .i32_const(second)
           .memory_copy(0, 0);
         w.local_get(dest);
+      }
+      Op::ResultTag(r) => {
+        w.local_get(*r).i32_load(WORD);
       }
       Op::Field(r, field) => {
         w.local_get(*r).i32_load(MemArg {

@@ -56,6 +56,7 @@ impl Generated {
     let entry = &mut self.functions[index];
     entry.locals = f.locals;
     entry.body = std::mem::take(&mut f.body);
+    entry.hints = std::mem::take(&mut f.hints);
     let n = f.params.len() as Reg;
     let present = n + 1;
     let mut args = (1..=n).collect::<Vec<_>>();
@@ -117,6 +118,7 @@ impl Generated {
             python_method: false,
             python_error_formats: vec![],
             result_slots: vec![],
+            hints: Default::default(),
             params: inputs.iter().map(|&i| sig.params[i].clone()).collect(),
             result: sig.params[slot].clone(),
             locals: 0,
@@ -162,6 +164,7 @@ impl Generated {
           python_method: false,
           python_error_formats: vec![],
           result_slots: vec![],
+          hints: Default::default(),
           params,
           result: sig.result.clone(),
           locals: 0,
@@ -206,6 +209,7 @@ impl Generated {
       let function = &mut b.generated.functions[index];
       function.locals = b.next;
       function.body = b.code;
+      function.hints = b.hints;
     }
     Ok(generated)
   }
@@ -237,6 +241,7 @@ impl Builder<'_, '_> {
         reg,
         ty: ty.clone(),
       };
+      self.hints.record(reg, ty);
       self.bind_pattern(sig.patterns[slot], traversal::Row::Item(value))?;
     }
     Ok(())

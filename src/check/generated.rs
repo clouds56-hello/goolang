@@ -90,6 +90,7 @@ impl Generated {
         python_method: false,
         python_error_formats: vec![],
         result_slots: vec![],
+        hints: Default::default(),
         params: sig.params[1..].to_vec(),
         result: sig.result.clone(),
         locals: result + 1,
@@ -129,6 +130,7 @@ impl Generated {
       python_method: false,
       python_error_formats: vec![],
       result_slots: vec![],
+      hints: Default::default(),
       params,
       result,
       locals: 0,
@@ -165,7 +167,9 @@ impl Generated {
         }
         let locals = b.next;
         let body = b.code;
+        let hints = b.hints;
         self.functions[index].locals = locals;
+        self.functions[index].hints = hints;
         self.functions[index].body = body;
       }
     }
