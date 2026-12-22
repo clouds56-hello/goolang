@@ -37,6 +37,8 @@ pub extern "C" fn result() -> *const u8 {
 #[derive(Serialize)]
 struct Artifacts {
   hir: hir::Program,
+  mir: Vec<String>,
+  mir_json: String,
   // Preserve exact integer constants and float bit patterns when the
   // browser offers the raw JSON for download.
   ir_json: String,
@@ -53,7 +55,7 @@ fn compile_source(bytes: &[u8], minor: u32) -> Result<Vec<u8>, String> {
   }
   let source = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
   let pkg = Package::single(source);
-  let (program, hir) = pkg.check_with_hir().map_err(|e| pkg.render(&e))?;
+  let (program, hir, mir) = pkg.check_with_mir().map_err(|e| pkg.render(&e))?;
   let version = format!("3.{minor}").parse()?;
   // A Python package can be checked and inspected even when it cannot run
   // in the browser. Likewise a portable program can have a non-Python ABI.
@@ -67,6 +69,8 @@ fn compile_source(bytes: &[u8], minor: u32) -> Result<Vec<u8>, String> {
   };
   let artifacts = Artifacts {
     hir,
+    mir: (0..mir.functions.len()).map(|id| mir.listing(id)).collect(),
+    mir_json: serde_json::to_string_pretty(&mir).map_err(|e| e.to_string())?,
     ir_json: serde_json::to_string_pretty(&program).map_err(|e| e.to_string())?,
     bytecode,
     pyc,

@@ -138,7 +138,7 @@
 .compact .results { border-top: 1px solid var(--panel-rule); height: 7.45rem; }
 .compact .results:has(#inspector:not([hidden])) { height: 17rem; }
 .result-head { min-height: 3rem; }
-.result-head [role="tablist"] { gap: 1.7rem; align-self: stretch; }
+.result-head [role="tablist"] { gap: 1.25rem; align-self: stretch; }
 .result-head button[role="tab"] {
   color: #a6b5cc;
   position: relative;
@@ -211,6 +211,17 @@
   outline-offset: -1px;
 }
 .hir-source:hover, .hir-source:focus-visible { background: #293e5c; }
+[data-mir] {
+  font: inherit;
+  padding: 0;
+  color: #ffc277;
+  border-radius: .2rem;
+  outline-offset: 1px;
+}
+[data-mir^="bb"] { color: #79c7ff; }
+[data-mir]:hover, [data-mir]:focus-visible { text-decoration: underline; }
+[data-mir].marked { background: #354c70; color: white; }
+[data-mir].marked[data-definition] { box-shadow: 0 0 0 1px #85bfff; }
 .compact #result[data-tab="output"] { padding-block: .97rem; }
 .playground { --wide: 85rem; --gutter: 4vw; padding-top: 2.65rem; }
 .playground h1 { font-size: 2.55rem; }
@@ -254,7 +265,7 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
   .file-select { gap: .35rem; }
   .run { margin-left: .35rem; }
   .actions { gap: 0; }
-  .result-head [role="tablist"] { gap: 1.35rem; }
+  .result-head [role="tablist"] { gap: 1rem; }
   #result { padding-inline: 1.1rem; }
 }
 @media (max-width: 920px) {
@@ -289,7 +300,7 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
   .compact .code-area { height: calc(8em * var(--line) + 2rem); }
   .compact .results { height: 6.55rem; }
   .result-head { min-height: 2.78rem; }
-  .result-head [role="tablist"] { gap: clamp(.6rem, 3vw, 1.12rem); }
+  .result-head [role="tablist"] { gap: clamp(.5rem, 2.3vw, .9rem); }
   .result-head button[role="tab"] { font-size: .875rem; }
   #result { padding: .95rem .85rem; gap: .4rem; }
   #inspector { padding: .58rem .7rem; }
@@ -299,7 +310,7 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
 }
 @media (max-width: 365px) {
   .result-head { padding-inline: .6rem .35rem; }
-  .result-head [role="tablist"] { gap: .55rem; }
+  .result-head [role="tablist"] { gap: .4rem; }
   .result-head .icon-button { width: 1.85rem; }
   .editor.compact, .editor.full { --size: max(.74rem, 3.67vw); }
   .toolbar { padding-inline: .6rem .35rem; gap: .1rem; }

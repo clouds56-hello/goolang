@@ -90,7 +90,7 @@ async function write(route: string, title: string, description: string, content:
 }
 
 await write("", "Goo", "Use Python libraries from Goo and compile packages to CPython bytecode, WebAssembly or native code.", home(examples, version));
-await write("playground/", "Playground", "Run Goo and inspect typed expressions, linked IR and CPython bytecode in your browser.", playground(examples));
+await write("playground/", "Playground", "Run Goo and inspect typed expressions, SSA control flow, linked IR and CPython bytecode in your browser.", playground(examples));
 await write("examples/", "Examples", "Try editable Goo examples for Python, types, collections and more.", gallery(examples));
 await write("start/", "Get started", "Build Goo, run your first program and import a Goo module from Python.", start());
 await write("docs/", "Documentation", "Goo language guides, standard library and compiler documentation.", listGuides());

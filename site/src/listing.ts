@@ -119,3 +119,27 @@ export function bytecode(source: string) {
   return escape(source).replace(/^(\s*\d+)( +)([A-Z0-9_]+)/gm,
     '<span class="syn-comment">$1</span>$2<span class="syn-call">$3</span>');
 }
+
+// Work on the compiler's plain text. Quoted data, including strings
+// that look like block labels or markup, stays a single escaped token.
+export function mirMarkup(source: string) {
+  return source.split("\n").map(line => {
+    let body = "";
+    let end = 0;
+    for (const token of line.matchAll(/"(?:\\.|[^"\\])*"|%\d+|(?<= )bb\d+\b/g)) {
+      const name = token[0];
+      const start = token.index;
+      const block = name.startsWith("bb");
+      // A type can itself be named bb1. Only a label at the start of
+      // a block or a terminator can name a control-flow destination.
+      if (name.startsWith('"')) continue;
+      if (block && start !== 2 && (!line.startsWith("    ") || line.startsWith("    %"))) continue;
+      body += highlight(line.slice(end, start));
+      end = start + name.length;
+      const definition = block ? start === 2 : line[end] === ":";
+      const label = block ? "Go to block" : "Find definition of";
+      body += `<button type="button" data-mir="${name}"${definition ? ' data-definition' : ''} title="${label} ${name}">${name}</button>`;
+    }
+    return body + highlight(line.slice(end));
+  }).join("\n");
+}

@@ -29,6 +29,8 @@ try {
   for (const { file, id, source, python, preview } of programs) {
     await Bun.write(resolve(dir, file), source);
     const ir = cli(["ir", file]);
+    const mir = cli(["mir", file]);
+    const graph = cli(["mir", "--json", file]);
     const hir = JSON.parse(cli(["hir", file]));
     assert.equal(hir.files[0], file);
     hir.files[0] = "main.goo";
@@ -40,6 +42,8 @@ try {
       const data = compile(source, minor);
       if ("error" in data) throw new Error(data.error);
       assert.deepEqual(data.hir, hir, "HIR mismatch for " + file);
+      assert.equal(data.mir.join("\n\n"), mir, "MIR mismatch for " + file);
+      assert.equal(data.mir_json, graph, "MIR graph mismatch for " + file);
       assert.equal(data.ir_json, ir, "IR mismatch for " + file);
       const pyc = `${id}_${minor}.pyc`;
       cli(["build", file, "-t", "python", "--python-version", "3." + minor, "-o", pyc]);
@@ -54,7 +58,7 @@ try {
       }
     }
   }
-  console.log(`CLI matches the browser compiler for ${programs.length} HIR and IR listings, ${modules} Wasm modules and ${bytecode} .pyc files.`);
+  console.log(`CLI matches the browser compiler for ${programs.length} HIR, MIR and IR listings, ${modules} Wasm modules and ${bytecode} .pyc files.`);
   for (const interpreter of Bun.argv.slice(2)) {
     const test = resolve(import.meta.dir, "../../tests/site_bytecode.py");
     const result = Bun.spawnSync([interpreter, "-I", test], { cwd: dir, stdout: "inherit", stderr: "inherit" });

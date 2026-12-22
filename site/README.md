@@ -36,15 +36,19 @@ The generator replaces the contents of `site/dist/`.
   files, preserves later amendments and links back to source. Complete Goo
   examples accepted by the compiler can open in the playground.
 - The [browser compiler](compiler/src/lib.rs) uses the same package checker,
-  HIR, IR and emitters as `goo`. The full playground opens in **HIR**.
+  HIR, MIR, IR and emitters as `goo`. The full playground opens in **HIR**.
   The build includes the typed trees for **Sum of squares**, **Choosing
   a sum** and **Gradual typing** so they appear before the compiler loads.
   In **Choosing a sum**, compare the targets of `cart.sum()` and
   `cart.::sum()` with the `std::iter::sum` label on the list. Edit the source and
   choose **Compile** to update the tree. Select an expression to highlight
-  it in the editor. Switch to **IR** or **Bytecode** to follow
+  it in the editor. Switch to **MIR**, **IR** or **Bytecode** to follow
   the same function through lowering. A dropped declaration remains
-  available in HIR. Both HIR and IR offer whole-package JSON downloads.
+  available in HIR. HIR, MIR and IR offer whole-package JSON downloads.
+  Open **Branches and loops** to see typed SSA values and block arguments.
+  Select a block label or value in MIR to locate its definition and
+  highlight every reference. The listing matches `goo mir` and the
+  download matches `goo mir --json`.
   To see a generic key requirement, open **Word counts**, choose **IR**
   and select `tally`. Its signature includes the inferred `where` clause.
   Raw JSON lists written and inferred requirements separately.

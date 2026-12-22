@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { compiler, decode, run, sourceLimit, type Artifacts } from "../src/compiler.ts";
-import { instructions, typedTree } from "../src/listing.ts";
+import { instructions, mirMarkup, typedTree } from "../src/listing.ts";
 
 const path = new URL("../dist/assets/compiler.wasm", import.meta.url);
 const module = await WebAssembly.compile(await Bun.file(path).arrayBuffer());
@@ -18,6 +18,25 @@ test("compiler loads without host imports and reports errors with spans", () => 
   expect("error" in result && result.error).toContain("expected i32, found bool");
   expect("error" in result && result.error).toContain("main.goo:1:");
   expect(compile("x".repeat(sourceLimit + 1))).toHaveProperty("error");
+});
+
+test("MIR and its JSON agree about the branch and loop parameters", async () => {
+  const source = await Bun.file(new URL("../examples/ssa.goo", import.meta.url)).text();
+  const data = checked(source);
+  expect(await run(data)).toBe("25\n");
+  expect(await run(checked(source.replace("limit = 9", "limit = 8")))).toBe("20\n");
+  const graph = JSON.parse(data.mir_json);
+  const { blocks } = graph.functions[graph.entry];
+  const main = data.mir[graph.entry];
+  expect(main).toMatch(/bb\d+\(%\d+: i32, %\d+: i32\):/);
+  expect(blocks.filter((b: { params: number[] }) => b.params.length === 2)).toHaveLength(1);
+  expect(data.mir).toEqual(checked(source, 12).mir);
+  const marked = mirMarkup('    %2: str = const "bb2 %1 <img src=x>"');
+  expect(marked).toContain('data-mir="%2" data-definition');
+  expect(marked.match(/<button/g)).toHaveLength(1);
+  expect(marked).toContain("&lt;img src=x&gt;");
+  const names = mirMarkup("  bb1(%2: bb1):\n    %3: bb1 = copy %2\n    goto bb1(%3)");
+  expect(names.match(/data-mir="bb1"/g)).toHaveLength(2);
 });
 
 test("public Python functions support inspection without a Wasm runtime", () => {
@@ -51,6 +70,7 @@ test("nullable examples run with the same types and return paths shown in HIR", 
   expect(typedTree(hir, advance).some(row => row.text.includes("Propagate !: i32"))).toBeTrue();
   const body = (name: string) => instructions(ir, ir.functions.findIndex(fn => fn.name === name));
   expect(body("advance")).toContain('Str "n is None"');
+  expect(propagation.mir[hir.functions[advance].linked_function!]).toContain(" = err %");
   expect(body("maybe_advance")).not.toContain("n is None");
   const failure = propagation.bytecode.find(fn => fn.name === "advance")!.body;
   expect(failure).toContain("RAISE_VARARGS");
@@ -136,9 +156,13 @@ test("HIR renders the selected declaration, coercions, defaults and inferred req
   expect(listing("unused")).toContain("Name n: i32 -> i32 | str");
 });
 
-test("raw and formatted IR keep exact float bits, complex components and strings", () => {
+test("raw and formatted MIR and IR keep exact float bits, complex components and strings", () => {
   const program = checked('fn main() { println(1.1, 2.2j, "01234567890123456789"); }');
   const listing = instructions(structuredClone(program.ir), 0);
+  expect(program.mir_json).toContain('"Float": 4607632778762754458');
+  expect(program.mir[0]).toContain("4607632778762754458");
+  expect(program.mir[0]).toContain("4612136378390124954");
+  expect(program.mir[0]).toContain('"01234567890123456789"');
   expect(program.ir_json).toContain('"Float": 4607632778762754458');
   expect(listing).toContain("Scalar Float 4607632778762754458");
   expect(listing).toContain("Scalar Complex 0, 4612136378390124954");

@@ -1,11 +1,11 @@
 import { decode, type Artifacts, type Request, type Response } from "./compiler.ts";
 import { defaultTab, type Example } from "./examples.ts";
 import { icon } from "./icons.ts";
-import { bytecode, entryDeclaration, instructions, treeMarkup, typedTree, type TypedRow } from "./listing.ts";
+import { bytecode, entryDeclaration, instructions, mirMarkup, treeMarkup, typedTree, type TypedRow } from "./listing.ts";
 import { highlight, lineNumbers } from "./syntax.ts";
 import { copy, get, notice } from "./ui.ts";
 
-const tabs = ["output", "hir", "ir", "bytecode"] as const;
+const tabs = ["output", "hir", "mir", "ir", "bytecode"] as const;
 type Tab = typeof tabs[number];
 
 function download(name: string, body: BlobPart) {
@@ -46,7 +46,7 @@ export function playground() {
   let tree: Artifacts["hir"] | undefined;
   let declaration: number | undefined;
   let linked: number | undefined;
-  const formats = { hir: "steps", ir: "steps" };
+  const formats = { hir: "steps", mir: "steps", ir: "steps" };
   let worker: Worker | undefined;
   let timer = 0;
   let busy = false;
@@ -106,16 +106,17 @@ export function playground() {
   function rebuildFunctionOptions() {
     if (!tree) return;
     const typed = active === "hir";
+    const bodies = artifacts?.ir.functions.slice(0, active === "mir" ? artifacts.mir.length : undefined) ?? [];
     const count = new Map<string, number>();
     for (const fn of tree.functions) count.set(fn.name, (count.get(fn.name) ?? 0) + 1);
     const options = typed
       ? tree.functions.map((fn, index) => ({ fn, index }))
         .sort((a, b) => a.fn.span.file - b.fn.span.file || a.fn.span.start - b.fn.span.start)
         .map(({ fn, index }) => new Option(count.get(fn.name)! > 1 ? fn.signature : fn.name, String(index)))
-      : (artifacts?.ir.functions ?? []).map((fn, index) => new Option(fn.name, String(index)));
-    const index = typed ? declaration : linked;
+      : bodies.map((fn, index) => new Option(fn.name, String(index)));
+    const index = typed ? declaration : linked !== undefined && linked < bodies.length ? linked : undefined;
     if (index === undefined && options.length) {
-      const missing = new Option(typed ? "Generated function" : "No linked body", "");
+      const missing = new Option(typed ? "Generated function" : linked !== undefined ? "Backend function" : "No linked body", "");
       missing.disabled = true;
       options.unshift(missing);
     }
@@ -124,6 +125,18 @@ export function playground() {
   }
 
   text.onclick = event => {
+    const symbol = (event.target as Element).closest<HTMLButtonElement>("[data-mir]")?.dataset.mir;
+    if (symbol) {
+      for (const token of text.querySelectorAll<HTMLButtonElement>("[data-mir]")) {
+        const selected = token.dataset.mir === symbol;
+        token.classList.toggle("marked", selected);
+        if (selected && token.hasAttribute("data-definition")) {
+          token.focus({ preventScroll: true });
+          token.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+      }
+      return;
+    }
     const row = (event.target as Element).closest<HTMLButtonElement>(".hir-source");
     if (!row) return;
     // Goo spans use UTF-8 bytes. Textarea selections use UTF-16 code units.
@@ -145,7 +158,8 @@ export function playground() {
     const hir = active === "hir";
     const hasFunctions = (hir ? tree : artifacts) && func.options.length > 0;
     const chosen = Number(func.value);
-    const listing = active === "ir" || hir;
+    const mir = active === "mir";
+    const listing = active === "ir" || hir || mir;
     const raw = listing && (format.value === "json" || !hasFunctions);
     const assembly = active === "bytecode";
     const label = busy ? "Stop" : inspect ? "Compile" : "Run";
@@ -168,11 +182,14 @@ export function playground() {
     else if (tree && hir && raw) body = JSON.stringify(tree, null, 2);
     else if (tree && active !== "output" && hasFunctions && !func.value && !raw) {
       info = true;
-      body = hir ? "This function was generated during lowering." : "This declaration was removed during linking.";
+      body = hir ? "This function was generated during lowering."
+        : mir && linked !== undefined ? "This function was generated after MIR lowering."
+        : "This declaration was removed during linking.";
     } else if (tree && hir) {
       rows = typedTree(tree, chosen);
       body = rows.map(row => row.text).join("\n");
-    } else if (artifacts && active === "ir") body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
+    } else if (artifacts && mir) body = raw ? artifacts.mir_json : artifacts.mir[chosen];
+    else if (artifacts && active === "ir") body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
     else if (artifacts && assembly) body = artifacts.bytecode[chosen]?.body ?? "No functions to display.";
     else {
       info = true;
@@ -184,6 +201,7 @@ export function playground() {
     const showCode = !error && !busy && !info && body.length <= 100_000;
     if (showCode && assembly) text.innerHTML = bytecode(body);
     else if (showCode && rows) text.innerHTML = treeMarkup(rows);
+    else if (showCode && mir && !raw) text.innerHTML = mirMarkup(body);
     else if (showCode && listing) text.innerHTML = highlight(body);
     else text.textContent = body;
     get("prompt").hidden = !!error || active !== "output";
@@ -192,9 +210,10 @@ export function playground() {
     if (save) {
       get("editor-hint").textContent = showCode && rows && text.querySelector(".hir-source")
         ? "Select a row to highlight its source."
+        : showCode && mir && !raw ? "Select a value or block to find its definition."
         : "Compiles in this tab. Your code stays here.";
       get("shortcut-action").textContent = "to " + label.toLowerCase();
-      const extension = hir ? "hir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
+      const extension = hir ? "hir.json" : mir ? "mir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
       const available = listing ? (hir ? tree : artifacts) : assembly ? artifacts?.pyc : artifacts?.wasm;
       save.hidden = busy || !!failure || !available;
       save.title = "Download ." + extension;
@@ -270,8 +289,8 @@ export function playground() {
 
   function activate(tab: Tab, inspect = true) {
     active = tab;
-    if (active === "hir" || active === "ir") {
-      format.options[0].text = active === "hir" ? "Typed tree" : "Instructions";
+    if (active === "hir" || active === "mir" || active === "ir") {
+      format.options[0].text = active === "hir" ? "Typed tree" : active === "mir" ? "Basic blocks" : "Instructions";
       format.setAttribute("aria-label", active.toUpperCase() + " format");
       format.value = formats[active];
     }
@@ -377,6 +396,7 @@ export function playground() {
     save.onclick = () => {
       if (active === "hir" && tree) download(selected.id + ".hir.json", JSON.stringify(tree, null, 2) + "\n");
       if (!artifacts) return;
+      if (active === "mir") download(selected.id + ".mir.json", artifacts.mir_json + "\n");
       if (active === "ir") download(selected.id + ".json", artifacts.ir_json + "\n");
       if (active === "bytecode" && artifacts.pyc) download(selected.id + ".pyc", decode(artifacts.pyc));
       if (active === "output" && artifacts.wasm) download(selected.id + ".wasm", decode(artifacts.wasm));
@@ -387,7 +407,7 @@ export function playground() {
     render();
   };
   format.onchange = () => {
-    if (active === "hir" || active === "ir") formats[active] = format.value;
+    if (active === "hir" || active === "mir" || active === "ir") formats[active] = format.value;
     render();
   };
   version.onchange = () => {
@@ -408,7 +428,7 @@ export function playground() {
   if (fromArticle && custom !== undefined) {
     selected = {
       id: "snippet", file: "main.goo", title: from.startsWith("rfcs/") ? "RFC " + from.split("/")[1] + " example" : "Guide example",
-      source: custom, summary: "Edit the example here. Run portable programs as WebAssembly or inspect their HIR, IR and CPython bytecode.",
+      source: custom, summary: "Edit the example here. Run portable programs as WebAssembly or inspect their HIR, MIR, IR and CPython bytecode.",
       guide: "", group: "", output: null,
     };
     examplesById.set(selected.id, selected);

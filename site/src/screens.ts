@@ -1,4 +1,4 @@
-import type { Example } from "./examples.ts";
+import { defaultTab, type Example } from "./examples.ts";
 import { action, icon } from "./icons.ts";
 import { motif, scene } from "./illustrations.ts";
 import { codeBlock, intro, repo } from "./layout.ts";
@@ -14,7 +14,7 @@ function editor(examples: Example[], compact = false) {
   const result = preview
     ? treeMarkup(typedTree(preview.hir, preview.declaration))
     : escape(initial.output ?? "");
-  const tabs = ["Output", "HIR", "IR", "Bytecode"];
+  const tabs = ["Output", "HIR", "MIR", "IR", "Bytecode"];
   const select = (id: string, label: string, options: string) =>
     `<label class="choice"><select id="${id}" aria-label="${label}">${options}</select>${icon("chevron", 16)}</label>`;
   return `<div class="editor ${compact ? "compact" : "full"}" data-editor>
@@ -135,7 +135,8 @@ export function playground(examples: Example[]) {
       <summary>How the playground works</summary>
       <p>Run executes a single Goo file as WebAssembly. The browser captures standard output and error. It has no Python interpreter, file access or command-line arguments. Python modules can still be compiled here.</p>
       <p>HIR stands for high-level intermediate representation. Its tree shows expressions with their types, conversions and resolved calls. Select a row to locate its source. Functions removed during linking remain visible here.</p>
-      <p>IR shows the instructions after lowering and linking. Choose a function or select Raw JSON for the whole package in either view.</p>
+      <p>MIR shows control flow before the compiler reuses local slots. Each value such as <code>%3</code> has a single definition. Select a value to find its definition or a block such as <code>bb2</code> to follow a branch. Try <a href="?example=ssa">Branches and loops</a>.</p>
+      <p>IR shows the instructions after slot allocation. In HIR, MIR and IR you can choose a function or select Raw JSON for the whole package.</p>
       <p>Bytecode shows the CPython instructions for each compiled function, with byte offsets. Inline caches, module setup and Python wrappers are omitted from the listing. The downloadable .pyc contains the full module. Match the selected CPython version to your interpreter.</p>
       <p>Files are limited to 32 KiB, with 64 KiB of printed output. Use the <a href="../start/">Goo CLI</a> for larger packages.</p>
     </details>
@@ -160,7 +161,7 @@ export function gallery(examples: Example[]) {
         <div class="sample-label">${item.group} <span>${item.file}</span></div>
         <h2><a class="sample-link" href="../playground/?example=${item.id}">${escape(item.title)}</a></h2>
         <p>${escape(item.summary)}</p>
-        <span class="open">${item.preview ? icon("cpu", 17) + "Inspect HIR" : item.python ? icon("cpu", 17) + "Inspect bytecode" : icon("terminal", 17) + "Open in playground"}</span>
+        <span class="open">${defaultTab(item) === "mir" ? icon("cpu", 17) + "Inspect MIR" : item.preview ? icon("cpu", 17) + "Inspect HIR" : item.python ? icon("cpu", 17) + "Inspect bytecode" : icon("terminal", 17) + "Open in playground"}</span>
       </div>
     </article>`).join("")}</div>
     <div id="none" class="empty" hidden>No matching examples. <button type="button" class="text-link">Clear filters</button></div>

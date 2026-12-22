@@ -117,7 +117,10 @@ async function testEditor(page: Page) {
   const examples: Example[] = JSON.parse((await page.textContent("#examples"))!);
   for (const example of examples) {
     await page.selectOption("#example", example.id);
-    if (example.preview) {
+    if (example.id === "ssa") {
+      assert.match(await finish(page), /goto bb\d+\(%\d+, %\d+\)/);
+      await page.click("#tab-output");
+    } else if (example.preview) {
       assert.match(await finish(page), /fn .*\(/, example.file);
       assert.equal(await page.locator("#tab-hir").getAttribute("aria-selected"), "true");
       await page.click(example.python ? "#tab-bytecode" : "#tab-output");
@@ -131,6 +134,8 @@ async function testEditor(page: Page) {
     }
     await page.click("#tab-hir");
     assert.match(await finish(page), /fn .*\(/, example.file);
+    await page.click("#tab-mir");
+    assert.match(await finish(page), /bb0\(%0: env\)/, example.file);
     await page.click("#tab-ir");
     await page.selectOption("#format", "json");
     const raw = JSON.parse(await finish(page));
@@ -220,6 +225,8 @@ pub fn offset(n: i32) -> (i32) => i32 { x => x + n }`;
   const selection = await page.locator("#source").evaluate((el: HTMLTextAreaElement) =>
     el.value.slice(el.selectionStart, el.selectionEnd));
   assert.equal(selection, "a + b");
+  await page.click("#tab-mir");
+  assert.match(await finish(page), /removed during linking/);
   await page.click("#tab-ir");
   assert.match(await finish(page), /removed during linking/);
   await page.selectOption("#function", { label: "main" });
@@ -255,6 +262,57 @@ fn main() { println(choose(1), choose("go")); }`);
   await page.click("#run");
   assert.match(await finish(page), /fn shared\(/);
   console.log("Checked HIR source selection, downloads, dispatch and linked functions.");
+}
+
+async function testMir(page: Page) {
+  await page.goto(root + "playground/?example=ssa");
+  const listing = await finish(page);
+  const loop = listing.match(/(bb\d+)\((%\d+): i32, %\d+: i32\):/)!;
+  assert.equal(await page.locator("#tab-mir").getAttribute("aria-selected"), "true");
+  for (const symbol of loop.slice(1)) {
+    const tokens = page.locator('[data-mir="' + symbol + '"]');
+    await tokens.last().click();
+    assert.equal(await page.locator("[data-mir][data-definition]:focus").textContent(), symbol);
+    assert.equal(await page.locator("[data-mir].marked").count(), await tokens.count());
+  }
+  await page.selectOption("#format", "json");
+  const json = await finish(page);
+  assert.equal(new TextDecoder().decode(await download(page, "ssa.mir.json")), json + "\n");
+  const graph = JSON.parse(json);
+  assert.equal(graph.functions[graph.entry].name, "main");
+  await page.locator("#tab-mir").press("ArrowLeft");
+  assert.match(await finish(page), /fn main\(/);
+  await page.locator("#tab-hir").press("ArrowRight");
+  assert.equal(await finish(page), json);
+  await page.selectOption("#format", "steps");
+  assert.equal(await finish(page), listing);
+
+  await page.goto(root + "playground/?example=saved_result&tab=mir");
+  await finish(page);
+  await page.selectOption("#function", { label: "delayed" });
+  assert.match(await finish(page), /call @read[\s\S]*finished reading[\s\S]*branch_result[\s\S]*propagate_err/);
+  await page.click("#tab-bytecode");
+  assert.match(await finish(page), /RERAISE/);
+  await page.click("#tab-mir");
+  assert.match(await finish(page), /fn delayed/);
+  await page.fill("#source", `fn even(n: i32) -> bool { n == 0 || odd(n - 1) }
+fn odd(n: i32) -> bool { n != 0 && even(n - 1) }
+fn main() { println(even(4)); }`);
+  await page.click("#tab-ir");
+  await finish(page);
+  const worker = await page.locator("#function option").filter({ hasText: "$tail_group" }).innerText();
+  await page.selectOption("#function", { label: worker });
+  await page.click("#tab-mir");
+  assert.match(await finish(page), /generated after MIR/);
+  await page.click("#tab-ir");
+  assert((await finish(page)).includes(worker));
+  await page.goto(root + "playground/?example=ssa&tab=mir#code=" + encodeURIComponent('fn main() { println("<img> bb2 %4"); }'));
+  assert.match(await finish(page), /Press Compile/);
+  assert.equal(page.workers().length, 0);
+  await page.click("#run");
+  assert.match(await finish(page), /"<img> bb2 %4"/);
+  assert.equal(await page.locator('#result-text img, [data-mir="bb2"]').count(), 0);
+  console.log("Checked MIR definitions, control flow, JSON, tail workers and propagation.");
 }
 
 async function testLibrary(page: Page) {
@@ -313,7 +371,7 @@ async function testLibrary(page: Page) {
 async function testLayout(page: Page) {
   for (const width of [320, 390, 768, 880, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ["", "playground/", "playground/?example=tensors", "playground/?example=add&tab=hir", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+    for (const route of ["", "playground/", "playground/?example=ssa", "playground/?example=tensors", "playground/?example=add&tab=hir", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);
       if (route.startsWith("playground")) await finish(page);
@@ -348,7 +406,7 @@ async function testLayout(page: Page) {
   await page.getByRole("link", { name: "Features" }).click();
   assert(page.url().endsWith("#features"));
   assert(!await page.locator("#navigation").isVisible());
-  console.log("Checked ten routes at six viewport widths, mobile navigation and theme persistence.");
+  console.log("Checked eleven routes at six viewport widths, mobile navigation and theme persistence.");
 }
 
 try {
@@ -364,6 +422,7 @@ try {
     });
     await testEditor(page);
     await testHir(page);
+    await testMir(page);
     await testLibrary(page);
     await testLayout(page);
     assert.deepEqual(issues, []);

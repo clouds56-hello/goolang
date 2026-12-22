@@ -46,6 +46,9 @@ export interface Artifacts {
     }[];
     type_requirements?: TypeRequirements[];
   };
+  // MIR functions use the linked IDs before backend-only workers are added.
+  mir: string[];
+  mir_json: string;
   ir_json: string;
   ir: {
     functions: CheckedFunction[];
