@@ -67,6 +67,22 @@ pub fn checked(manager: PyObject) -> i32 {
   42
 }
 
+#[python(raises)]
+pub fn checked_exit(manager: PyObject, call: PyObject, observe: PyObject) -> Result<int, PyObject> {
+  with manager {
+    let saved = PyObject::attempt(() => call()$int);
+    observe(saved.is_err());
+    return saved! + 1n;
+  }
+  -1n
+}
+
+#[python(raises)]
+pub fn unchecked_exit(manager: PyObject, call: PyObject) -> Result<int, PyObject> {
+  with manager { return call()$int; }
+  -1n
+}
+
 struct Stage { record: PyObject, id: i32 }
 
 impl Stage {

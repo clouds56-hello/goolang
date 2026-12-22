@@ -302,6 +302,7 @@ pub(crate) fn builtin_types() -> BTreeMap<String, Ty> {
     ("bytes".into(), Ty::Bytes),
     ("None".into(), Ty::NoneType),
     ("NoneType".into(), Ty::NoneType),
+    ("NoneError".into(), Ty::none_error()),
     ("range".into(), Ty::Range),
     ("bytearray".into(), Ty::ByteArray),
     ("memoryview".into(), Ty::MemoryView),
@@ -426,7 +427,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     type_arity,
     data_requirements: BTreeMap::new(),
     type_defaults: BTreeMap::new(),
-    structs: BTreeMap::new(),
+    structs: BTreeMap::from([("NoneError".into(), vec![])]),
     interfaces: BTreeMap::new(),
     enums: BTreeMap::from([
       (

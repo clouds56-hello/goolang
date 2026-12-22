@@ -167,6 +167,55 @@ fn reject_errors_in_unused_functions_and_local_scopes() {
 }
 
 #[test]
+fn result_lifting_is_confined_to_return_values() {
+  for (source, message) in [
+    (
+      "fn f() { let r: Result<i32, str> = 1; }",
+      "expected Result<i32, str>, found i32",
+    ),
+    (
+      "fn take(r: Result<i32, str>) {} fn f() { take(1); }",
+      "expected Result<i32, str>, found i32",
+    ),
+    (
+      "fn f() -> Result<i32, str> { let x: Result<i32, str> = 1; x }",
+      "expected Result<i32, str>",
+    ),
+    (
+      "fn f() -> Result<i32, str> { [1] }",
+      "expected i32, found [i32]",
+    ),
+    (
+      "fn f() -> Result<i32, str> { Result::Err(1) }",
+      "expected str, found i32",
+    ),
+    (
+      "fn f(x: Result<i32, str>) -> i32? { x! }",
+      "cannot propagate",
+    ),
+    (
+      "fn f(x: i32?) -> Result<i32, str> { x! }",
+      "cannot propagate",
+    ),
+    (
+      "fn f() -> Result<int, str> { return; }",
+      "expected int, found None",
+    ),
+  ] {
+    let pkg = Package::single(source);
+    let err = pkg.check().expect_err(source);
+    assert!(
+      err.message.contains(message),
+      "{source}: {}",
+      pkg.render(&err)
+    );
+    if source.contains("x: i32?") {
+      assert!(err.help.as_ref().is_some_and(|s| s.contains("ok_or")));
+    }
+  }
+}
+
+#[test]
 fn type_arguments_and_propagation_must_be_consistent() {
   for (source, error) in [
     ("fn f(x: Option<int>) -> Option<int> { x? }", "postfix `!`"),
@@ -2088,7 +2137,7 @@ fn fallible_iteration_checks_signatures_even_without_rows() {
     ),
     (
       "let v: Result<i32, str> = [1].try_fold(0,(a,b)=>Option::Some(a));",
-      "expected Result<i32, str>, found i32 | None",
+      "expected i32, found i32 | None",
     ),
     (
       "let x: Option<str> = [1].try_map(n=>Option::Some(n));",

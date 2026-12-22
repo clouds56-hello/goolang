@@ -1,0 +1,152 @@
+//! Result is a tagged enum in every value position. Only the paths that
+//! actually supply a function result can introduce a success implicitly.
+
+use super::*;
+
+impl Builder<'_, '_> {
+  pub(super) fn return_hint<'t>(&self, expr: &Expr, target: &'t Ty) -> Hint<'t> {
+    use ExprKind as E;
+    let (success, _) = target.result_parts().unwrap();
+    match &expr.value {
+      E::If(_, _, Some(_)) | E::Match(..) | E::Loop(..) => return Hint::Returning(target),
+      E::Block(block) if block.tail.is_some() || !block.stmts.is_empty() => {
+        return Hint::Returning(target);
+      }
+      _ => {}
+    }
+    // Constructors can need both parameters even when their single
+    // argument is an empty literal. A call that already returns Result
+    // can similarly need context for its generic parameters or callback.
+    if let Some(call) = expr.value.call_site() {
+      if let E::Variant(path, _) = &call.callee.value
+        && self
+          .env
+          .lookup_type(&path.name)
+          .is_some_and(|ty| ty.result_parts().is_some())
+      {
+        return Hint::Value(Some(target));
+      }
+      if related::Preview::new(self)
+        .receiver(expr)
+        .is_some_and(|ty| ty.result_parts().is_some() && ty != *success)
+      {
+        return Hint::Value(Some(target));
+      }
+    }
+    Hint::Value(Some(success))
+  }
+
+  pub(super) fn finish_value(&mut self, value: Value, hint: Hint<'_>, span: Span) -> Result<Value> {
+    let Hint::Returning(target) = hint else {
+      return self.coerce(value, hint.known(), span);
+    };
+    if value.ty == *target || value.ty == Ty::Never {
+      return Ok(value);
+    }
+    let (success, error) = target.result_parts().unwrap();
+    if let Some((ok, err)) = value.ty.result_parts()
+      && value.ty != *success
+      && !matches!(success, Ty::Union(members) if members.contains(&value.ty))
+    {
+      // Widen only the active field. A narrower error union can have
+      // different tag numbers even though the outer Err tag is stable.
+      let tag = self.op(Op::Field(value.reg, 0));
+      let payload = self.op(Op::Field(value.reg, 1));
+      let dest = self.new_reg();
+      let mut arm = |from: &Ty, to: &Ty| {
+        self
+          .region(|b| {
+            let item = Value {
+              reg: payload,
+              ty: from.clone(),
+            };
+            let item = b.coerce(item, Some(to), span)?;
+            b.emit(Inst::Set(dest, Op::Pack(vec![tag, item.reg])));
+            Ok(())
+          })
+          .map(|(code, ())| code)
+      };
+      let yes = arm(err, error)?;
+      let no = arm(ok, success)?;
+      self.emit(Inst::If(tag, yes, no));
+      return Ok(Value {
+        reg: dest,
+        ty: target.clone(),
+      });
+    }
+    let payload = self.coerce(value, Some(success), span)?;
+    let tag = self.op(Op::Int(0));
+    Ok(self.value(target.clone(), Op::Pack(vec![tag, payload.reg])))
+  }
+
+  pub(super) fn propagate(&mut self, inner: &Expr, span: Span) -> Result<Value> {
+    let input = self.expr(inner, None)?;
+    if input.ty == Ty::Never {
+      return Ok(input);
+    }
+    let Some(source) = input.ty.outcome() else {
+      return Err(
+        span
+          .error(format!("cannot propagate {} with `!`", input.ty))
+          .help("Use `!` on a nullable value or a Result."),
+      );
+    };
+    let Some(ret) = self.ret.clone() else {
+      return Err(
+        span
+          .error("`!` requires a known Option or Result return type")
+          .help("Declare the lambda result, for example `(x: i32?) -> i32? { x! + 1 }`."),
+      );
+    };
+    let mismatch = || {
+      span.error(format!(
+        "cannot propagate {} from a function returning {ret}",
+        input.ty
+      ))
+    };
+    let Some(target) = ret.outcome() else {
+      return Err(mismatch());
+    };
+    let (failure, ()) = self.region(|b| {
+      let reg = match (source.error, target.error) {
+        (None, None) => {
+          let absent = b.option_none(&target.success);
+          b.op(absent)
+        }
+        (Some(_), None) => return Err(mismatch().help(
+          "Return a compatible Result, or explicitly discard the error with `.ok()!`."
+        )),
+        (Some(from), Some(to)) if from == to => input.reg,
+        (from, Some(to)) => {
+          let value = match from {
+            Some(ty) => b.value(ty.clone(), Op::Field(input.reg, 1)),
+            None => b.value(Ty::none_error(), Op::Pack(vec![])),
+          };
+          let error = b.coerce(value, Some(to), span).map_err(|err| {
+            if from.is_none() {
+              mismatch().help(format!(
+                "NoneError does not fit {to}. Include NoneError in the error type or choose an error with `.ok_or(error)!`."
+              ))
+            } else {
+              mismatch().help(err.message)
+            }
+          })?;
+          let tag = b.op(Op::Int(1));
+          b.op(Op::Pack(vec![tag, error.reg]))
+        }
+      };
+      b.emit(Inst::Return(reg));
+      Ok(())
+    })?;
+    if input.ty == Ty::NoneType {
+      self.code.extend(failure);
+      return Ok(Value::never());
+    }
+    let failed = self.failure_test(input.reg, &source);
+    self.emit(Inst::If(failed, failure, vec![]));
+    Ok(Value {
+      reg: self.success_payload(input.reg, &source),
+      ty: source.success,
+    })
+  }
+}

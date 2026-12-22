@@ -156,7 +156,34 @@ def check(path):
   def fail(*args):
     raise LookupError("missing")
 
+  # A captured failure leaves the manager by ordinary return. The outer
+  # Python export raises it after cleanup, with the original traceback.
+  failure = LookupError("captured")
+
+  def raise_saved():
+    raise failure
+
+  assert api.checked_exit(b, lambda: 6, events.append) == 7
+  assert events == [("enter", 2), False, ("exit", 2, None)]
+  events.clear()
   b.suppress = True
+  try:
+    api.checked_exit(b, raise_saved, events.append)
+  except LookupError as error:
+    assert error is failure
+    trace = error.__traceback__
+    while trace.tb_next:
+      trace = trace.tb_next
+    assert trace.tb_frame.f_code is raise_saved.__code__
+    del trace
+  else:
+    raise AssertionError("manager suppressed a returned Result")
+  failure.__traceback__ = None
+  assert events == [("enter", 2), True, ("exit", 2, None)]
+  events.clear()
+  assert api.unchecked_exit(b, fail) == -1
+  assert events == [("enter", 2), ("exit", 2, LookupError)]
+  events.clear()
   assert api.nested(a, b, fail) == 1
   assert events[-2:] == [("exit", 2, LookupError), ("exit", 1, None)]
   b.suppress = False

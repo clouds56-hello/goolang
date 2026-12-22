@@ -169,48 +169,6 @@ impl<'p> Builder<'p, '_> {
     Ok(value)
   }
 
-  pub(super) fn propagate(&mut self, inner: &Expr, span: Span) -> Result<Value> {
-    let input = self.expr(inner, None)?;
-    if self.ret.is_none() && input.ty.outcome().is_some() {
-      return Err(span.error("`!` requires a known Option or Result return type")
-        .help("Declare the lambda result, for example `(x: Option<i32>) -> Option<i32> { Option::Some(x! + 1) }`."));
-    }
-    let Some(ret) = &self.ret else {
-      return Err(
-        span.error("`!` requires an Option or Result operand and a matching return type"),
-      );
-    };
-    let Some((source, target)) = input
-      .ty
-      .outcome()
-      .zip(ret.outcome())
-      .filter(|(source, target)| source.error == target.error)
-    else {
-      return Err(span.error(format!(
-        "cannot propagate {} from a function returning {ret}",
-        input.ty
-      )));
-    };
-    let nullable = target.error.is_none();
-    let output = target.success;
-    let tag = self.failure_test(input.reg, &source);
-    let (failure, ()) = self.scoped(|b| {
-      let reg = if nullable {
-        let absent = b.option_none(&output);
-        b.op(absent)
-      } else {
-        input.reg
-      };
-      b.emit(Inst::Return(reg));
-    });
-    self.emit(Inst::If(tag, failure, vec![]));
-    let reg = self.success_payload(input.reg, &source);
-    Ok(Value {
-      reg,
-      ty: source.success,
-    })
-  }
-
   pub(super) fn variant_info(&self, ty: &Ident, variant: &Ident) -> Result<(Ty, usize, Vec<Ty>)> {
     let Some(resolved) = self.env.lookup_type(ty) else {
       return Err(self.env.unknown_item(ty, "enum"));

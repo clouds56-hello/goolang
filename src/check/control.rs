@@ -43,7 +43,7 @@ impl Builder<'_, '_> {
       Value::never()
     } else {
       let unit = self.unit();
-      self.coerce(unit, expected.known(), block.span)?
+      self.finish_value(unit, expected, block.span)?
     };
     self.vars = saved;
     if let Some(facts) = &mut self.generated.inspection {
@@ -90,11 +90,12 @@ impl Builder<'_, '_> {
             .error("`return` in a lambda needs a known result type")
             .help("Declare the result on the lambda, for example `(x: i32) -> i32 { return x; }`.")
         })?;
+        let hint = Hint::returning(Some(&ty));
         let val = if let Some(e) = expr {
-          self.expr_at(e, Hint::Value(Some(&ty)), true)?
+          self.expr_at(e, hint, true)?
         } else {
           let unit = self.unit();
-          self.coerce(unit, Some(&ty), stmt.span)?
+          self.finish_value(unit, hint, stmt.span)?
         };
         if val.ty != Ty::Never {
           self.emit(Inst::Return(val.reg));

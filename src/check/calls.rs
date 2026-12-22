@@ -472,7 +472,7 @@ impl Builder<'_, '_> {
         outer: true,
       });
     }
-    let output = Hint::Value(ret.as_ref());
+    let output = Hint::returning(ret.as_ref());
     let value = match body {
       LambdaBody::Expression(expr) => b.expr_at(expr, output, ret.is_some())?,
       LambdaBody::Block { body, .. } => b.block(body, output, true)?,

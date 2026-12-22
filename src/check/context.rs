@@ -43,6 +43,9 @@ impl Selector {
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),
+  // Only a path delivering this expression to a Result return may lift
+  // a success. Its arguments and intermediate bindings are ordinary values.
+  Returning(&'a Ty),
   // Forward the explicit check to each value-producing path only.
   Ascribe(&'a Ty),
   Shape(&'a Ty),
@@ -56,10 +59,17 @@ pub(super) enum Hint<'a> {
 }
 
 impl<'a> Hint<'a> {
+  pub(super) fn returning(ty: Option<&'a Ty>) -> Self {
+    match ty {
+      Some(ty) if ty.result_parts().is_some() => Self::Returning(ty),
+      _ => Self::Value(ty),
+    }
+  }
+
   pub(super) fn known(self) -> Option<&'a Ty> {
     match self {
       Self::Value(ty) => ty,
-      Self::Ascribe(ty) => Some(ty),
+      Self::Ascribe(ty) | Self::Returning(ty) => Some(ty),
       // A dictionary lookup knows both components. Keep them together
       // through control flow, then let the producing literal type its keys.
       Self::Shape(ty @ Ty::Dict(..)) => Some(ty),
@@ -179,7 +189,7 @@ impl<'a> Hint<'a> {
   /// After one branch produces a value, the others must match it.
   pub(super) fn or(self, other: Option<&'a Ty>) -> Self {
     match (self, other) {
-      (Self::Value(Some(_)) | Self::Ascribe(_), _) | (_, None) => self,
+      (Self::Value(Some(_)) | Self::Ascribe(_) | Self::Returning(_), _) | (_, None) => self,
       (_, ty) => Self::Value(ty),
     }
   }

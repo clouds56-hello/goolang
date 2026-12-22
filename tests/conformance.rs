@@ -611,6 +611,8 @@ mod ascription;
 
 #[path = "conformance/result_context.rs"]
 mod result_context;
+#[path = "conformance/result_returns.rs"]
+mod result_returns;
 #[path = "conformance/specialization.rs"]
 mod specialization;
 

@@ -23,6 +23,7 @@ mod patterns;
 mod python;
 mod related;
 mod requirements;
+mod returns;
 mod sequences;
 mod text;
 mod traversal;
@@ -94,7 +95,7 @@ pub fn check(module: &Module) -> Result<Program> {
 
 pub(crate) fn prelude_module(name: &str) -> Option<&'static str> {
   match name {
-    "None" | "NoneType" | "Option" | "Result" => Some("core"),
+    "None" | "NoneType" | "NoneError" | "Option" | "Result" => Some("core"),
     _ => Builder::operation_module(name),
   }
 }
@@ -127,7 +128,7 @@ fn declarations(
         b.value(sig.result.clone(), Op::Host(*host, args))
       }
       Some(FunctionBinding::Python(target)) => b.python_binding(target, sig)?,
-      None => b.block(sig.body, Hint::Value(Some(result)), true)?,
+      None => b.block(sig.body, Hint::returning(Some(result)), true)?,
     };
     if value.ty != Ty::Never {
       b.emit(Inst::Return(value.reg));
@@ -570,13 +571,17 @@ impl<'p, 'a> Builder<'p, 'a> {
     if let Hint::Ascribe(target) = expected {
       return self.ascribe(expr, target, expr.span);
     }
-    let literal = context::literal(&expr.value, expected.known());
+    let context = match expected {
+      Hint::Returning(ty) => self.return_hint(expr, ty),
+      _ => expected,
+    };
+    let literal = context::literal(&expr.value, context.known());
     let fields = if literal.is_none() {
       self.shared_fields(expr)
     } else {
       None
     };
-    let hint = match expected {
+    let hint = match context {
       Hint::Value(_) => Hint::Value(literal.or(fields.as_ref())),
       Hint::Shape(ty @ Ty::Dict(..)) => self.lookup_shape(expr, ty),
       // Check a block's declarations first. An overloaded initializer
@@ -591,7 +596,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     };
     let value = self.lower_expr(expr, hint, tail)?;
     self.require_type(&value.ty, expr.span)?;
-    let value = self.coerce(value, expected.known(), expr.span)?;
+    let value = self.finish_value(value, expected, expr.span)?;
     if let Some(facts) = &mut self.generated.inspection {
       facts.coercion(expr, &value.ty, self.generics);
     }

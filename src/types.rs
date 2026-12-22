@@ -147,6 +147,10 @@ impl Ty {
     Self::Enum("Result".into(), vec![success, error])
   }
 
+  pub(crate) fn none_error() -> Self {
+    Self::Struct("NoneError".into(), vec![])
+  }
+
   pub(crate) fn result_parts(&self) -> Option<(&Ty, &Ty)> {
     let Self::Enum(key, args) = self else {
       return None;

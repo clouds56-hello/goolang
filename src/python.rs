@@ -126,19 +126,11 @@ fn emit_module(
   module.link_files(program)?;
   let callbacks = program.python_callbacks();
   if let Some(imports) = &program.python_imports {
-    for name in ["repr", "isinstance", "issubclass", "callable"] {
+    // An attempt can occur under any branch, loop or manager. Bind
+    // Exception before a Python import or public name can shadow it.
+    for name in ["repr", "isinstance", "issubclass", "callable", "Exception"] {
       module.load_name(name);
       module.store_name(&format!("${name}"));
-    }
-    // A binding has one outer recovery boundary. Save the built-in
-    // before a Python import or public Goo name can shadow it.
-    if program.functions.iter().any(|f| {
-      f.body
-        .iter()
-        .any(|i| matches!(i, crate::ir::Inst::TryPython { .. }))
-    }) {
-      module.load_name("Exception");
-      module.store_name("$Exception");
     }
     for path in imports {
       module.import_python(path);
