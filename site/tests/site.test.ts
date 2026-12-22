@@ -95,3 +95,10 @@ test("Goo macro calls and Python comments use different highlighting", () => {
   expect(highlight("#[trace]")).not.toContain("syn-comment");
   expect(highlight(code, "python")).toBe('<span class="syn-comment">#debug(42) + 1</span>');
 });
+
+test("nullable syntax highlights safe access and propagation separately", () => {
+  const code = highlight("fn label(u: User?) -> str? { u?.name! }");
+  for (const op of ["?", "?.", "!"]) {
+    expect(code).toContain(`<span class="syn-op">${op}</span>`);
+  }
+});

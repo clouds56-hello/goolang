@@ -1,0 +1,14 @@
+struct User { name: str }
+
+fn welcome(user: User?) -> str {
+  let label = user?.name?.upper();
+  "Hello, " + label.unwrap_or("guest")
+}
+
+fn main() {
+  let visitor: Option<User> = None;
+  let member: User | None = User { name: "Lin" };
+  println(None.is_none(), () == None, Some(None).is_none());
+  println(welcome(visitor));
+  println(welcome(member));
+}

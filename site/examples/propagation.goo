@@ -1,0 +1,14 @@
+fn advance(n: i32?) {
+  n! + 1
+}
+
+fn maybe_advance(n: i32?) -> i32? {
+  n! + 1
+}
+
+fn main() {
+  let saved = advance(None);
+  println("Saved", saved);
+  println("Nullable", maybe_advance(None));
+  println("Success", advance(41), maybe_advance(41));
+}

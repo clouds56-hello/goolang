@@ -28,6 +28,34 @@ test("public Python functions support inspection without a Wasm runtime", () => 
   expect(data.pyc).toBeTruthy();
 });
 
+test("nullable examples run with the same types and return paths shown in HIR", async () => {
+  const sample = async (name: string) => {
+    const file = new URL(`../examples/${name}.goo`, import.meta.url);
+    return checked(await Bun.file(file).text());
+  };
+  const nullable = await sample("nullable");
+  expect(await run(nullable)).toBe("true true true\nHello, guest\nHello, LIN\n");
+  const welcome = nullable.hir.functions.findIndex(fn => fn.name === "welcome");
+  const access = typedTree(nullable.hir, welcome).filter(row => row.text.includes("SafeAccess ?."));
+  expect(access).toHaveLength(2);
+
+  const propagation = await sample("propagation");
+  expect(await run(propagation)).toBe(
+    "Saved Result::Err(NoneError {})\nNullable None\nSuccess Result::Ok(42) 42\n",
+  );
+  const { hir } = propagation;
+  const advance = hir.functions.findIndex(fn => fn.name === "advance");
+  expect(hir.functions[advance].result).toBe("Result<i32, NoneError>");
+  expect(hir.functions.find(fn => fn.name === "maybe_advance")?.result).toBe("i32 | None");
+  expect(typedTree(hir, advance).some(row => row.text.includes("Propagate !: i32"))).toBeTrue();
+
+  const transparent = await sample("transparent");
+  expect(await run(transparent)).toBe(
+    "Input::Text(\"tea\") tea\nInput::Binary(b'coffee') coffee\nInput::Empty missing\n",
+  );
+  expect(transparent.hir.functions.find(fn => fn.name === "read")?.params[0].ty).toBe("Input");
+});
+
 test("HIR distinguishes additions and retains the original source spans", () => {
   const source = `
     pub fn add(a, b) { a + b }

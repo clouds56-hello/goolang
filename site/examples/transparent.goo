@@ -1,0 +1,17 @@
+#[transparent]
+enum Input { Text(str), Binary(bytes), Empty }
+
+fn read(input: Input) -> str {
+  match input {
+    Input::Text(text) => text,
+    Input::Binary(data) => data.decode(),
+    Input::Empty => "missing",
+  }
+}
+
+fn main() {
+  let batch: [Input] = ["tea", b"coffee", None];
+  for input in batch {
+    println(input, input.read());
+  }
+}
