@@ -65,8 +65,9 @@ is invalid. Use `PyObject` for the error. Convert it to text with
   such as `py::int` is looked up on each call inside the boundary.
 - Protect the member lookup, conversion of the already evaluated inputs
   for Python, the call and the checked return. On success return
-  `Result::Ok(value)`. For `()` discard the Python return and use the
-  unit value. A Python `None` result still follows the declared type.
+  `Result::Ok(value)`. For `()` and `None` check that Python returned
+  `None`. To discard an arbitrary success use `.map(_ => ())` on a
+  `Result<PyObject, PyObject>`.
 - An exception matching Python's `except Exception` becomes
   `Result::Err(error)` with the original exception object as a
   `PyObject`. This includes Python exceptions raised by the exact return

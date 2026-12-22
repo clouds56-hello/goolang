@@ -9,10 +9,9 @@ const ADAPTER: &str = "$python_callable";
 
 pub(crate) fn result_op(value: Reg, ty: &Ty, name: &str) -> Option<Op> {
   let message = match ty {
-    Ty::Unit => return Some(Op::Unit),
+    Ty::NoneType => format!("{name} must return None"),
     Ty::PyObject => return None,
     Ty::I32 => format!("{name} must return an exact Python int for Goo i32"),
-    Ty::NoneType => format!("{name} must return None"),
     ty if ty.is_python() => format!("{name} must return {ty}"),
     Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Union(_) => {
       format!("{name} must return {ty}")
@@ -30,7 +29,7 @@ pub(crate) fn validate(params: &[Ty], result: &Ty, span: Span) -> Result<(), Dia
   for ty in params {
     pyi::argument(ty, span)?;
   }
-  if *result != Ty::Unit && !pyi::checked_value(result) {
+  if !pyi::checked_value(result) {
     return Err(span.error(format!("unsupported Python callable result `{result}`")));
   }
   Ok(())
@@ -58,7 +57,13 @@ pub(crate) fn adapter(params: &[Ty], result: &Ty, span: Span) -> Function {
     Inst::Set(function, Op::Field(0, 1)),
     Inst::Set(value, Op::Python(Box::new(call))),
   ];
-  if let Some(check) = result_op(value, result, "Python callable") {
+  // A callback used for its effects can return any Python value.
+  let check = if *result == Ty::NoneType {
+    Some(Op::Unit)
+  } else {
+    result_op(value, result, "Python callable")
+  };
+  if let Some(check) = check {
     value += 1;
     body.push(Inst::Set(value, check));
   }

@@ -20,7 +20,7 @@ fn mixed_and_nested_fields_keep_their_positions() {
     }
     "#,
     concat!(
-      "(1, \"A\") ((2, 3), (), (1, \"A\"), None, true) 5\n",
+      "(1, \"A\") ((2, 3), None, (1, \"A\"), None, true) 5\n",
       "6 A true\n",
       "(1, 2, 3, 4)\n",
       "10 [2, 3, 4]\n",

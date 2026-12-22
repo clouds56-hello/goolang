@@ -1,6 +1,23 @@
 use super::{expect, run};
 
 #[test]
+fn none_and_empty_parentheses_are_one_singleton() {
+  expect(
+    r#"
+    const EMPTY: NoneType = ();
+    fn done(x: None) -> () { x }
+    fn main() {
+      let keys: dict<(), str> = {None: "same"};
+      println(() == None, done(EMPTY), keys[()]);
+      println(bool(()), any([()]), zip().any(), zip().map(bool));
+      println(round(1, ()), match EMPTY { () => "empty" });
+    }
+    "#,
+    "true None same\nfalse false false []\n1 empty\n",
+  );
+}
+
+#[test]
 fn rfc_0009() {
   super::expect_guide(include_str!("../../rfcs/0009-python-primitives.md"));
 }

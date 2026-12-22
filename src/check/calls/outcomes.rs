@@ -42,6 +42,9 @@ impl Builder<'_, '_> {
       Input::Rows(rows) => (Ty::list(rows.elem), None),
     };
     let invalid = |family: &str| span.error(format!("`{name}` requires {family}, found {ty}"));
+    if ty == Ty::NoneType && matches!(name, "is_some" | "is_none") {
+      return Ok(self.value(Ty::Bool, Op::Bool(name == "is_none")));
+    }
     let outcome = ty.outcome().zip(source);
     let valid = match name {
       "is_some" | "is_none" | "ok_or" | "ok_or_else" | "filter" => outcome

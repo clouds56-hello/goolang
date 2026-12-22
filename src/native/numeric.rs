@@ -7,7 +7,7 @@ use goo_runtime::{Kind, Operation, Primitive, Scalar};
 
 pub(super) fn eligible(f: &Function) -> bool {
   fn scalar(ty: &Ty) -> bool {
-    matches!(ty, Ty::Float | Ty::Bool | Ty::I32 | Ty::Unit)
+    matches!(ty, Ty::Float | Ty::Bool | Ty::I32 | Ty::NoneType)
   }
   fn supported(block: &[Inst]) -> bool {
     block.iter().all(|inst| match inst {

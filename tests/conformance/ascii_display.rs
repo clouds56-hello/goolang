@@ -29,7 +29,7 @@ fn ascii_covers_each_escape_width_and_formats_the_converted_text() {
     r#""\0\t\n\r\"\\\x01\x7f\x85\xa0\xff\u0100\u{2028}\u{2029}\uffff\U0001f319\U0010ffff" true
 |界界"\xe9"| |"\x| |  "\xe9"  |
 "" "\\xe9" b'\xff' bytearray(b'\xff')
-true false 42 -0.0 None ()
+true false 42 -0.0 None None
 "#,
   );
 }

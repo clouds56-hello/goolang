@@ -87,7 +87,7 @@ impl Builder<'_, '_> {
       (None, E::Field(_, name)) => PythonOp::SetAttribute(receiver.reg, name.value.clone(), value),
       _ => unreachable!(),
     };
-    self.value(Ty::Unit, Op::Python(Box::new(write)));
+    self.value(Ty::NoneType, Op::Python(Box::new(write)));
     Ok(false)
   }
 

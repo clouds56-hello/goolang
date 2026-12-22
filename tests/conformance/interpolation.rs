@@ -60,7 +60,7 @@ fn intrinsic_display_works_with_collections_captures_and_narrowing() {
     "#,
     concat!(
       "3~\"shadow\\n\"\n",
-      "true None () range(0, 3) memoryview(b'ab')\n",
+      "true None None range(0, 3) memoryview(b'ab')\n",
       "[\"pear\", \"🍇\"] {\"x\": (42, false)} bytearray(b'abc')\n",
       "\"tea\" 12 None\n",
       "old/4 new\n",

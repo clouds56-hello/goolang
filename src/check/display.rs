@@ -109,7 +109,6 @@ impl Builder<'_, '_> {
       Ty::Str if nested => self.primitive(Operation::Repr, v, None, span)?,
       Ty::Str => v,
       Ty::I32 => self.value(Ty::Str, Op::IntToStr(v.reg)),
-      Ty::Unit => self.value(Ty::Str, Op::Str("()".into())),
       Ty::NoneType => self.value(Ty::Str, Op::Str("None".into())),
       Ty::Int | Ty::Float | Ty::Complex | Ty::Bytes => {
         self.primitive(Operation::ToStr, v, None, span)?

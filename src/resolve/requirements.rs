@@ -84,7 +84,7 @@ impl Requirements {
           Ty::Dict(..) => substitute(example, types, span)
             .ok()
             .flatten()
-            .unwrap_or_else(|| Ty::dict(key.clone(), Ty::Unit)),
+            .unwrap_or_else(|| Ty::dict(key.clone(), Ty::NoneType)),
           Ty::Set(_, frozen) => Ty::set(key.clone(), *frozen),
           _ => unreachable!("only collections impose key requirements"),
         };

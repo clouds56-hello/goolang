@@ -141,7 +141,7 @@ fn invalid_attributes_and_conflicts_are_diagnosed() {
     ("x: (int, dict<str, str>);", "unsupported Python attribute"),
     ("x: int | i32;", "unsupported Python attribute"),
     ("x: (int) => int;", "unsupported Python attribute"),
-    ("x: ();", "unsupported Python attribute"),
+    ("x: [int];", "unsupported Python attribute"),
   ] {
     write(
       root,

@@ -679,7 +679,7 @@ impl<'s> Parser<'s> {
       let result = if self.eat("->") {
         self.ty()?
       } else {
-        method.span.at(TypeKind::Tuple(vec![]))
+        method.span.at(TypeKind::OmittedResult)
       };
       self.expect(";")?;
       methods.push(InterfaceMethod {
@@ -843,7 +843,7 @@ impl<'s> Parser<'s> {
       } else if implicit.is_some() {
         name.span.at(TypeKind::ImplicitPython)
       } else {
-        name.span.at(TypeKind::Tuple(vec![]))
+        name.span.at(TypeKind::OmittedResult)
       };
       let mut requirements = Vec::new();
       if self.eat("where") {

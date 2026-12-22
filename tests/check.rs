@@ -434,7 +434,6 @@ fn scalar_kinds_are_static_and_bad_literals_have_diagnostics() {
     ("1.0n", "invalid numeric"),
     ("2__0n", "invalid base"),
     ("int(None)", "invalid operand"),
-    ("None == ()", "invalid operands"),
   ] {
     let package = Package::single(format!("fn main() {{ let x = {code}; }}"));
     let error = package.check().unwrap_err();
@@ -462,7 +461,6 @@ fn scalar_kinds_are_static_and_bad_literals_have_diagnostics() {
       "fn f(a: int | None) -> int { match a { v: int => v } }",
       "non-exhaustive",
     ),
-    ("fn f(a: None) -> () { a }", "expected ()"),
   ] {
     let pkg = Package::single(source);
     let diag = pkg.check().unwrap_err();
@@ -1205,7 +1203,7 @@ fn traversal_errors_report_input_start_shape_and_binding_types() {
     ("len();", "expected 1 argument, found 0"),
     ("range(3).reversed().get(true);", "expected i32, found bool"),
     ("zip(range(3))[4n];", "expected i32, found int"),
-    ("zip().any(1);", "expected (()) => bool, found i32"),
+    ("zip().any(1);", "expected (None) => bool, found i32"),
     (r#"zip("a").sum();"#, "sum requires numeric elements"),
     (r#"zip("a").filter(x => x.0);"#, "expected bool, found str"),
     (
@@ -1560,10 +1558,6 @@ fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
     ("any([1], x => x, true);", "any expects 1 or 2 arguments"),
     ("[1].sum(0,0);", "sum expects 1 or 2 arguments"),
     (
-      "zip().any();",
-      "any needs a predicate for elements of type ()",
-    ),
-    (
       "any([Option::Some(1)]);",
       "any needs a predicate for elements of type Option<i32>",
     ),
@@ -1572,10 +1566,6 @@ fn reductions_need_numeric_sums_and_convertible_items_or_predicates() {
     (r#"["a"].sum(0);"#, "sum requires numeric elements"),
     ("all([true], false);", "expected (bool) => bool, found bool"),
     ("let a: i32 = [1,2].sum(0n);", "expected i32, found int"),
-    (
-      "any([()]);",
-      "any needs a predicate for elements of type ()",
-    ),
     ("range(2).all(x => x);", "expected bool, found i32"),
     ("[1].sum::<int>(0n);", "`sum` does not take type arguments"),
   ] {
@@ -1646,7 +1636,6 @@ fn windows_and_endpoints_require_iterables_and_i32_counts() {
 #[test]
 fn defaults_check_wrappers_arity_and_each_payload() {
   for (body, message) in [
-    ("None.is_none();", "`is_none` requires Option, found None"),
     (
       "range(2).is_some();",
       "`is_some` requires Option, found range",
@@ -2833,7 +2822,7 @@ fn receiver_signatures_and_method_arguments_are_checked() {
     ),
     (
       "struct P {} impl P { fn f(self) { 7 } }",
-      "expected (), found i32",
+      "expected None, found i32",
     ),
     (
       "struct P {} impl P { fn bar(self) -> i32 { 5 } } fn bar(p: P) -> bool { true } fn f() -> bool { P {}.bar() }",
@@ -3590,19 +3579,19 @@ fn break_values_target_only_a_local_loop_expression() {
 #[test]
 fn loop_results_have_one_type_and_do_not_export_locals() {
   for (body, message) in [
-    ("loop { 3 }", "expected (), found i32"),
+    ("loop { 3 }", "expected None, found i32"),
     (
       "let a = loop { if true { break; } break 1; };",
-      "expected (), found i32",
+      "expected None, found i32",
     ),
     (
       "loop { loop { break 42; } } println(42);",
-      "expected (), found i32",
+      "expected None, found i32",
     ),
-    ("let a: i32 = loop { break; };", "expected i32, found ()"),
+    ("let a: i32 = loop { break; };", "expected i32, found None"),
     (
       "let a = loop { if true { break 42; } break; };",
-      "expected i32, found ()",
+      "expected i32, found None",
     ),
     (
       "let a = loop { if true { break 1; } break false; };",
@@ -3738,7 +3727,7 @@ fn a_labeled_exit_uses_the_type_and_reachability_of_its_target() {
     ),
     (
       "let x: str = 'a: loop { loop { break 'a; } };",
-      "expected str, found ()",
+      "expected str, found None",
     ),
     (
       "'outer: loop { loop { break 'outer { if true { break 'outer 1; } false }; } };",
@@ -4197,10 +4186,10 @@ fn condition_chains_validate_each_pattern_and_keep_names_local() {
       "conditional bindings join tests with `&&`",
     ),
     ("if true && let [x] [1] {}", "expected `=`"),
-    ("if true && let [x] = [1] { x }", "expected (), found i32"),
+    ("if true && let [x] = [1] { x }", "expected None, found i32"),
     (
       "if let [x] = [1] && true { \"a\" } else { x }",
-      "expected (), found str",
+      "expected None, found str",
     ),
     (
       "if let [x] = [1] && x is str {}",
@@ -4562,10 +4551,6 @@ fn round_checks_arity_operands_and_precision_result_type() {
     ),
     (
       "round(3, \"2\");",
-      "rounding precision requires i32, int or None",
-    ),
-    (
-      "round(1, ());",
       "rounding precision requires i32, int or None",
     ),
     (
@@ -7298,7 +7283,7 @@ fn tuple_reads_keep_element_widths_and_do_not_allow_updates() {
     (r#"bytes(("a","b"));"#, "bytes requires integer elements"),
     ("(0,1).map((a,b) => a+b);", "expected 1 argument, found 2"),
     ("[(0,1)].any(p => p.0);", "expected bool, found i32"),
-    ("().len();", "expected a sequence, found ()"),
+    ("().len();", "expected a sequence, found None"),
     ("let value = (1,{return;},missing);", "unknown name"),
   ] {
     assert_body_error(body, error);
@@ -7556,12 +7541,12 @@ fn tuple_addition_rejects_non_tuples_and_changes_in_assignment_width() {
   for (body, message, advice) in [
     (
       "() + (1,);",
-      "invalid operands for Add: () and (i32,)",
+      "invalid operands for Add: None and (i32,)",
       "unit",
     ),
     (
       "(1,) + ();",
-      "invalid operands for Add: (i32,) and ()",
+      "invalid operands for Add: (i32,) and None",
       "unit",
     ),
     ("(1, 2) + [3];", "invalid operands for Add", "list(pair)"),
@@ -7760,9 +7745,9 @@ fn updates_require_compatible_keys_and_values() {
     ),
     (
       "let u = {}; let d = u.insert(1, 2);",
-      "cannot call `insert` on ()",
+      "cannot call `insert` on None",
     ),
-    ("let s = {}.add(5);", "cannot call `add` on ()"),
+    ("let s = {}.add(5);", "cannot call `add` on None"),
     (
       r#"let d: dict<str, [int]> | dict<str, [i32]> = dict().insert("a", []);"#,
       "cannot infer the element type",
@@ -8017,7 +8002,7 @@ fn tuple_rest_rejects_incompatible_shapes_bindings_and_coverage() {
     ),
     (
       "let (a, ..r) = (1,); let b: (i32,) = r;",
-      "expected (i32,), found ()",
+      "expected (i32,), found None",
     ),
     (
       "let (..r, b) = (1, 2); r = (4,);",
@@ -8351,7 +8336,7 @@ fn tuple_arguments_preserve_positions_types_and_diagnostic_ranges() {
     ("let x = ...p;", "start of a positional argument", "..."),
     (
       "f(...());",
-      "expected a tuple after `...`, found ()",
+      "expected a tuple after `...`, found None",
       "...()",
     ),
     (
@@ -8578,7 +8563,7 @@ fn direct_pairwise_counts_and_loops_do_not_materialize_pairs_or_a_second_range()
   );
 }
 #[test]
-fn tuple_truth_is_explicit_and_keeps_unit_distinct() {
+fn tuple_truth_requires_an_explicit_conversion() {
   for (statement, message) in [
     ("if (true,) {};", "expected bool, found (bool,)"),
     ("while (true,) { break; }", "expected bool, found (bool,)"),
@@ -8587,9 +8572,7 @@ fn tuple_truth_is_explicit_and_keeps_unit_distinct() {
       "expected bool, found (bool,)",
     ),
     ("!(false,);", "expected bool, found (bool,)"),
-    ("bool(());", "invalid operand for ToBool: ()"),
     ("bool(([],));", "cannot infer the element type"),
-    ("zip().map(bool);", "cannot use `bool` as (())"),
     ("(false, 0).any();", "tuple fields must have the same type"),
     ("[(0, 0)].all(p => p);", "expected bool, found (i32, i32)"),
     ("let f: ((i32,)) => i32 = bool;", "expected i32, found bool"),
@@ -8636,7 +8619,10 @@ fn unzip_requires_one_fixed_tuple_type_and_checks_result_growth() {
     ("[(1, 2)].unzip(3);", "expected 1 argument, found 2"),
     ("unzip(1);", "expected a sequence, found i32"),
     ("[].unzip();", "cannot infer the element type"),
-    ("zip().unzip();", "unzip requires tuple elements, found ()"),
+    (
+      "zip().unzip();",
+      "unzip requires tuple elements, found None",
+    ),
     (
       "[[1], [2, 3]].unzip();",
       "unzip requires tuple elements, found [i32]",
@@ -8715,7 +8701,7 @@ fn flatten_requires_an_iterable_at_both_levels() {
     ),
     (
       "zip().flatten();",
-      "flatten requires iterable elements, found ()",
+      "flatten requires iterable elements, found None",
     ),
     (
       "[(1, true)].flatten();",
@@ -9131,17 +9117,17 @@ fn declared_results_constrain_the_body_and_must_agree_with_the_context() {
     ),
     (
       "let f = (n: i32) -> str { str(n); };",
-      "expected str, found ()",
+      "expected str, found None",
       "{ str(n); }",
     ),
     (
       "let f = () -> i32 { return; };",
-      "expected i32, found ()",
+      "expected i32, found None",
       "return;",
     ),
     (
       "let f = () -> dict<str, int> {};",
-      "expected dict<str, int>, found ()",
+      "expected dict<str, int>, found None",
       "{}",
     ),
     (

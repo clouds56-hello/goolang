@@ -137,10 +137,10 @@ fn reject_invalid_goo_manager_signatures_and_bindings() {
     (
       "exit(self) {}",
       "exit(self) -> bool { true }",
-      "`exit` must return (), found bool",
+      "`exit` must return None, found bool",
     ),
     ("print(x);", "x = 3;", "cannot assign to immutable `x`"),
-    ("print(x);", "x", "expected (), found i32"),
+    ("print(x);", "x", "expected None, found i32"),
     ("print(x); }", "} print(x);", "unknown name `x`"),
     (
       "print(x); }",
@@ -274,7 +274,7 @@ fn contexts_guide_and_lexical_errors() {
       "with v = ctx { v = ctx; }",
       "cannot assign to immutable `v`",
     ),
-    ("with ctx { 1 }", "expected (), found i32"),
+    ("with ctx { 1 }", "expected None, found i32"),
     ("with v = {}", "expected a context manager after `=`"),
     ("with v = , ctx {}", "expected a context manager after `=`"),
     ("with ctx, v = {}", "expected a context manager after `=`"),

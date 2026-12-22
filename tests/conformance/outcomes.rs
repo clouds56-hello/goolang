@@ -1,6 +1,20 @@
 use super::{expect, run};
 
 #[test]
+fn presence_tests_accept_the_singleton_and_evaluate_receivers_once() {
+  expect(
+    r#"
+    fn missing() { println("once"); }
+    fn main() {
+      println(None.is_none(), None.is_some(), ().is_none(), is_none(None));
+      println(missing().is_none(), Option::Some(0).is_some(), Option::Some(false).is_none());
+    }
+    "#,
+    "true false true true\nonce\ntrue true false\n",
+  );
+}
+
+#[test]
 fn postfix_propagation_precedes_access_and_keeps_prefix_and_format_operators() {
   expect(
     r#"

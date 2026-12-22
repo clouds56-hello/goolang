@@ -21,7 +21,7 @@ impl Builder<'_, '_> {
         return Err(span.error(format!("cannot compare {} and {}", a.ty, b.ty)));
       }
     }
-    if a.ty == Ty::Unit {
+    if a.ty == Ty::NoneType {
       return Ok(self.value(Ty::Bool, Op::Bool(op == Binary::Eq)));
     }
     let equal = if let Some(method) = self.env.operator(&a.ty, "eq", span)? {

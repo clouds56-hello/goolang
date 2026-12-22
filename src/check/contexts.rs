@@ -35,7 +35,7 @@ impl Builder<'_, '_> {
           );
           reg
         });
-        b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
+        b.block(body, Hint::Value(Some(&Ty::NoneType)), false)?;
         Ok(binding)
       })?;
       self.emit(Inst::With(value.reg, binding, code));
@@ -47,13 +47,13 @@ impl Builder<'_, '_> {
     // Resolve exit here, before the binding and any body-local imports.
     // Its arguments and defaults execute only when the scope is left.
     let (cleanup, exit) =
-      self.region(|b| b.context_call(manager, &value, span, "exit", Some(&Ty::Unit)))?;
-    if exit.ty != Ty::Unit {
+      self.region(|b| b.context_call(manager, &value, span, "exit", Some(&Ty::NoneType)))?;
+    if exit.ty != Ty::NoneType {
       return Err(
         manager
           .span
           .error(format!(
-            "context manager `exit` must return (), found {}",
+            "context manager `exit` must return None, found {}",
             exit.ty
           ))
           .help("A Goo context manager always lets the pending transfer continue."),
@@ -63,7 +63,7 @@ impl Builder<'_, '_> {
       if let Some(name) = name {
         b.bind(name, entered, false);
       }
-      b.block(body, Hint::Value(Some(&Ty::Unit)), false)
+      b.block(body, Hint::Value(Some(&Ty::NoneType)), false)
     })?;
     self.emit(Inst::Finally(body, cleanup));
     Ok(result.ty == Ty::Never)

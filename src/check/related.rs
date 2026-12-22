@@ -1212,8 +1212,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       "format" if matches!(input, Some((_, [] | [_]))) => return Some(Ty::Str),
       "range" => return Some(Ty::Range),
       "bytearray" => return Some(Ty::ByteArray),
-      "print" | "println" => return Some(Ty::Unit),
-      "assert" if matches!(input, Some((_, []))) => return Some(Ty::Unit),
+      "print" | "println" => return Some(Ty::NoneType),
+      "assert" if matches!(input, Some((_, []))) => return Some(Ty::NoneType),
       "tobytes" if matches!(input, Some((_, []))) => return Some(Ty::Bytes),
       "memoryview" => return Some(Ty::MemoryView),
       _ => {}
@@ -1299,7 +1299,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       });
     }
     match name.value.as_str() {
-      "zip" => Some(Ty::list(Ty::Unit)),
+      "zip" => Some(Ty::list(Ty::NoneType)),
       "list" => Some(Ty::list(Ty::Never)),
       "dict" => Some(Ty::dict(Ty::Never, Ty::Never)),
       "set" | "frozenset" => Some(Ty::set(Ty::Never, name.value == "frozenset")),

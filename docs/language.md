@@ -176,13 +176,12 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | `float` | `3.14`, `1e-6` | Binary64 real number |
 | `complex` | `3.0 + 4j` | Pair of binary64 components |
 | `bool` | `true`, `false`, `True`, `False` | Boolean |
-| `None` | `None` | Singleton missing value, also called `NoneType` |
+| `None`, `NoneType`, `()` | `None`, `()` | Singleton missing value and default procedure result |
 | `range` | `range(7, 0, -2)` | Compact progression of `i32` values |
 | `bytearray` | `bytearray([65, 66])` | Byte buffer supporting index and slice assignment |
 | `memoryview` | `memoryview(b"goo")[1..]` | View sharing storage with a byte buffer |
 | `bytes` | `b"goo\x00"`, `bytes([0, 255])` | Immutable sequence of octets |
 | `str` | `"海🌙"` | Unicode string |
-| `()` | `()` | Unit, also the default result of a function |
 | `dict<K, V>` | `{"red": 3, "blue": 5}` | Dictionary preserving key insertion order |
 | `set<T>` | `{2, 3, 5}` | Distinct elements in ascending iteration order |
 | `frozenset<T>` | `frozenset([2, 3, 5])` | Set with a native Python `frozenset` interface |
@@ -402,7 +401,7 @@ This prints `123 1`, then `[39, 41] 0`, `[86, 78, 82]` and `2 final 43`. All thr
 - Every tuple has a length. The name and times in `event` have different types. Use `event.0` or unpack the tuple with `let (name, times) = event;`. Even `event[0]` would require a single element type.
 - For a position chosen at runtime, `times[i]` requires `0 <= i < times.len()`. Use `times.get(i)` for an `Option<i32>` or `times.get(i, 0)` for a fallback. Use `list(times)` to work with a list that you can extend or update.
 - A generic `(T, T)` can supply two items of type `T`. Fields may share a type through aliases or an explicit union. The checker can use the type of `[1]` to complete `([], [1]).map(len)`. It never creates a union just to make a tuple iterable.
-- Write `(x,)` for one item. Empty parentheses `()` mean unit. A callback receives the whole row, so `[(2, 3), (4, 5)].map(sum)` gives `[5, 9]`.
+- Write `(x,)` for one item. Empty parentheses `()` mean `None`. A callback receives the whole row, so `[(2, 3), (4, 5)].map(sum)` gives `[5, 9]`.
 
 The [judging example](../examples/judges.goo) checks all five marks before dropping the highest and lowest. See [RFC 0114](../rfcs/0114-tuple-sequences.md).
 
@@ -425,7 +424,7 @@ The first line prints `true false false`. Both zeroes are false when tested indi
 
 The last line prints `false true`. One reading produces no pairs and three readings produce two. With a row type such as `(str, i32)`, `rows.any()` asks whether there is a row and `rows.all()` is always true, even when there are no rows. Use an explicit predicate to test a field.
 
-An `if` condition still needs a `bool`. Empty parentheses `()` mean unit, so `bool(())` is a type error. See the [checkpoint example](../examples/checkpoints.goo) and [RFC 0127](../rfcs/0127-tuple-truth.md).
+An `if` condition still needs a `bool`. Empty parentheses `()` mean `None`, so `bool(())` is `false`. See the [checkpoint example](../examples/checkpoints.goo) and [RFC 0127](../rfcs/0127-tuple-truth.md).
 
 ### Concatenating tuples
 
@@ -873,7 +872,7 @@ stacking attributes.
 
 For portable functions, declare parameter types and write `-> T` for a result. An ordinary function or method can also [accept Python values](python.md#start-without-annotations) by leaving a simple parameter unannotated. In `fn repeat(value, count: int) { value * count }`, `value` and the result are Python objects. A method's `self` alone never selects this behavior. Overloads, kernels, protocol methods, bindings and destructuring parameters require types.
 
-A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. A field or function parameter cannot be reassigned. A [single indexed update](#indexed-updates) rebinds its local.
+A block yields its final expression. A trailing semicolon discards that expression. An empty block yields `None`, also written `()`. A local comes into scope after its initializer. Later bindings may shadow it. `let mut` allows reassignment of the local itself. A field or function parameter cannot be reassigned. A [single indexed update](#indexed-updates) rebinds its local.
 
 ```rust
 fn main() {

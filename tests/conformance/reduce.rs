@@ -25,7 +25,7 @@ fn empty_singleton_and_nested_options_keep_presence_separate_from_truth() {
       "Option::Some(false)\n",
       "Option::Some(-5)\n",
       "Option::Some(\".y\")\n",
-      "step Option::Some(())\n",
+      "step Option::Some(None)\n",
       "Option::Some(Option::None) Option::None\n",
     ),
   );

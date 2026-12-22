@@ -31,6 +31,9 @@ impl Preview<'_, '_, '_> {
     args: &[Expr],
     locals: Option<&Scope<'_>>,
   ) -> Option<Ty> {
+    if input == Ty::NoneType && matches!(name.value.as_str(), "is_none" | "is_some") {
+      return Some(Ty::Bool);
+    }
     let outcome = input.outcome()?;
     let success = outcome.success;
     Some(match name.value.as_str() {

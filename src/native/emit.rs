@@ -371,7 +371,7 @@ pub(super) fn symbol(name: &str) -> String {
 }
 
 fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str) {
-  let ret = if *result == Ty::Unit {
+  let ret = if *result == Ty::NoneType {
     "void"
   } else {
     c_type(result)
@@ -404,8 +404,8 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
     out.push_str("  gc_leave();\n");
   }
   match result {
-    Ty::Unit => (),
-    Ty::I32 | Ty::Bool | Ty::NoneType => out.push_str("  return result;\n"),
+    Ty::NoneType => (),
+    Ty::I32 | Ty::Bool => out.push_str("  return result;\n"),
     Ty::Float => out.push_str("  return unbox_float(result);\n"),
     _ => out.push_str("  return gc_pin(result);\n"),
   }

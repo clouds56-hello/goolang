@@ -256,7 +256,7 @@ impl ModuleBuilder {
   }
 
   fn wrapper(&mut self, name: &str, target: u32, params: &[Ty], result: &Ty, layout: &Layout) {
-    let returns = *result != Ty::Unit;
+    let returns = *result != Ty::NoneType;
     let floats = params.contains(&Ty::Float);
     let signature = if floats || *result == Ty::Float {
       let external = |ty: &Ty| {
@@ -322,13 +322,13 @@ impl ModuleBuilder {
       w.call(layout.runtime["gc_leave"]);
     }
     match result {
-      Ty::Unit => {
+      Ty::NoneType => {
         w.drop();
       }
       Ty::Float => {
         w.f64_load(WORD);
       }
-      Ty::I32 | Ty::Bool | Ty::NoneType => {}
+      Ty::I32 | Ty::Bool => {}
       _ => {
         w.call(layout.runtime["gc_pin"]);
       }
@@ -427,7 +427,7 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
     }
   }
   if let Some(entry) = program.entry {
-    b.wrapper("_start", layout.user(entry), &[], &Ty::Unit, &layout);
+    b.wrapper("_start", layout.user(entry), &[], &Ty::NoneType, &layout);
   }
   for &name in goo_runtime::HOST_FUNCTIONS {
     b.exports

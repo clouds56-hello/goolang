@@ -44,6 +44,8 @@ nullable result, `absent!.name` to leave the function on absence, or an
 
 - `None` and `()` denote the same singleton. `NoneType`, `None` and `()`
   in type position all denote its type. A procedure returns this value.
+  `None.is_none()` is `true` and `None.is_some()` is `false`. These tests
+  inspect presence. Both `Some(0)` and `Some(false)` are present.
 - `T?` abbreviates `T | None`. `Option<T>` is an alias for that same type.
   The suffix binds to the preceding type atom. Parenthesize a function
   type before making the function itself optional. Repeated options

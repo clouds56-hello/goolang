@@ -157,6 +157,7 @@ impl Index {
       params: None,
       result,
       alternatives: Vec::new(),
+      discard: false,
       source: Some(owner.source.clone()),
     })
   }

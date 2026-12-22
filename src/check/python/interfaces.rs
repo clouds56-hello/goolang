@@ -93,7 +93,7 @@ impl Builder<'_, '_> {
       let actual = selected.result;
       if actual != result.as_ref()
         && *actual != Ty::PyObject
-        && !matches!(result.as_ref(), Ty::Unit | Ty::PyObject)
+        && !matches!(result.as_ref(), Ty::NoneType | Ty::PyObject)
         && !matches!(
           (actual, result.as_ref()),
           (Ty::Int, Ty::I32) | (Ty::I32, Ty::Int)
@@ -152,7 +152,11 @@ impl Builder<'_, '_> {
         })
       }
     };
-    let output = b.python_return(value, result, &name.value);
+    let output = if **result == Ty::NoneType {
+      b.unit()
+    } else {
+      b.python_return(value, result, &name.value)
+    };
     let adapter = b.finish_requirement(
       receiver,
       signature,

@@ -210,7 +210,7 @@ impl Builder<'_, '_> {
     match &value.ty {
       Ty::I32 if octets => op.pattern = P::I32,
       Ty::Int if octets => op.pattern = P::Int,
-      Ty::Unit if op.method.affix() => op.pattern = P::Tuple(0),
+      Ty::NoneType if op.method.affix() => op.pattern = P::Tuple(0),
       Ty::Tuple(fields) if op.method.affix() => {
         for (i, ty) in fields.iter().enumerate() {
           if *ty != Ty::Never && !compatible(ty) {

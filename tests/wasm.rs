@@ -374,7 +374,7 @@ fn primitive_library_calls_are_portable_and_managed() {
       assert.equal(api.PI.value, Math.PI)
       assert.equal(api.halfway(0.5, 3.0), 1.75)
       assert.equal(api.NOTHING.value, 0)
-      assert.equal(api.absent(0), 0)
+      assert.equal(api.absent(0), undefined)
       assert.equal(integer(api.BIG.value), 2n ** 100n + 7n)
       assert.equal(integer(api.NEG.value), -(2n ** 100n + 7n))
       const square = api.square(api.NEG.value)

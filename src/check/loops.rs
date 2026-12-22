@@ -135,7 +135,7 @@ impl Builder<'_, '_> {
     let output = LoopOutput::new(self.new_reg(), hint.or(inferred.as_ref()));
     let (output, body) = self.loop_body(Some(output), |b| {
       b.name_loop(head.label());
-      b.block(block, Hint::Value(Some(&Ty::Unit)), false)
+      b.block(block, Hint::Value(Some(&Ty::NoneType)), false)
     });
     body?;
     let output = output.unwrap();

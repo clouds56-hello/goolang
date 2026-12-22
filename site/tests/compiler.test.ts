@@ -82,7 +82,7 @@ test("IR uses the selected function's effective generic contract after linking",
   expect(dropped?.function).toBeUndefined();
   const index = ir.functions.findIndex(fn => fn.name === "present");
   expect(instructions(ir, index)).toStartWith("fn present<Key>(k: Key) -> bool where dict<Key, bool>");
-  expect(instructions(ir, ir.entry!)).toStartWith("fn main() -> Unit");
+  expect(instructions(ir, ir.entry!)).toStartWith("fn main() -> NoneType");
 });
 
 test("Goo strings and functions survive repeated compilations", async () => {

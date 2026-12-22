@@ -57,7 +57,7 @@ pub(super) fn instance(value: &str, path: &str, message: &str) -> String {
 
 pub(super) fn exact_input(ty: &Ty) -> &'static str {
   match ty {
-    Ty::Unit | Ty::NoneType => "arg == Py_None",
+    Ty::NoneType => "arg == Py_None",
     Ty::I32 | Ty::Int => "PyLong_CheckExact(arg)",
     Ty::Bool => "PyBool_Check(arg)",
     Ty::Float => "PyFloat_CheckExact(arg)",
@@ -321,7 +321,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
     let body = match ty {
       ty if ty.is_python() => "return checked(Py_NewRef(py_get(value)));".into(),
-      Ty::NoneType | Ty::Unit => "return checked(Py_NewRef(Py_None));".into(),
+      Ty::NoneType => "return checked(Py_NewRef(Py_None));".into(),
       Ty::I32 => "return checked(PyLong_FromLong((int32_t)value));".into(),
       Ty::Bool => "return checked(PyBool_FromLong(value));".into(),
       Ty::Float => "return checked(PyFloat_FromDouble(unbox_float(value)));".into(),

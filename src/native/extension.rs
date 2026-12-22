@@ -13,7 +13,7 @@ fn supported(ty: &Ty, output: bool) -> bool {
     Ty::Dict(..) | Ty::Set(..) | Ty::Range | Ty::MemoryView => {
       output && ty.parts().all(|t| supported(t, true))
     }
-    Ty::ByteArray | Ty::Unit => true,
+    Ty::ByteArray => true,
     ty if ty.is_python() => true,
     _ => ty.scalar().is_some(),
   }
@@ -110,7 +110,7 @@ impl Inputs {
       _ => {
         let result = match ty {
           Ty::PyObject => "py_hold(Py_NewRef(arg))",
-          Ty::Unit | Ty::NoneType => "0",
+          Ty::NoneType => "0",
           Ty::I32 => "from_py_i32(arg)",
           Ty::Int => "from_py_int(arg)",
           Ty::Bool => "arg == Py_True",

@@ -323,10 +323,10 @@ fn one_layer_of_success_keeps_nested_errors_unit_and_false_values() {
     }
     "#,
     concat!(
-      "Result::Ok([(), ()]) Result::Err(Option::None)\n",
+      "Result::Ok([None, None]) Result::Err(Option::None)\n",
       "Result::Ok([Option::None, Option::Some(false), Option::Some(true)]) Result::Err(Option::Some(\"bad\"))\n",
       "Result::Ok(3) Result::Err(Option::Some(\"bad\"))\n",
-      "Result::Ok(())\n",
+      "Result::Ok(None)\n",
       "Result::Ok([Option::Some(2), Option::None])\n",
       "Option::Some([false, None, true])\n",
     ),

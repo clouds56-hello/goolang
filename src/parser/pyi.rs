@@ -202,7 +202,7 @@ impl Parser<'_> {
     let result = if self.eat("->") {
       self.ty()?
     } else {
-      name.span.at(TypeKind::Tuple(Vec::new()))
+      name.span.at(TypeKind::OmittedResult)
     };
     let target = match (owner, protocol) {
       (_, Some(target)) => target,

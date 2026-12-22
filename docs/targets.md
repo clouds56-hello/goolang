@@ -193,9 +193,8 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | `bytearray` | Pointer to octet count then raw bytes | `bytearray` |
 | `memoryview` | Pointer to length, backing buffer pointer, byte offset and read-only flag | `memoryview` |
 | `bytes` | Pointer to octet count then raw bytes | `bytes` |
-| `None` | Zero word | `None` |
+| `None`, `()` | No public result, 0 in a value slot | `None` |
 | `bool` | 0 or 1 | `bool` |
-| `()` | No public result, 0 in a value slot | `None` |
 | `str` | Pointer to byte count then UTF-8 bytes | `str` |
 | `[T]` | Pointer to element count then one word per element | `list` |
 | `dict<K, V>` | Pointer to count then one pair pointer per entry in insertion order | `dict` |

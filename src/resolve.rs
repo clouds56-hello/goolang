@@ -64,6 +64,11 @@ pub struct Signature<'a> {
 }
 
 impl Signature<'_> {
+  pub(crate) fn omitted_result(&self) -> bool {
+    matches!(&self.source.kind, ItemKind::Function { result, .. }
+      if matches!(result.value, TypeKind::OmittedResult | TypeKind::ImplicitPython))
+  }
+
   pub(crate) fn required(&self) -> usize {
     self.params.len() - self.defaults.len()
   }
@@ -193,6 +198,7 @@ impl TypeResolver<'_> {
   fn part(&mut self, ty: &Type) -> Result<Ty> {
     Ok(match &ty.value {
       TypeKind::ImplicitPython => Ty::PythonDynamic,
+      TypeKind::OmittedResult => Ty::NoneType,
       TypeKind::Capture(_) => return Err(ty.span.error("unexpanded macro type")),
       TypeKind::Named(name, params) => {
         let generic = if ty.span.expansion == 0 {
@@ -667,7 +673,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
               || original == "main"
               || !params.is_empty()
               || !generics.is_empty()
-              || signature.result != Ty::Unit)
+              || signature.result != Ty::NoneType)
           {
             return Err(
               item

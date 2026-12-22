@@ -46,7 +46,7 @@ pub(super) fn check(
   }
   let expected = match name {
     "enter" => None,
-    "exit" => Some(Ty::Unit),
+    "exit" => Some(Ty::NoneType),
     // A cursor's next role can be declared later in the package.
     "iter" => None,
     "next" => {

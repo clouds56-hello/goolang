@@ -99,7 +99,7 @@ impl Names {
 
   fn annotation(&mut self, ty: &Ty) -> Result<String> {
     let builtin = match ty {
-      Ty::Unit | Ty::NoneType => return Ok("None".into()),
+      Ty::NoneType => return Ok("None".into()),
       Ty::Bool => "bool",
       Ty::I32 | Ty::Int => "int",
       Ty::Float => "float",
@@ -155,7 +155,7 @@ impl Names {
     };
     let base = self.qualified("typing", "Callable");
     let params = self.join(args, ", ")?;
-    let output = if **result == Ty::Unit {
+    let output = if **result == Ty::NoneType {
       // The adapter discards the callback's result.
       self.qualified("builtins", "object")
     } else {

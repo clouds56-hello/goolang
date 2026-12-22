@@ -18,7 +18,7 @@ fn fields_keep_types_and_positions() {
       println(rows.len(), rows.10.0, rows.11);
     }
     "#,
-    "2 okok\n((1, \"ok\"), (1, \"ok\")) ((), ()) (1, \"ok\")\n12 1 true\n",
+    "2 okok\n((1, \"ok\"), (1, \"ok\")) (None, None) (1, \"ok\")\n12 1 true\n",
   );
 }
 

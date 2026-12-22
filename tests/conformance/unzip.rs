@@ -43,7 +43,7 @@ fn the_element_type_determines_the_width_even_for_empty_sources() {
     "#,
     concat!(
       "([1, 3], [2, 4])\n",
-      "([(), ()], [false, true]) ([1],) ([()],)\n",
+      "([None, None], [false, true]) ([1],) ([None],)\n",
       "([(1, 3), (2, 5)], [[1], [2, 3]]) ([1, 2], [3, 5])\n",
       "([], []) ([], [])\n",
     ),

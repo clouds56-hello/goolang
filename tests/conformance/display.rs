@@ -26,7 +26,7 @@ fn nested_forms_preserve_order_and_escaped_text() {
     }
     "#,
     r#"set() frozenset() {} [] (true,) {5,} frozenset({"x",})
-["raw", None, 1, "n"] raw "raw" None (1.5, 4j, (), false)
+["raw", None, 1, "n"] raw "raw" None (1.5, 4j, None, false)
 range(0, 2) memoryview(b'ell') bytearray(b'hi')
 {"one": [b'1', b'\xff'], "two": [b'2']}
 "海\t\n\"\\\0\x7f\u{2028}" "海\t\n\"\\\0\x7f\u{2028}"

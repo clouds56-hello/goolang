@@ -21,7 +21,7 @@ fn the_default_and_empty_specification_use_ordinary_display() {
     "#,
     concat!(
       "Item { id: 3, title: \"雪\" } Item { id: 3, title: \"雪\" }\n",
-      "true None () a\n",
+      "true None None a\n",
       "b\n",
       "(1,) [\"a\", \"b\"] Option::Some(3)\n",
       "b'goo' bytearray(b'goo') memoryview(b'X')\n",

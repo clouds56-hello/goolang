@@ -200,7 +200,7 @@ fn sequence_result_guide_and_rejections() {
   run_hosts(root, "rows.goo", rfc_sample(rfc, "text"));
   fails(root, &["check", "rows.goo", "-t", "wasm"], "Python import");
   for ty in [
-    "[()]",
+    "[range]",
     "[(int, Option<str>)]",
     "[(bool, [memoryview])]",
     "[Result<i32, PyObject>]",
@@ -534,7 +534,7 @@ fn python_callbacks_require_concrete_supported_functions() {
       "unsupported Python callback parameter 1",
     ),
     (
-      "PyObject::callback((_: [()]) => 1)",
+      "PyObject::callback((_: [range]) => 1)",
       "unsupported Python callback parameter 1",
     ),
     (

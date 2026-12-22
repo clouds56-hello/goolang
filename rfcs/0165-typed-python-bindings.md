@@ -69,9 +69,9 @@ call such as `root("4")` already fails the Goo type checker.
   the existing Python call rules. For named Python arguments, use a
   Goo body with an ordinary Python call and explicit labels.
 - A `PyObject` return preserves the original Python object, including
-  tensor identity, device and gradient history. An omitted result or
-  `()` discards the return after a successful call. A `None` result
-  requires Python `None`.
+  tensor identity, device and gradient history. An omitted result
+  discards the return after a successful call. Explicit `None`,
+  `NoneType` and `()` all require Python `None`.
 - For `bool`, `int`, `float`, `complex`, `str`, `bytes` and `bytearray`
   require the exact corresponding built-in Python type. A subclass
   can have different arithmetic or conversion behavior. Use `PyObject`

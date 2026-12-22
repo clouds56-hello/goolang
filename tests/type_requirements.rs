@@ -279,7 +279,7 @@ fn collecting_a_key_requirement_does_not_expand_unbounded_value_types() {
     .iter()
     .find(|c| c.name == "f0")
     .unwrap();
-  assert_eq!(first.inferred, ["dict<K, ()>"]);
+  assert_eq!(first.inferred, ["dict<K, None>"]);
   source.push_str("fn bad() { f0([1], 2); }");
   reject(&source, "orderable scalar key");
 }

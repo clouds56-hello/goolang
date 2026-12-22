@@ -297,7 +297,7 @@ impl<'p, 'a> Builder<'p, 'a> {
   }
 
   fn unit(&mut self) -> Value {
-    self.value(Ty::Unit, Op::Unit)
+    self.value(Ty::NoneType, Op::Unit)
   }
 
   fn bind(&mut self, name: &Ident, mut value: Value, mutable: bool) {
@@ -734,7 +734,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         || a.ty == b.ty
           && matches!(
             a.ty,
-            Ty::Unit | Ty::List(_) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..)
+            Ty::NoneType | Ty::List(_) | Ty::Tuple(_) | Ty::Struct(..) | Ty::Enum(..)
           ))
     {
       return self.structural_equality(op, a, b, span);
@@ -745,7 +745,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     if op == Mul
       && matches!(
         (&a.ty, &b.ty),
-        (Ty::Unit, Ty::I32 | Ty::Int) | (Ty::I32 | Ty::Int, Ty::Unit)
+        (Ty::NoneType, Ty::I32 | Ty::Int) | (Ty::I32 | Ty::Int, Ty::NoneType)
       )
     {
       return Err(invalid().help(
@@ -755,7 +755,7 @@ impl<'p, 'a> Builder<'p, 'a> {
     if op == Add && (matches!(a.ty, Ty::Tuple(_)) || matches!(b.ty, Ty::Tuple(_))) {
       return match (&a.ty, &b.ty) {
         (Ty::Tuple(_), Ty::Tuple(_)) => self.concat_tuples(a, b, span),
-        (Ty::Unit, _) | (_, Ty::Unit) => Err(invalid().help(
+        (Ty::NoneType, _) | (_, Ty::NoneType) => Err(invalid().help(
           "Empty parentheses are unit. Both operands of tuple addition must be nonempty tuples.",
         )),
         (Ty::List(_), _) | (_, Ty::List(_)) => {

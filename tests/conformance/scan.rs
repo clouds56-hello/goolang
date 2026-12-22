@@ -147,7 +147,7 @@ fn each_position_matches_a_prefix_fold_including_the_empty_prefix() {
       "[0, 2147483647, -2147483648, 2147483647]\n",
       "[1.0, 1.5, 2.75, 0.0]\n",
       "[0j, 1j, -1j, 2j]\n",
-      "[(), (), ()]\n",
+      "[None, None, None]\n",
     ),
   );
 }

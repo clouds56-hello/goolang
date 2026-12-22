@@ -10,7 +10,7 @@ fn type_size(ty: &Type, depth: usize, size: &mut Size) {
   size.height = size.height.max(depth + 1);
   size.cost += EXPR_COST;
   let fields = match &ty.value {
-    TypeKind::ImplicitPython => return,
+    TypeKind::ImplicitPython | TypeKind::OmittedResult => return,
     TypeKind::Capture(_) => unreachable!("unexpanded macro type argument"),
     TypeKind::List(inner) => return type_size(inner, depth + 1, size),
     TypeKind::Named(name, fields) => {
@@ -49,7 +49,7 @@ impl Expansion<'_, '_> {
     }
     ty.span.expansion = self.context;
     let fields = match &mut ty.value {
-      TypeKind::ImplicitPython => return Ok(()),
+      TypeKind::ImplicitPython | TypeKind::OmittedResult => return Ok(()),
       TypeKind::Capture(slot) => {
         let captured = &self.type_args[*slot];
         let mut size = Size::default();

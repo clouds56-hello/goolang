@@ -7,6 +7,7 @@ pub(crate) struct Selection<'a> {
   pub name: &'a str,
   pub inputs: Vec<&'a Input>,
   pub result: &'a Ty,
+  pub discard: bool,
 }
 
 const MAX_COMBINATIONS: usize = 64;
@@ -49,6 +50,7 @@ impl Callable {
       name: &self.name,
       inputs: Vec::new(),
       result: &self.result,
+      discard: self.discard,
     }
   }
 
@@ -109,6 +111,7 @@ impl Callable {
           name: &self.name,
           inputs,
           result: &case.result,
+          discard: false,
         });
       }
     }

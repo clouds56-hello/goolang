@@ -61,7 +61,7 @@ fn structural_literals_and_comprehensions_receive_element_context() {
     concat!(
       "[1, 2] (3, bytearray(b'ok')) {\"x\": Option::None} frozenset({7, 8})\n",
       "[Option::None, Option::None] {0: bytearray(b'a'), 1: bytearray(b'a')} frozenset({1,})\n",
-      "[{}, {\"scores\": []}, None]\n",
+      "[None, {\"scores\": []}, None]\n",
     ),
   );
 }
@@ -80,7 +80,7 @@ fn collection_constructor_names_and_unit_braces_select_the_intended_type() {
       println(set_value);
     }
     "#,
-    "[[], {}, set(), frozenset(), {}, [], [bytearray(b'hi')]] () {}\n{9,}\n",
+    "[[], {}, set(), frozenset(), None, [], [bytearray(b'hi')]] None {}\n{9,}\n",
   );
 }
 

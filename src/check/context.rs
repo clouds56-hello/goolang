@@ -265,7 +265,7 @@ pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&
       Projection::Set(_) => Form::Set,
     },
     E::Block(block)
-      if block.stmts.is_empty() && block.tail.is_none() && !members.contains(&Ty::Unit) =>
+      if block.stmts.is_empty() && block.tail.is_none() && !members.contains(&Ty::NoneType) =>
     {
       Form::Dict
     }

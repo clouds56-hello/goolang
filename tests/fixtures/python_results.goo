@@ -8,7 +8,7 @@ type Attempt<T> = Result<T, Object>;
 fn invoke(x: Object) -> Attempt<Object> = lib::call;
 fn integer(x: Object) -> Attempt<i32> = lib::call;
 fn text(x: Object) -> Attempt<str> = lib::call;
-fn discard(x: Object) -> Attempt<()> = lib::call;
+fn discard(x: Object) -> Attempt<()> { invoke(x).map(_ => ()) }
 fn nothing(x: Object) -> Attempt<None> = lib::call;
 fn absent() -> Attempt<Object> = lib::absent;
 fn defaulted(x: Object = lib::before()) -> Attempt<Object> = lib::call;

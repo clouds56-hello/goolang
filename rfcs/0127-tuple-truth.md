@@ -34,9 +34,9 @@ The first line asks three different questions. Is the tuple nonempty? Does it co
 
 ## Rules
 
-- Once its argument has been evaluated, the built-in `bool(t)` yields `true` for any tuple `t`, including a singleton, a mixed tuple and a tuple containing a function. A field needs no truth conversion. Empty parentheses `()` denote unit and still have no truth conversion.
+- Once its argument has been evaluated, the built-in `bool(t)` yields `true` for any tuple `t`, including a singleton, a mixed tuple and a tuple containing a function. A field needs no truth conversion. Empty parentheses `()` denote `None`, which converts to `false` under [RFC 0298](0298-nullable-values.md).
 - A condition, guard, boolean operator or predicate result still requires `bool`. Keep the ordinary rules for type evidence. For example, `bool(([],))` still needs an element type for the empty list.
-- Apply [RFC 0037](0037-typed-reductions.md) to the element type. When a tuple is itself the input to `any` or `all`, its fields must have a common type. When the element type is a tuple, `any` without a predicate asks if there is a row. In this case `all` returns `true` even for zero rows. An empty `zip()` has unit as its element type, so `bool(zip())` is false and `zip().any()` still needs a predicate.
+- Apply [RFC 0037](0037-typed-reductions.md) to the element type. When a tuple is itself the input to `any` or `all`, its fields must have a common type. When the element type is a tuple, `any` without a predicate asks if there is a row. In this case `all` returns `true` even for zero rows. An empty `zip()` has `None` as its element type. Both `bool(zip())` and `zip().any()` yield `false`.
 - A typed reference to `bool` accepts the same tuple types. A shadowing local, callable field or receiver method keeps its usual priority. The one-argument reductions always use the built-in conversion. To use a local `bool` binding as a predicate, pass it explicitly.
 - Evaluate the complete argument once in order. An exit or failure in a tuple field, a traversal argument or a bound must still take effect. An explicit predicate runs in traversal order until the answer is known, including when the result type alone would allow a prediction. A function that constructs the rows still runs.
 - Direct traversal plans carry their length. The built-in conversion can test that length without collecting a list. For tuple items the predicate-free queries can also use the length or a constant once input preparation is complete. This works on both backends without inspecting or allocating individual rows. Binding the result to a list or calling `list` explicitly still evaluates the list. Operations with their own size checks, such as `extend` and `scan`, keep them.
@@ -55,10 +55,10 @@ Compare both call forms, typed callbacks, local bindings and receiver methods. C
 
 ## Open questions
 
-Truth conversions for records, enums and unit remain outside this proposal.
+Truth conversions for records and enums remain outside this proposal.
 
 ## Decision and evidence
 
-Apply the sequence emptiness rule to an explicitly converted tuple. Keeping `()` as unit avoids changing procedure results. The [execution tests](../tests/conformance/tuple_truth.rs) distinguish item and field tests, effects, errors and lexical predicates. The [checker tests](../tests/check.rs) compare direct and saved results. The [host fixture](../tests/fixtures/tuple_truth.goo) verifies closures kept alive by tuple filters.
+Apply the sequence emptiness rule to an explicitly converted tuple. The result of a procedure is the singleton `None`. The [execution tests](../tests/conformance/tuple_truth.rs) distinguish item and field tests, effects, errors and lexical predicates. The [checker tests](../tests/check.rs) compare direct and saved results. The [host fixture](../tests/fixtures/tuple_truth.goo) verifies closures kept alive by tuple filters.
 
 The prototype preserved all 11,923 successful programs in a 76,544-case comparison and accepted 1,546 more. Direct traversal checks changed 216 sets of emitted binaries. All 216 program bodies produced the same output on both targets before and after the change. The guide and a 32,000-input comparison passed on all five hosts.

@@ -275,6 +275,7 @@ impl Evaluator<'_> {
       }
       E::Int(n) => integer(*n, expected, span)?,
       E::Literal(v) => v.clone(),
+      E::Tuple(fields) if fields.is_empty() => C::None,
       E::Str(s) if s.len() > MAX_DATA => {
         return Err(span.error("string constant exceeds 16 MiB"));
       }

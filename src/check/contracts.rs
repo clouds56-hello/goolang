@@ -41,7 +41,7 @@ pub(super) fn function(sig: &Signature<'_>) -> String {
     }
   }
   signature.push(')');
-  if sig.result != Ty::Unit {
+  if sig.result != Ty::NoneType {
     signature.push_str(&format!(" -> {}", sig.result.named(sig.generics)));
   }
   signature

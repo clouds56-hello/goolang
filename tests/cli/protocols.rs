@@ -139,7 +139,7 @@ fn invalid_protocols_are_diagnosed_on_unused_declarations() {
     ),
     (
       "#[protocol(exit)] fn close(self) -> bool { true }",
-      "must return ()",
+      "must return None",
     ),
     ("#[protocol(enter)] fn open(self, n: i32) {}", "only `self`"),
     (

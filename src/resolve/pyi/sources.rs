@@ -239,6 +239,7 @@ impl Index {
         name: path.to_owned(),
         params: None,
         alternatives: Vec::new(),
+        discard: false,
         result,
         source: Some(module.source.clone()),
       });
@@ -314,6 +315,7 @@ impl Index {
       },
       params,
       alternatives,
+      discard: false,
       result,
       source: Some(annotations.module.source.clone()),
     })
@@ -355,6 +357,7 @@ impl Index {
       name: format!("{path}.{member}"),
       params: Some(params),
       alternatives: Vec::new(),
+      discard: false,
       result,
       source: Some(module.source.clone()),
     })

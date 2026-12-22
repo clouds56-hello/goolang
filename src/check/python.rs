@@ -412,7 +412,7 @@ impl Builder<'_, '_> {
       }) => (success, true),
       _ => (result.as_ref(), false),
     };
-    if *success != Ty::Unit && !checked_value(success) {
+    if !checked_value(success) {
       return Err(
         expr
           .span
@@ -570,7 +570,10 @@ impl Builder<'_, '_> {
       args,
       keywords: vec![],
     });
-    if *result != Ty::Unit && !checked_value(result) {
+    if sig.omitted_result() && *result == Ty::NoneType {
+      return Ok(self.unit());
+    }
+    if !checked_value(result) {
       return Err(
         target.span.error(format!("unsupported Python binding result `{result}`"))
           .help("Return unit or a supported value. Scalars, bytearray and PyObject can nest in lists, tuples and dictionaries with str keys."),
@@ -661,9 +664,7 @@ impl Builder<'_, '_> {
         ..value
       });
     }
-    if value.ty != Ty::Unit {
-      argument(&value.ty, span)?;
-    }
+    argument(&value.ty, span)?;
     let arg = PythonArg {
       reg: value.reg,
       ty: value.ty,
@@ -1041,6 +1042,7 @@ impl Builder<'_, '_> {
     match signature {
       None => value,
       Some(_) if value.ty == Ty::Never => value,
+      Some(sig) if sig.discard => self.unit(),
       Some(sig) => self.python_return(value, sig.result, sig.name),
     }
   }

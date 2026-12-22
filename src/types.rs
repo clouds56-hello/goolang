@@ -12,7 +12,6 @@ use std::fmt::{self, Display};
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Ty {
   Never,
-  Unit,
   Bool,
   I32,
   Str,
@@ -173,7 +172,7 @@ impl Ty {
 
   pub(crate) fn tuple(fields: Vec<Ty>) -> Self {
     if fields.is_empty() {
-      Self::Unit
+      Self::NoneType
     } else {
       Self::Tuple(fields)
     }
@@ -356,7 +355,6 @@ impl Ty {
   fn format(&self, f: &mut fmt::Formatter<'_>, names: &[Ident]) -> fmt::Result {
     match self {
       Self::Never => write!(f, "!"),
-      Self::Unit => write!(f, "()"),
       Self::Bool => write!(f, "bool"),
       Self::I32 => write!(f, "i32"),
       Self::Str => write!(f, "str"),

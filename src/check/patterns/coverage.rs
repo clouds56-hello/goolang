@@ -408,7 +408,6 @@ impl Example {
     Ok(match ty {
       Ty::Bool => (index == 0).to_string(),
       Ty::NoneType => "None".to_owned(),
-      Ty::Unit => "()".to_owned(),
       Ty::Union(members) => {
         let member = &members[index];
         if *member == Ty::NoneType {

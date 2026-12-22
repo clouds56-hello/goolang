@@ -278,8 +278,11 @@ fn conditional_bindings_must_be_refutable_well_typed_and_local() {
       "unknown name `n`",
     ),
     ("if let Option::Some(x) = xs.get(0) { x = 2; }", "immutable"),
-    ("if let Option::Some(0) = xs.get(0) { 3 }", "expected ()"),
-    ("while let Option::Some(x) = xs.get(0) { x }", "expected ()"),
+    ("if let Option::Some(0) = xs.get(0) { 3 }", "expected None"),
+    (
+      "while let Option::Some(x) = xs.get(0) { x }",
+      "expected None",
+    ),
     (
       "let a = if let Option::Some(i) = xs.get(0) { i } else { false };",
       "expected i32",

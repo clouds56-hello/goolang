@@ -26,7 +26,7 @@ fn middle_fields_keep_their_static_types() {
       println(x + y, single, z, empty, unit);
     }
     "#,
-    "key (3, (true, 9)) false (3, (true, 9))\n3 (\"tea\",) tea () ()\n",
+    "key (3, (true, 9)) false (3, (true, 9))\n3 (\"tea\",) tea None None\n",
   );
 }
 

@@ -159,7 +159,7 @@ fn extend(path: &[Step], step: Step) -> Vec<Step> {
 fn tuple_fields(subject: &Ty, span: Span) -> Result<&[Ty]> {
   match subject {
     Ty::Tuple(fields) => Ok(fields),
-    Ty::Unit => Ok(&[]),
+    Ty::NoneType => Ok(&[]),
     other => Err(span.error(format!("expected a tuple, found {other}"))),
   }
 }

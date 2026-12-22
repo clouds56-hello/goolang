@@ -60,7 +60,7 @@ impl Preview<'_, '_, '_> {
     self.visit_exits(head, block, locals, &mut |p, expr, scope| {
       let ty = match expr {
         Some(expr) => project(p, expr, scope),
-        None => Some(Ty::Unit),
+        None => Some(Ty::NoneType),
       };
       let more = ty.as_ref().is_none_or(incomplete)
         || p.default_result == Some(&Ty::ByteArray) && ty == Some(Ty::Bytes);

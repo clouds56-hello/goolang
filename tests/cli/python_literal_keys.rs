@@ -53,7 +53,7 @@ fn key_signatures_use_decoded_strings_and_live_types() {
         r#""pair": (int, bytearray);"#,
         "unsupported Python key type",
       ),
-      (r#""unit": ();"#, "unsupported Python key type"),
+      (r#""list": [int];"#, "unsupported Python key type"),
       (r#""x": int = 1;"#, "a Python key ends with `;`"),
       ("1: int;", "a Python key needs a string literal"),
       (r#"b"x": int;"#, "a Python key needs a string literal"),

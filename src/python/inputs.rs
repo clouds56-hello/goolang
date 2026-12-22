@@ -18,7 +18,7 @@ fn expected(ty: &Ty) -> Option<&'static str> {
     Ty::ByteArray => "$bytearray",
     Ty::MemoryView => "$memoryview",
     Ty::Range => "$range",
-    Ty::NoneType | Ty::Unit => "$NoneType",
+    Ty::NoneType => "$NoneType",
     Ty::Dict(..) => "$dict",
     Ty::Set(_, false) => "$set",
     Ty::Set(_, true) => "$frozenset",

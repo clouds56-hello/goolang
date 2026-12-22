@@ -55,7 +55,7 @@ async function testEditor(page: Page) {
   await page.click("#run");
   assert.equal((await finish(page)).trim(), "Sum of squares: 55");
   await page.click("#tab-ir");
-  assert.match(await finish(page), /fn main\(\) -> Unit/);
+  assert.match(await finish(page), /fn main\(\) -> NoneType/);
   await page.selectOption("#function", "1");
   assert.doesNotMatch(await finish(page), /fn main\(\)/);
   await page.locator("#tab-ir").press("ArrowRight");

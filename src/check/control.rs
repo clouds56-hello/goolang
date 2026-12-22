@@ -127,14 +127,14 @@ impl Builder<'_, '_> {
               b.guard_test(part, Inst::Break)?;
             }
           }
-          b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
+          b.block(body, Hint::Value(Some(&Ty::NoneType)), false)?;
           Ok(())
         })?;
       }
       StmtKind::For(label, iteration, body) => {
         self.for_binding(iteration, |b| {
           b.name_loop(label.as_ref());
-          b.block(body, Hint::Value(Some(&Ty::Unit)), false)?;
+          b.block(body, Hint::Value(Some(&Ty::NoneType)), false)?;
           Ok(())
         })?;
       }
@@ -342,7 +342,7 @@ impl Builder<'_, '_> {
       let value = b.block(
         yes,
         if no.is_none() {
-          Hint::Value(Some(&Ty::Unit))
+          Hint::Value(Some(&Ty::NoneType))
         } else {
           expected
         },

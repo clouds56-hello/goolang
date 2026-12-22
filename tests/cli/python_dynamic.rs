@@ -35,7 +35,7 @@ fn only_omitted_slots_accept_implicit_python_values() {
       "fn f(x) { x } fn g() { let n: int = f(1); }",
       "expected int, found PyObject",
     ),
-    ("fn f(x: int) { x }", "expected (), found int"),
+    ("fn f(x: int) { x }", "expected None, found int"),
     ("fn f(x) -> PyObject { x }", "unknown type `PyObject`"),
     (
       "use python::PyObject; fn f(x) -> PyObject { 1 }",

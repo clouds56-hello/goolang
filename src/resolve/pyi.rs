@@ -70,6 +70,7 @@ pub(crate) struct Callable {
   params: Option<Vec<Parameter>>,
   alternatives: Vec<Alternative>,
   pub result: Ty,
+  discard: bool,
   source: Option<PathBuf>,
 }
 
@@ -414,6 +415,7 @@ impl File {
           result: ty.clone(),
           params: None,
           alternatives: Vec::new(),
+          discard: false,
           source: None,
         })),
         members: Members::default(),
@@ -506,7 +508,7 @@ impl Members {
           return Err(span.error("a Python `getitem` signature needs exactly one required key"));
         }
         let signature = Callable::declared(env, stub)?;
-        if !signature.result.live_python_read() {
+        if signature.discard || !signature.result.live_python_read() {
           return Err(
             stub
               .result
@@ -606,6 +608,7 @@ impl Callable {
       params,
       result,
       alternatives: Vec::new(),
+      discard: false,
       source,
     }))
   }
@@ -635,7 +638,7 @@ impl Callable {
       });
     }
     let result = env.ty(&stub.result, &[])?;
-    if result != Ty::Unit && !checked_value(&result) {
+    if !checked_value(&result) {
       return Err(
         stub
           .result
@@ -647,6 +650,7 @@ impl Callable {
       name: stub.name.value.clone(),
       params: Some(params),
       alternatives: Vec::new(),
+      discard: matches!(stub.result.value, TypeKind::OmittedResult),
       result,
       source: None,
     })

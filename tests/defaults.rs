@@ -125,7 +125,7 @@ fn only_direct_calls_can_supply_missing_arguments() {
     ("let g = f; g(a: 1)", "require a declared function"),
     (
       "let g: (i32) => () = f",
-      "expected (i32) => (), found (i32, i32) => ()",
+      "expected (i32) => None, found (i32, i32) => None",
     ),
   ] {
     reject(

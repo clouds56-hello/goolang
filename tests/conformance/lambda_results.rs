@@ -262,6 +262,6 @@ fn a_lambda_block_is_checked_like_a_function_body() {
       };
     }
     "#,
-    "{} ()\n",
+    "{} None\n",
   );
 }
