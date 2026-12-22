@@ -9,6 +9,13 @@ pub fn issubclass() -> i32 { 4 }
 #[python(raises)]
 pub fn label(v1: str) -> Checked<int> { Result::Err(v1) }
 
+fn advance(n: i32?) { n! + 1 }
+
+#[python(raises)]
+pub fn advance_or_raise(n: i32?) -> Checked<i32> {
+  advance(n).map_err(e => e.message)
+}
+
 fn invoke(callback: PyObject) -> Attempt<PyObject> = operator::call;
 
 #[python(raises)]
@@ -33,7 +40,8 @@ pub fn batch(size: int) -> Checked<([int], bytearray)> {
 
 pub fn internal() -> bool {
   let check = token_id;
-  check(300, 256).is_err() && checked(false).is_err() && batch(512).is_ok()
+  check(300, 256).is_err() && checked(false).is_err() && batch(512).is_ok() &&
+    advance_or_raise(None).err() == Some("n is None")
 }
 
 #[python(defaults)]

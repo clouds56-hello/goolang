@@ -227,6 +227,18 @@ A dictionary pair is two words containing its key and value. Each key must be di
 
 Enum tags start at zero in declaration order. For `Result<T, E>`, `Ok` uses zero and `Err` uses one, even when `T` and `E` coincide. Closure layouts are internal to the compiled package. To invoke a returned closure from a host, pass it back to a public Goolang function such as [`recall`](../tests/fixtures/append_context.goo). Calls to public functions use ordinary wrappers. Name collisions with `memory`, `goo_alloc`, `goo_reset`, `goo_live`, `goo_collect`, `goo_release`, `_start` or Python-style double-underscore names are rejected for runtime exports.
 
+The [failure propagation example](../site/examples/propagation.goo) infers
+`Result<i32, NoneError>` for `advance`. In CPython bytecode, `advance(41)`
+returns `(0, 42)` and `advance(None)` returns `(1, ("n is None",))`.
+The inner tuple holds the one field of `NoneError`. The outer `BUILD_TUPLE 2`
+packs the tag and payload. Both branches use `RETURN_VALUE`. This is why
+propagating a failure with `!` runs normal return cleanup. A
+[`#[python(raises)]` export](#call-a-library) can turn a compatible
+error into an exception at the Python boundary. For example,
+[`advance_or_raise`](../tests/fixtures/python_raises.goo) uses
+`advance(n).map_err(e => e.message)` to return `Result<i32, str>` to
+Goo callers. A Python caller passing `None` gets `ValueError("n is None")`.
+
 ### Union tags
 
 A [transparent enum](language.md#transparent-enums) with several variants uses the tag order of its payload union. A field that covers several members can therefore match several tags. A variant with no fields contributes `None`. A single variant uses the payload directly.

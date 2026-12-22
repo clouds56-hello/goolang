@@ -8,6 +8,7 @@ pub type Type = Spanned<TypeKind>;
 pub type Expr = Spanned<ExprKind>;
 /// A private local in the present branch of a safe access.
 pub(crate) const SAFE_RECEIVER: &str = "$safe_receiver";
+pub(crate) const MAX_PROPAGATION_LABEL_BYTES: usize = 120;
 pub type Stmt = Spanned<StmtKind>;
 pub type Pattern = Spanned<PatternKind>;
 
@@ -502,7 +503,9 @@ pub enum ExprKind {
   Unary(Unary, Box<Expr>),
   Binary(Binary, Box<Expr>, Box<Expr>),
   Is(Box<Expr>, IsTarget, bool),
-  Try(Box<Expr>),
+  /// Save a short spelling for compound operands. Variables already
+  /// carry their name, including when spliced into a macro.
+  Try(Box<Expr>, Option<Box<str>>),
   /// Evaluate the second expression only when the first has a payload.
   Safe(Box<Expr>, Box<Expr>),
 }
@@ -616,7 +619,7 @@ impl ExprKind {
       | E::Spread(e)
       | E::Starred(e)
       | E::Field(e, _)
-      | E::Try(e)
+      | E::Try(e, _)
       | E::Is(e, ..)
       | E::Unary(_, e) => visit(e),
       E::Binary(_, a, b) | E::Index(a, b) | E::Safe(a, b) => visit(a) && visit(b),

@@ -2660,10 +2660,12 @@ Postfix `!` evaluates its operand once. It yields a present value or the payload
 | Operand | Return type | On failure |
 | --- | --- | --- |
 | `T?` | `U?` | Return `None` |
-| `T?` | `Result<U, E>` | Return `Result::Err(NoneError {})` if `E` admits `NoneError` |
+| `T?` | `Result<U, E>` | Return `Result::Err` carrying a `NoneError` if `E` admits it |
 | `Result<T, F>` | `Result<U, E>` | Return the error if `F` fits `E` |
 
-Choose a different error with `value.ok_or("missing")!`. Use `result.map_err(describe)!` to transform an existing error or `result.ok()!` to deliberately discard its details in a nullable function. A procedure declared `-> ()` has no distinct success and failure outcomes.
+`NoneError.message` names the expression that was missing. For example, `users.get(id)!` produces `"users.get(id) is None"`. Read it with `saved.err()?.message`. Forwarding the result with `!` preserves that message. Long or multiline expressions fall back to `"value is None"`.
+
+The message can include literals from the source. Choose your own error with `value.ok_or("missing")!`. Use `result.map_err(describe)!` to transform an existing error or `result.ok()!` to deliberately discard its details in a nullable function. A procedure declared `-> ()` has no distinct success and failure outcomes.
 
 `Result<T, E>` has two tagged variants, even for `Result<str, str>`. At a `return` or a function's final expression, a `T` becomes `Result::Ok(value)`. An existing compatible result passes through. Write `Result::Err(error)` for an error. In other positions, such as `let saved: Result<i32, str> = Result::Ok(1);`, construct the variant explicitly.
 

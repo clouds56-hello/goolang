@@ -104,7 +104,12 @@ impl Builder<'_, '_> {
     Ok(self.value(target.clone(), Op::Pack(vec![tag, payload.reg])))
   }
 
-  pub(super) fn propagate(&mut self, inner: &Expr, span: Span) -> Result<Value> {
+  pub(super) fn propagate(
+    &mut self,
+    inner: &Expr,
+    label: Option<&str>,
+    span: Span,
+  ) -> Result<Value> {
     let input = self.expr(inner, None)?;
     if input.ty == Ty::Never {
       return Ok(input);
@@ -158,7 +163,15 @@ impl Builder<'_, '_> {
         (from, Some(to)) => {
           let value = match from {
             Some(ty) => b.value(ty.clone(), Op::Field(input.reg, 1)),
-            None => b.value(Ty::none_error(), Op::Pack(vec![])),
+            None => {
+              let name = match (&inner.value, label) {
+                (_, Some(text)) => text,
+                (ExprKind::Var(id), _) if id.value.len() <= MAX_PROPAGATION_LABEL_BYTES => &id.value,
+                _ => "value",
+              };
+              let message = b.op(Op::Str(format!("{name} is None")));
+              b.value(Ty::none_error(), Op::Pack(vec![message]))
+            }
           };
           let error = b.coerce(value, Some(to), span).map_err(|err| {
             if from.is_none() {

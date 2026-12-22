@@ -1818,7 +1818,8 @@ impl<'s> Parser<'s> {
         // A following identifier belongs to a format conversion, e.g.
         // `f"{item!r}"`. Propagate before that conversion with `item!!r`.
         self.pos += 1;
-        ExprKind::Try(Box::new(lhs))
+        let label = self.propagation_label(&lhs);
+        ExprKind::Try(Box::new(lhs), label)
       } else if self.text() == "?" && self.tokens[self.pos + 1].value.text() == "." {
         let at = self.span();
         self.pos += 2;
@@ -1886,6 +1887,26 @@ impl<'s> Parser<'s> {
       lhs = self.since(start).at(kind);
     }
     Ok(lhs)
+  }
+
+  fn propagation_label(&self, operand: &Expr) -> Option<Box<str>> {
+    if matches!(operand.value, ExprKind::Var(_)) {
+      return None;
+    }
+    // Keep snippets small even for nested `!`. Avoid embedding comments,
+    // multiline code or macro placeholders in runtime messages.
+    let span = operand.span;
+    let text = &self.source[span.start..span.end];
+    if text.len() > MAX_PROPAGATION_LABEL_BYTES
+      || matches!(text, "None" | "()")
+      || text.contains(char::is_control)
+      || text.contains("/*")
+      || text.contains("//")
+      || self.template.is_some() && text.contains('$')
+    {
+      return None;
+    }
+    Some(text.into())
   }
 
   fn is_test(&mut self, lhs: Expr) -> Result<ExprKind> {

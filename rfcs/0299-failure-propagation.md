@@ -25,12 +25,14 @@ fn read(x: i32?) {
 fn main() {
   let saved = required(None);
   println("checked");
+  println(saved.err()?.message);
   println(saved.is_err(), required(3).unwrap_or(0), read(3).unwrap_or(0));
 }
 ```
 
 ```text
 checked
+x is None
 true 4 5
 ```
 
@@ -44,12 +46,18 @@ return type or a `Result` with a suitable error type.
   Boolean negation. `!=` and format conversions such as `!r` keep their
   meanings. Write `f"{x!!r}"` to propagate before formatting.
 - A missing nullable value propagates `None` into a nullable return,
-  or `Result::Err(NoneError {})` into a compatible result. To choose a
-  different error use `value.ok_or(error)!`. An existing `Result::Err(e)`
-  propagates its error into a compatible result. Reject an incompatible
-  error instead of dropping it or widening an explicit signature.
+  or `Result::Err(NoneError { message: "x is None" })` into a compatible
+  result for `x!`. To choose a different error use `value.ok_or(error)!`.
+  An existing `Result::Err(e)` propagates its error, including the original
+  message, into a compatible result. Reject an incompatible error
+  instead of dropping it or widening an explicit signature.
   The singleton `None` can itself be propagated. A procedure with
   result `()` cannot report a distinct failure to its caller.
+- `NoneError` has one field, `message: str`. The compiler uses the
+  operand's source spelling, so `users.get(id)!` reports `users.get(id) is None`
+  regardless of the value of `id`. It emits a string constant on the
+  failure path. Use `value is None` for an unnamed absence such as `None!`
+  or when a short, single-line spelling is unavailable.
 - `Result<T, E>` is a tagged enum. In a function returning this type,
   return a matching result unchanged or wrap a success value of type `T`
   in `Result::Ok`. This applies to explicit returns and tail expressions.
@@ -78,6 +86,11 @@ to readers. Using `!` reserves `?` for nullable types and safe access.
 A forced unwrap would have different failure behavior. There is no
 implicit panic here.
 
+An operand can contain literal arguments. Use `ok_or` to supply a
+message suitable for an external caller. Limit embedded snippets to
+120 UTF-8 bytes and omit comments, control characters and macro
+placeholders to keep errors readable and bound the cost of nested `!`.
+
 ## Compatibility
 
 This supersedes the propagation syntax in RFC 0004. Replace `call()?`
@@ -92,8 +105,10 @@ cleanup across supported targets.
 ## Decision and evidence
 
 The [return tests](../tests/conformance/result_returns.rs) run the guide,
-forward through generic calls and check stored errors, wider unions,
-lambda boundaries and nested cleanup on CPython, Wasm and native.
+check which operand failed without repeating a call, and preserve the
+message through a wider error union. They also check stored results,
+generic forwarding, lambda boundaries and nested cleanup on CPython,
+Wasm and native.
 [Reordering files](../tests/order.rs) preserves generated programs.
 The [Python manager tests](../tests/contexts.py) distinguish normal
 cleanup for a captured failure from exceptional cleanup and verify

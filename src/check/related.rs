@@ -628,7 +628,7 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),
         ty => ty,
       },
-      E::Try(value) => self.expr(value, locals)?.outcome()?.success,
+      E::Try(value, _) => self.expr(value, locals)?.outcome()?.success,
       E::Safe(receiver, access) => {
         let payload = self.expr(receiver, locals)?.present_type()?;
         let binding = [(

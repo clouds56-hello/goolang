@@ -23,6 +23,8 @@ def fail(call, kind, message=None):
 assert str(signature(api.token_id)) == "(id, size=Ellipsis)"
 assert api.ValueError == 2 and api.BaseException == 3 and api.issubclass() == 4
 assert api.annotation() == 42 and api.internal()
+assert api.advance_or_raise(41) == 42
+fail(lambda: api.advance_or_raise(None), ValueError, "n is None")
 data = object()
 assert api.inferred(lambda: data) is data
 fail(lambda: api.inferred(lambda: 1 / 0), ZeroDivisionError)

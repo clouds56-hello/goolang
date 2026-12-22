@@ -41,13 +41,17 @@ test("nullable examples run with the same types and return paths shown in HIR", 
 
   const propagation = await sample("propagation");
   expect(await run(propagation)).toBe(
-    "Saved Result::Err(NoneError {})\nNullable None\nSuccess Result::Ok(42) 42\n",
+    'Saved Result::Err(NoneError { message: "n is None" })\n' +
+    "Message n is None\nNullable None\nSuccess Result::Ok(42) 42\n",
   );
-  const { hir } = propagation;
+  const { hir, ir } = propagation;
   const advance = hir.functions.findIndex(fn => fn.name === "advance");
   expect(hir.functions[advance].result).toBe("Result<i32, NoneError>");
   expect(hir.functions.find(fn => fn.name === "maybe_advance")?.result).toBe("i32 | None");
   expect(typedTree(hir, advance).some(row => row.text.includes("Propagate !: i32"))).toBeTrue();
+  const body = (name: string) => instructions(ir, ir.functions.findIndex(fn => fn.name === name));
+  expect(body("advance")).toContain('Str "n is None"');
+  expect(body("maybe_advance")).not.toContain("n is None");
 
   const transparent = await sample("transparent");
   expect(await run(transparent)).toBe(

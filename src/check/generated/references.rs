@@ -183,7 +183,7 @@ fn block(body: &Block, found: &mut Scan<'_>) {
 fn visit(expr: &Expr, found: &mut Scan<'_>) {
   use ExprKind as E;
   if let Scan::Propagation(seen) = found {
-    *seen |= matches!(expr.value, E::Try(_));
+    *seen |= matches!(expr.value, E::Try(..));
     if *seen || matches!(expr.value, E::Lambda(..)) {
       return;
     }

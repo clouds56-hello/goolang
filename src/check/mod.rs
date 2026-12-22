@@ -750,7 +750,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
       E::Match(..) => unreachable!(),
-      E::Try(inner) => self.propagate(inner, span),
+      E::Try(inner, label) => self.propagate(inner, label.as_deref(), span),
       E::Safe(receiver, access) => self.safe_access(receiver, access, expected),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),

@@ -9,6 +9,7 @@ fn maybe_advance(n: i32?) -> i32? {
 fn main() {
   let saved = advance(None);
   println("Saved", saved);
+  println("Message", saved.err()?.message);
   println("Nullable", maybe_advance(None));
   println("Success", advance(41), maybe_advance(41));
 }

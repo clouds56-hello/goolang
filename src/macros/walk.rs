@@ -344,7 +344,7 @@ impl Expansion<'_, '_> {
           self.expr(arg, depth)?;
         }
       }
-      E::Spread(e) | E::Starred(e) | E::Try(e) | E::Unary(_, e) => self.expr(e, depth)?,
+      E::Spread(e) | E::Starred(e) | E::Try(e, _) | E::Unary(_, e) => self.expr(e, depth)?,
       E::Field(base, name) => {
         self.expr(base, depth)?;
         self.ident(name);

@@ -429,7 +429,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     type_arity,
     data_requirements: BTreeMap::new(),
     type_defaults: BTreeMap::new(),
-    structs: BTreeMap::from([("NoneError".into(), vec![])]),
+    structs: BTreeMap::from([("NoneError".into(), vec![("message".into(), Ty::Str)])]),
     interfaces: BTreeMap::new(),
     transparent: Default::default(),
     enums: BTreeMap::from([

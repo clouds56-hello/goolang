@@ -30,7 +30,7 @@ export const examples: Definition[] = [
   ["add", "Gradual typing", "Python", "Choose add, add_integers or add_i32 to see how the same + uses Python dispatch, arbitrary precision or wrapping arithmetic.", "python/#accelerate-wrapping-addition",
     'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(2147483647, 1))\nprint(add.add_i32(2147483647, 1))'],
   ["nullable", "Nullable values", "Types", "Check None directly and use ?. to greet a user only when a name is available.", "language/#nullable-values"],
-  ["propagation", "Returning a failure", "Types", "Run the same n! + 1 in two functions. Compare the inferred Result with an explicit nullable return in HIR.", "language/#propagating-a-failure"],
+  ["propagation", "Returning a failure", "Types", "Compare two uses of n! + 1. Inspect the inferred Result in HIR and see how the bytecode packs a NoneError on failure.", "language/#propagating-a-failure"],
   ["transparent", "Transparent enums", "Types", "Pass strings, bytes and None directly to an enum, then match its named variants.", "language/#transparent-enums"],
   ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],
   ["sequence", "Structural interfaces", "Types", "Read the last item of a list or a string through the same Sequence interface.", "language/#interface-protocols"],

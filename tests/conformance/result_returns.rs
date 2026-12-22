@@ -35,10 +35,10 @@ fn omitted_results_collect_return_and_propagation_paths_in_dependency_order() {
       println(describe(a(None, failure)), describe(a(1, failure)), describe(a(2, failure)));
       println(describe(a(1, Result::Ok(7))), describe(a(5, failure)));
       println(require(Some("value")), later(None).is_err());
-      println(unit(2), unit(None).is_err(), absent().err() == Some(NoneError {}));
+      println(unit(2), unit(None).is_err(), absent().err()?.message);
     }
     "#,
-    "empty false false\n7 4\nResult::Ok(\"value\") true\nResult::Ok(None) true true\n",
+    "empty false false\n7 4\nResult::Ok(\"value\") true\nResult::Ok(None) true value is None\n",
   );
 }
 
@@ -171,12 +171,13 @@ fn propagation_uses_the_signature_and_remaps_wider_error_unions() {
     fn missing() -> Result<int, NoneError> { None! }
     fn maybe(x: int?) -> int? { x! + 1n }
     fn widen(x: int?) -> Answer { checked(x) }
+    fn forward(x: int?) -> Answer { required(x)! }
     fn add(a: int?, b: int?, c: Result<int, bool>) -> Answer {
       checked(a)! + b! + c!
     }
     fn describe(result: Answer) -> str {
       match result {
-        Result::Err(_: NoneError) => "none",
+        Result::Err(e: NoneError) => e.message,
         Result::Err(e: str) => e,
         Result::Err(e: bool) => str(e),
         Result::Ok(n) => str(n),
@@ -184,13 +185,69 @@ fn propagation_uses_the_signature_and_remaps_wider_error_unions() {
     }
     fn main() {
       let original = Result::<int, bool>::Err(false);
-      println(required(None).err() == Some(NoneError {}), required(0).is_ok(), missing().is_err());
+      let error = NoneError { message: "x is None" };
+      println(required(None).err() == Some(error), required(0).is_ok(), missing().is_err());
+      println(describe(forward(None)));
       println(maybe(None), maybe(4), describe(widen(None)), describe(widen(8)));
       println(describe(add(None, None, original)), describe(add(1, None, original)));
       println(describe(add(1, 2, original)), describe(add(1, 2, Result::Ok(3))));
     }
     "#,
-    "true true true\nNone 5 empty 8\nempty none\nfalse 6\n",
+    "true true true\nx is None\nNone 5 empty 8\nempty b is None\nfalse 6\n",
+  );
+}
+
+#[test]
+fn none_error_identifies_the_first_failed_operand_without_repeating_it() {
+  expect(
+    r#"
+    fn lookup(users: dict<i32, str>, id: i32) { users.get(id)! }
+    fn read(n: i32?) -> i32? { print("read "); n }
+    fn add(a: i32?, b: i32?) -> Result<i32, NoneError> {
+      read(a)! + read(b)!
+    }
+    fn forward(a: i32?, b: i32?) { add(a, b)! }
+    fn main() {
+      let saved = lookup({}, 42);
+      println(saved.err()?.message);
+      println(saved.map_err(e => e.message));
+      println(forward(None, None).err()?.message);
+      println(forward(0, None).err()?.message);
+      println(forward(0, 1));
+    }
+    "#,
+    concat!(
+      "users.get(id) is None\nResult::Err(\"users.get(id) is None\")\n",
+      "read read(a) is None\nread read read(b) is None\nread read Result::Ok(1)\n",
+    ),
+  );
+}
+
+#[test]
+fn none_error_preserves_short_source_spelling_and_omits_complex_snippets() {
+  expect(
+    &r#"
+    struct User { name: str? }
+    macro require($arg) { $arg! }
+    fn expanded(user: User?) { #require(user) }
+    fn label(用户: User?) { f"{用户?.name!!r}" }
+    fn multi_line(xs: [str]) {
+      xs.get(
+        0
+      )!
+    }
+    fn comment(xs: [str]) { xs.get(/* internal note */ 0)! }
+    fn long(users: dict<str, str>) { users.get("KEY")! }
+    fn main() {
+      println(expanded(None).err()?.message);
+      println(label(None).err()?.message);
+      println(multi_line([]).err()?.message);
+      println(comment([]).err()?.message);
+      println(long({}).err()?.message);
+    }
+    "#
+    .replace("KEY", &"字".repeat(50)),
+    "user is None\n用户?.name is None\nvalue is None\nvalue is None\nvalue is None\n",
   );
 }
 
