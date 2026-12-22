@@ -772,6 +772,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
   env.constants = constants::evaluate(constants, &env)?;
   crate::check::infer_signatures(&mut env)?;
   for sig in &env.functions {
+    protocols::check_exit_result(sig)?;
     if sig.python_raises {
       sig.check_python_raises()?;
     }

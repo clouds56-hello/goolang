@@ -41,6 +41,11 @@ as `std::iter::sum` gives the selected built-in name. The callee node retains
 the spelling in the source, including aliases and selectors such as
 `.::total`. Calls to Goo functions still identify their declarations.
 
+For a Goo [context manager](0301-context-outcomes.md), the `With` node
+shows the manager expression, the resolved `Enter` call, the body and
+the resolved `Exit` call. The exit label gives the status type when
+one is required. Its result type shows which errors can leave the scope.
+
 The inspector observes the checker that produces IR. If solving a
 requirement changes the lowering, only the final pass supplies the view.
 Source functions remain visible even when the linker removes their

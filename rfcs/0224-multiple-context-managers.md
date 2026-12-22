@@ -78,9 +78,9 @@ entry. `with stage(1), { ... }` is also an error.
   body cannot supply a protocol in the header.
 - Leave only successfully entered managers, once each, in reverse
   order. If evaluating or entering a later manager fails, earlier
-  managers still run their exits. Preserve `return`, `!`, loop
-  transfers, Python exception suppression and chaining as in the
-  explicit nesting. Keep the existing limits on hard traps.
+  managers still run their exits. Apply [status hooks](0301-context-outcomes.md),
+  `return`, `!`, loop transfers, Python exception suppression and chaining
+  as in the explicit nesting. Keep the existing limits on hard traps.
 - Count each additional item against the ordinary parser nesting
   limit. Preserve the source position of each expression and
   binding for diagnostics. Reuse the existing syntax tree for

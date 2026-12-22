@@ -3,6 +3,9 @@
 
 use super::*;
 
+const EXIT_STATUS: &str =
+  "protocol `exit` with a status requires `(self, status: Result<(), E>) -> Result<(), F>`";
+
 pub(super) fn check(
   role: &Ident,
   imp: &Implementation,
@@ -46,7 +49,13 @@ pub(super) fn check(
   }
   let expected = match name {
     "enter" => None,
-    "exit" => Some(Ty::NoneType),
+    "exit" if sig.required() == 2 => {
+      if sig.params[1].status_error().is_none() {
+        return Err(span.error(EXIT_STATUS));
+      }
+      return Ok(());
+    }
+    "exit" => None,
     // A cursor's next role can be declared later in the package.
     "iter" => None,
     "next" => {
@@ -83,6 +92,25 @@ pub(super) fn check(
   {
     return Err(span.error(format!(
       "protocol `{name}` must return {expected}, found {}",
+      sig.result
+    )));
+  }
+  Ok(())
+}
+
+// Both forms need the final result. A status hook can itself use `!`
+// to forward an error and infer its outgoing Result.
+pub(super) fn check_exit_result(sig: &Signature<'_>) -> Result<()> {
+  let Some(role) = sig.protocol.filter(|r| r.value == "exit") else {
+    return Ok(());
+  };
+  if sig.required() == 2 {
+    if sig.result.status_error().is_none() {
+      return Err(role.span.error(EXIT_STATUS));
+    }
+  } else if sig.result != Ty::NoneType {
+    return Err(role.span.error(format!(
+      "protocol `exit` must return None, found {}",
       sig.result
     )));
   }

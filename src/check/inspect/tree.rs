@@ -75,9 +75,15 @@ impl Tree<'_> {
         node.ty = value.coerced_to.clone().or_else(|| value.ty.clone());
         items.push(value);
       }
-      S::LetElse(_, init, body) | S::With(init, _, body) => {
+      S::LetElse(_, init, body) => {
         items.push(self.expr(init));
         items.push(self.block(body));
+      }
+      S::With(manager, _, body) => {
+        items.push(self.expr(manager));
+        items.extend(self.context_hook(manager, "enter", "Enter"));
+        items.push(self.block(body));
+        items.extend(self.context_hook(manager, "exit", "Exit"));
       }
       S::While(_, tests, body) => {
         self.conditions(items, tests);
@@ -100,6 +106,20 @@ impl Tree<'_> {
       S::Continue(..) | S::Return(None) | S::Break(_, None) => {}
     }
     node
+  }
+
+  fn context_hook(
+    &mut self,
+    manager: &Expr,
+    method: &'static str,
+    kind: &'static str,
+  ) -> Option<Node> {
+    let hook = self.facts.hooks.get(&(manager, method))?;
+    let mut node = self.node(kind, manager.span, hook.input.clone());
+    node.ty = Some(hook.result.clone());
+    node.dispatch = Some(hook.dispatch);
+    node.target.clone_from(&hook.target);
+    Some(node)
   }
 
   fn iteration(&mut self, items: &mut Vec<Node>, it: &Iteration) {

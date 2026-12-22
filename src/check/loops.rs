@@ -36,7 +36,7 @@ impl LoopOutput {
       Hint::Returning(ty) => (Some(PartialHint::Returning), Some(ty)),
       Hint::InferReturn => (Some(PartialHint::InferReturn), None),
       Hint::Ascribe(ty) => (Some(PartialHint::Ascribe), Some(ty)),
-      Hint::Select(..) | Hint::TupleItems(_) => {
+      Hint::With | Hint::Select(..) | Hint::TupleItems(_) => {
         unreachable!("only direct literals receive item hints")
       }
       Hint::Octet => (Some(PartialHint::Octet), None),
@@ -115,12 +115,7 @@ impl Builder<'_, '_> {
 
   pub(super) fn continue_loop(&mut self, label: Option<&Ident>, span: Span) -> Result<()> {
     let index = self.target_loop(label, span)?;
-    let skip = self.loops.len() - 1 - index;
-    self.emit(if skip == 0 {
-      Inst::Continue
-    } else {
-      Inst::ContinueTo(skip)
-    });
+    self.transfer(Transfer::Continue(index));
     Ok(())
   }
 
@@ -185,17 +180,11 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<()> {
     let index = self.target_loop(label, span)?;
-    let skip = self.loops.len() - 1 - index;
-    let branch = if skip == 0 {
-      Inst::Break
-    } else {
-      Inst::BreakTo(skip)
-    };
     let Some(target) = self.loops[index].output.clone() else {
       if let Some(e) = expr {
         return Err(e.span.error("a break value requires a `loop` expression"));
       }
-      self.emit(branch);
+      self.transfer(Transfer::Break(index));
       return Ok(());
     };
 
@@ -229,7 +218,7 @@ impl Builder<'_, '_> {
     let ty = output.ty.clone();
     let value = self.coerce(value, ty.as_deref(), span)?;
     self.emit(Inst::Set(target.reg, Op::Copy(value.reg)));
-    self.emit(branch);
+    self.transfer(Transfer::Break(index));
     Ok(())
   }
 

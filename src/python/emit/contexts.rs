@@ -6,7 +6,7 @@ use super::*;
 pub(super) struct Manager<'code> {
   handler: Label,
   depth: u32,
-  context: Context<'code>,
+  context: Option<Context<'code>>,
 }
 
 impl Builder {
@@ -21,8 +21,16 @@ impl Builder {
     let caught = self.asm.label();
     let end = self.asm.label();
     let depth = flow.managers.last().map_or(0, |m| m.depth);
-    self.asm.protect(Some(failed), depth);
+    // Nested contexts and loop transfers restore the top protection
+    // entry. Keep this handler on that stack for the entire body.
+    flow.managers.push(Manager {
+      handler: failed,
+      depth,
+      context: None,
+    });
+    self.protect_contexts(&flow.managers);
     self.block(body, flow);
+    flow.managers.pop();
     self.protect_contexts(&flow.managers);
     self.asm.jump(JumpForward, end);
 
@@ -61,8 +69,9 @@ impl Builder {
       // An error in an exit belongs to the next outer manager.
       self.protect_contexts(&flow.managers[..i]);
       match flow.managers[i].context {
-        Context::Goo(cleanup) => self.block(cleanup, &mut Flow::default()),
-        Context::Python(..) => {
+        None => (),
+        Some(Context::Goo(cleanup)) => self.block(cleanup, &mut Flow::default()),
+        Some(Context::Python(..)) => {
           for _ in 0..3 {
             self.literal(Literal::None);
           }
@@ -104,7 +113,7 @@ impl Builder {
     flow.managers.push(Manager {
       handler,
       depth,
-      context,
+      context: Some(context),
     });
     self.protect_contexts(&flow.managers);
     if let Context::Python(_, binding) = context {

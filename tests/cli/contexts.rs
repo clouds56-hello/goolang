@@ -140,7 +140,6 @@ fn reject_invalid_goo_manager_signatures_and_bindings() {
       "`exit` must return None, found bool",
     ),
     ("print(x);", "x = 3;", "cannot assign to immutable `x`"),
-    ("print(x);", "x", "expected None, found i32"),
     ("print(x); }", "} print(x);", "unknown name `x`"),
     (
       "print(x); }",

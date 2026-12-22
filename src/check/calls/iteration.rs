@@ -73,7 +73,7 @@ impl Builder<'_, '_> {
     let cursor = self.value(source.ty, Op::Copy(source.reg));
     self.loop_region(|b| {
       let step = b
-        .protocol_call(&iteration.iter, &cursor, &name, None)?
+        .protocol_call(&iteration.iter, &cursor, &name, &[], None)?
         .expect("a cursor declares its next method");
       let item = step
         .ty
@@ -116,7 +116,7 @@ impl Builder<'_, '_> {
   fn call_iter(&mut self, iteration: &Iteration, value: Value) -> Result<Value> {
     let span = iteration.protocol_span();
     let name = span.at("iter".to_owned());
-    let Some(source) = self.protocol_call(&iteration.iter, &value, &name, None)? else {
+    let Some(source) = self.protocol_call(&iteration.iter, &value, &name, &[], None)? else {
       return Err(self.missing_iter(&value.ty, &name));
     };
     if !source.ty.is_python()

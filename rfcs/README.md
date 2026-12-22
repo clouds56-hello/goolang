@@ -328,3 +328,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0298](0298-nullable-values.md) | Nullable values and safe navigation | Implemented |
 | [0299](0299-failure-propagation.md) | Failure propagation and Result returns | Implemented |
 | [0300](0300-transparent-enums.md) | Transparent enums | Implemented |
+| [0301](0301-context-outcomes.md) | Context managers that handle failures | Implemented |

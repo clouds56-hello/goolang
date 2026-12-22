@@ -83,6 +83,89 @@ pub fn unchecked_exit(manager: PyObject, call: PyObject) -> Result<int, PyObject
   -1n
 }
 
+struct Handler { observe: PyObject, recover: bool }
+
+impl Handler {
+  fn enter(self) { self.observe("enter"); }
+  fn exit(self, status: Result<(), PyObject>) -> Result<(), PyObject> {
+    match status {
+      Result::Ok(_) => { self.observe("success"); },
+      Result::Err(error) => {
+        self.observe(error);
+        if !self.recover { return Result::Err(error); }
+      },
+    }
+  }
+}
+
+#[python(raises)]
+pub fn handle_python(
+  manager: PyObject, call: PyObject, observe: PyObject, recover: bool,
+) -> Result<i32, PyObject> {
+  with (Handler { observe, recover }) {
+    with manager {}
+    return i32(call());
+  }
+  -1
+}
+
+#[python(raises)]
+pub fn handle_exit(manager: PyObject, observe: PyObject) -> Result<i32, PyObject> {
+  with _ = (Handler { observe, recover: true }), manager {
+    return 12;
+  }
+  -2
+}
+
+#[python(raises)]
+pub fn interrupted_transfer(
+  manager: PyObject, observe: PyObject, record: PyObject, failure: PyObject, fail: bool,
+) -> Result<i32, PyObject> {
+  with (Handler { observe, recover: false }) {
+    with manager, (Stage { record, id: 1 }) {
+      if !fail { return 12; }
+      let failed: Result<(), PyObject> = Result::Err(failure);
+      failed!;
+    }
+    observe("resumed");
+  }
+  -3
+}
+
+struct Mixed { observe: PyObject }
+
+impl Mixed {
+  fn enter(self) {}
+  fn exit(self, status: Result<(), NoneError | PyObject>) -> Result<(), str> {
+    if let Result::Err(error) = status {
+      if error is NoneError { return Result::Err(error.message); }
+      self.observe(error);
+    }
+  }
+}
+
+#[python(raises)]
+pub fn mixed_status(value: i32?, call: PyObject, observe: PyObject) -> Result<i32, str> {
+  with (Mixed { observe }) {
+    return value! + i32(call());
+  }
+  0
+}
+
+struct Typed { observe: PyObject }
+
+impl Typed {
+  fn enter(self) {}
+  fn exit(self, status: Result<(), str>) -> Result<(), str> {
+    self.observe("cleanup");
+  }
+}
+
+#[python(raises)]
+pub fn preserve_python(call: PyObject, observe: PyObject) -> Result<i32, str> {
+  with (Typed { observe }) { return i32(call()); }
+}
+
 struct Stage { record: PyObject, id: i32 }
 
 impl Stage {

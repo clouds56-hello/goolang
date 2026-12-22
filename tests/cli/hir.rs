@@ -77,6 +77,49 @@ fn inferred_results_expose_the_contract_and_only_lift_the_return_expression() {
 }
 
 #[test]
+fn with_exposes_each_selected_hook_without_changing_the_tail_type() {
+  let hir = inspect(
+    r#"
+    struct Guard<E> { code: E }
+    impl<E> Guard<E> {
+      fn enter(self) -> E { self.code }
+      #[protocol(exit)]
+      fn finish(self, status: Result<(), E>) -> Result<(), str> {
+        if status.is_err() { return Result::Err("failed"); }
+      }
+    }
+    fn guard() -> Guard<i32> { Guard { code: 4 } }
+    fn run() {
+      with n = guard() { Result::Err(n) }
+      5
+    }
+    "#,
+  );
+  let run = function(&hir, "run");
+  assert_eq!(run.result, "Result<i32, str>");
+  let [init, enter, block, exit] = run.body.children[0].children.as_slice() else {
+    panic!("expected a manager, entry, body and exit");
+  };
+  for (node, name) in [
+    (init, "guard"),
+    (enter, "Guard::enter"),
+    (exit, "Guard::finish"),
+  ] {
+    assert_eq!(node.dispatch, Some(Dispatch::Function));
+    assert_eq!(
+      hir.functions[node.target.as_ref().unwrap().declaration].name,
+      name
+    );
+  }
+  assert_eq!(enter.ty.as_deref(), Some("i32"));
+  assert_eq!(exit.target.as_ref().unwrap().type_arguments["E"], "i32");
+  assert_eq!(exit.label.as_deref(), Some("Result<None, i32>"));
+  assert_eq!(exit.ty.as_deref(), Some("Result<None, str>"));
+  assert_eq!(child(block).ty.as_deref(), Some("Result<None, i32>"));
+  assert!(child(block).coerced_to.is_none());
+}
+
+#[test]
 fn explicit_selectors_keep_the_source_and_their_chosen_declaration() {
   let hir = inspect(
     r#"

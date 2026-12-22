@@ -1,7 +1,10 @@
-//! A Goo manager supplies two checked calls. Only PyObject needs the
-//! host context protocol and can suppress an exception from the body.
+//! Check both Goo hooks in the header's lexical scope. A status hook
+//! introduces a local failure destination, but no new success type.
 
 use super::*;
+
+mod transfers;
+pub(super) use transfers::{Handler, Transfer};
 
 impl Builder<'_, '_> {
   pub(super) fn with_block(
@@ -39,16 +42,33 @@ impl Builder<'_, '_> {
         Ok(binding)
       })?;
       self.emit(Inst::With(value.reg, binding, code));
+      self.resumed_python();
       return Ok(false);
     }
 
     let span = manager.protocol_span(header);
     let entered = self.context_call(manager, &value, span, "enter", None)?;
+    let hook = span.at("exit".to_owned());
+    let local = self
+      .vars
+      .get(hook.local_key().as_ref())
+      .map(|v| &v.value.ty);
+    let status = self.exit_status(&value.ty, &hook, local)?.map(|ty| {
+      let ok = self.op(Op::Int(0));
+      let unit = self.op(Op::Unit);
+      self.value(ty, Op::Pack(vec![ok, unit]))
+    });
     // Resolve exit here, before the binding and any body-local imports.
     // Its arguments and defaults execute only when the scope is left.
     let (cleanup, exit) =
-      self.region(|b| b.context_call(manager, &value, span, "exit", Some(&Ty::NoneType)))?;
-    if exit.ty != Ty::NoneType {
+      self.region(|b| b.context_call(manager, &value, span, "exit", status.as_ref()))?;
+    if status.is_some() && exit.ty.status_error().is_none() {
+      return Err(span.error(format!(
+        "context manager `exit` with a status must return Result<(), F>, found {}",
+        exit.ty
+      )));
+    }
+    if status.is_none() && exit.ty != Ty::NoneType {
       return Err(
         manager
           .span
@@ -56,17 +76,101 @@ impl Builder<'_, '_> {
             "context manager `exit` must return None, found {}",
             exit.ty
           ))
-          .help("A Goo context manager always lets the pending transfer continue."),
+          .help("To handle a failure, accept Result<(), E> and return Result<(), F>."),
       );
     }
-    let (body, result) = self.region(|b| {
+    let lower = |b: &mut Self| {
       if let Some(name) = name {
         b.bind(name, entered, false);
       }
-      b.block(body, Hint::Value(Some(&Ty::NoneType)), false)
-    })?;
+      b.block(body, Hint::With, false)
+    };
+    let Some(status) = status else {
+      let (body, result) = self.region(lower)?;
+      self.emit(Inst::Finally(body, cleanup));
+      return Ok(result.ty == Ty::Never);
+    };
+
+    let error = status.ty.status_error().unwrap();
+    let success = self
+      .ret
+      .as_ref()
+      .and_then(Ty::result_parts)
+      .map_or(Ty::NoneType, |(ok, _)| ok.clone());
+    let outer = self.ret.replace(Ty::result(success, error.clone()));
+    let inference = self.inferred.as_mut().map(std::mem::take);
+    let caught_python =
+      *error == Ty::PyObject || matches!(error, Ty::Union(items) if items.contains(&Ty::PyObject));
+    let handler = Handler::new(self, status.reg);
+    let parent = self.handler.replace(handler);
+    let block = self.region(lower);
+    let handler = std::mem::replace(&mut self.handler, parent).unwrap();
+    let can_suppress = caught_python || handler.propagates || handler.returns_result;
+    self.ret = outer;
+    let nested = std::mem::replace(&mut self.inferred, inference);
+    let (body, result) = block?;
+    if let (Some(outer), Some(nested)) = (&mut self.inferred, nested) {
+      outer.merge_returns(*nested, span)?;
+    }
+    let mut body = handler.protect(self, body);
+    if caught_python {
+      body = handler.catch_python(self, body, error, span)?;
+    }
     self.emit(Inst::Finally(body, cleanup));
-    Ok(result.ty == Ty::Never)
+    self.forward_result(&exit, span).map_err(|mut error| {
+      error.message = format!("context manager `exit`: {}", error.message);
+      error
+    })?;
+    handler.resume(self);
+    Ok(result.ty == Ty::Never && !can_suppress)
+  }
+
+  pub(super) fn context_tail(&mut self, expr: &Expr) -> Result<Value> {
+    let hint = self.context_hint(expr);
+    let value = self.expr(expr, hint.as_ref())?;
+    self.finish_value(value, Hint::With, expr.span)
+  }
+
+  // A bare Result constructor may leave one type parameter open.
+  // Complete only the missing positions. A break carries its value
+  // across any inner managers before the enclosing loop reports it.
+  fn context_hint(&self, expr: &Expr) -> Option<Ty> {
+    let expected = self
+      .ret
+      .as_ref()
+      .and_then(Ty::result_parts)
+      .map(|(_, err)| err);
+    if !matches!(expr.value, ExprKind::Loop(..)) {
+      let call = expr.value.call_site()?;
+      let ExprKind::Variant(path, variant) = &call.callee.value else {
+        return None;
+      };
+      if !path.args.is_empty() || !call.types.is_empty() {
+        return None;
+      }
+      let (ok, err) = self.env.lookup_type(&path.name)?.result_parts()?;
+      // The error parameter can guide literals such as Err([]) even
+      // when the payload by itself gives no element type.
+      if variant.value == "Err"
+        && err.has_param()
+        && let Some(error) = expected
+      {
+        let ok = if ok.has_param() {
+          Ty::NoneType
+        } else {
+          ok.clone()
+        };
+        return Some(Ty::result(ok, error.clone()));
+      }
+    }
+    let preview = related::Preview::new(self).receiver(expr)?;
+    let (ok, err) = preview.result_parts()?;
+    let hint = match (ok, err) {
+      (Ty::Never, err) => Ty::result(Ty::NoneType, expected.unwrap_or(err).clone()),
+      (ok, Ty::Never) => Ty::result(ok.clone(), expected.cloned().unwrap_or(Ty::NoneType)),
+      _ => return None,
+    };
+    related::usable_hint(&hint).then_some(hint)
   }
 
   fn context_call(
@@ -74,17 +178,31 @@ impl Builder<'_, '_> {
     expr: &Expr,
     value: &Value,
     span: Span,
-    method: &str,
-    expected: Option<&Ty>,
+    method: &'static str,
+    status: Option<&Value>,
   ) -> Result<Value> {
     let name = span.at(method.to_owned());
+    // This private binding belongs only to the cleanup region. Pass it
+    // through normal argument checking, including generic substitution.
+    let input = status.map(|status| {
+      let id = span.at("$context_status".to_owned());
+      self.bind(&id, status.clone(), false);
+      span.at(ExprKind::Var(id))
+    });
+    let simple = method == "exit" && input.is_none();
     let call = self
-      .protocol_call(expr, value, &name, expected)
+      .protocol_call(
+        expr,
+        value,
+        &name,
+        input.as_slice(),
+        simple.then_some(&Ty::NoneType),
+      )
       .map_err(|mut error| {
         error.message = format!("context manager `{method}`: {}", error.message);
         error
       })?;
-    call.ok_or_else(|| {
+    let call = call.ok_or_else(|| {
       let error = span
         .error(format!(
           "no `{method}` for context manager of type {}",
@@ -94,8 +212,19 @@ impl Builder<'_, '_> {
           "Define `{method}(self)` or bring a matching `{method}` function into scope."
         ));
       self.suggest_protocol_import(error, &name, &value.ty, |ty| {
-        expected.is_none_or(|t| t == ty)
+        method == "enter" || ty == &Ty::NoneType
       })
-    })
+    })?;
+    if let Some(facts) = &mut self.generated.inspection {
+      facts.context_hook(
+        expr,
+        method,
+        status,
+        &call.ty,
+        self.generics,
+        self.code.last(),
+      );
+    }
+    Ok(call)
   }
 }

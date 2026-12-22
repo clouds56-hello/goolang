@@ -39,6 +39,7 @@ use crate::{
   types::{Ty, TypeSize},
 };
 use context::{Column, Hint, Selector};
+use contexts::{Handler, Transfer};
 use data::ReadMode;
 use generated::Generated;
 use goo_runtime::{Operation, Primitive, Sequence};
@@ -252,6 +253,7 @@ struct Builder<'p, 'a> {
   generics: &'a [Ident],
   ret: Option<Ty>,
   inferred: Option<Box<returns::Inferred>>,
+  handler: Option<Box<Handler>>,
   vars: BTreeMap<String, Binding>,
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
@@ -275,6 +277,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       generics,
       ret,
       inferred: None,
+      handler: None,
       vars: BTreeMap::new(),
       captures: BTreeMap::new(),
       tables: Default::default(),
@@ -595,6 +598,14 @@ impl<'p, 'a> Builder<'p, 'a> {
       return self.ascribe(expr, target, expr.span);
     }
     let context = match expected {
+      Hint::With
+        if !matches!(
+          expr.value,
+          ExprKind::Block(_) | ExprKind::If(..) | ExprKind::Match(..)
+        ) =>
+      {
+        return self.context_tail(expr);
+      }
       Hint::Returning(ty) => self.return_hint(expr, ty),
       Hint::InferReturn => {
         if self.infer_constructor(expr)? {
@@ -635,6 +646,12 @@ impl<'p, 'a> Builder<'p, 'a> {
     };
     let value = self.lower_expr(expr, hint, tail)?;
     self.require_type(&value.ty, expr.span)?;
+    if let Some(handler) = &mut self.handler
+      && matches!(context, Hint::Value(_))
+      && matches!(expected, Hint::Returning(_) | Hint::InferReturn)
+    {
+      handler.returns_result |= returns::can_return_error(self.env, expr, &value.ty, expected);
+    }
     let value = self.finish_value(value, expected, expr.span)?;
     if let Some(facts) = &mut self.generated.inspection {
       facts.coercion(expr, &value.ty, self.generics);

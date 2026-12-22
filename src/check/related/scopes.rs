@@ -9,7 +9,7 @@ use super::*;
 type Project<'a, P> = &'a dyn Fn(&mut P, &Expr, Option<&Scope<'_>>) -> Option<Ty>;
 
 impl Preview<'_, '_, '_> {
-  // Install the entry value and report whether a Python manager can
+  // Install the entry value and report whether a manager can
   // suppress a failure. An open result gets the same hint as in with_block.
   pub(super) fn add_context<'a>(
     &mut self,
@@ -20,6 +20,13 @@ impl Preview<'_, '_, '_> {
     let ty = self.receiver_in(manager, Some(visible))?;
     let python =
       ty.is_python() || ty == Ty::Never && self.builder.env.scopes.python_imports.is_some();
+    let exit = manager.protocol_span(manager.span).at("exit".to_owned());
+    let can_suppress = python
+      || self
+        .builder
+        .exit_status(&ty, &exit, self.variable(&exit, visible).as_ref())
+        .ok()?
+        .is_some();
     if let Some(name) = binding.filter(|id| id.value != "_") {
       let entered = if python {
         Ty::PyObject
@@ -34,11 +41,11 @@ impl Preview<'_, '_, '_> {
       };
       visible.insert(name.local_key(), LocalType::owned(entered, false));
     }
-    Some(python)
+    Some(can_suppress)
   }
 
   // A missing type also previews as Never. Look for an actual transfer
-  // before narrowing a union. Only a Goo manager preserves that transfer.
+  // before narrowing a union. A status hook can suppress a failure.
   fn exits(
     &mut self,
     block: &Block,
@@ -56,10 +63,8 @@ impl Preview<'_, '_, '_> {
       S::Return(_) | S::Break(..) | S::Continue(_) => Some(true),
       S::With(manager, binding, body) => {
         self.remaining = self.remaining.checked_sub(1)?;
-        if self.builder.env.scopes.python_imports.is_none() {
-          return self.exits(body, None, &[]);
-        }
-        let mut visible = self.extend_scope(locals?, bindings)?;
+        let empty = Scope::new();
+        let mut visible = self.extend_scope(locals.unwrap_or(&empty), bindings)?;
         for statement in prior {
           self.remaining = self.remaining.checked_sub(1)?;
           self.add_binding(statement, &mut visible)?;

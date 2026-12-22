@@ -80,15 +80,117 @@ def check_mixed(api):
       assert sys.exception() is prior
 
 
+def check_outcomes(api):
+  events = []
+  prior = sys.exception()
+  manager = contextlib.nullcontext()
+  failure = LookupError("missing")
+
+  def fail():
+    raise failure
+
+  assert api.handle_python(manager, lambda: 7, events.append, False) == 7
+  assert events == ["enter", "success"]
+  events.clear()
+  assert api.handle_python(manager, fail, events.append, True) == -1
+  assert events == ["enter", failure]
+  events.clear()
+  failure.__traceback__ = None
+  try:
+    api.handle_python(manager, fail, events.append, False)
+  except LookupError as exc:
+    assert exc is failure
+    trace = exc.__traceback__
+    while trace.tb_next:
+      trace = trace.tb_next
+    assert trace.tb_frame.f_code is fail.__code__
+    del trace
+  else:
+    raise AssertionError("exit lost the original failure")
+  assert events == ["enter", failure]
+  assert sys.exception() is prior
+  events.clear()
+
+  class BrokenExit(contextlib.nullcontext):
+    def __exit__(self, *args):
+      raise failure
+
+  assert api.handle_exit(BrokenExit(), events.append) == -2
+  assert events == ["enter", failure]
+  events.clear()
+
+  def record(event, n):
+    events.append(event)
+    if event == "exit":
+      raise KeyError(n)
+    return n
+
+  # An inner cleanup raises while leaving with a return or an Err.
+  # Once Python suppresses that exception neither transfer is pending.
+  for failed in (True, False):
+    suppress = contextlib.suppress(KeyError)
+    assert api.interrupted_transfer(suppress, events.append, record, failure, failed) == -3
+    assert events == ["enter", "enter", "exit", "resumed", "success"]
+    events.clear()
+
+  assert api.mixed_status(2, lambda: 3, events.append) == 5
+  assert api.mixed_status(2, fail, events.append) == 0
+  try:
+    api.mixed_status(None, fail, events.append)
+  except ValueError as exc:
+    assert str(exc) == "value is None"
+  else:
+    raise AssertionError("exit failed to translate the missing value")
+  assert events == [failure]
+  events.clear()
+
+  try:
+    api.preserve_python(fail, events.append)
+  except LookupError as exc:
+    assert exc is failure
+  else:
+    raise AssertionError("a str hook intercepted a Python exception")
+  assert events == ["cleanup"]
+  events.clear()
+
+  def explode_on_exit(event):
+    events.append(event)
+    if event == "success":
+      raise RuntimeError("exit")
+
+  try:
+    api.handle_python(manager, lambda: 7, explode_on_exit, True)
+  except RuntimeError as exc:
+    assert str(exc) == "exit"
+  else:
+    raise AssertionError("the manager handled its own exit")
+  assert events == ["enter", "success"]
+  events.clear()
+
+  def interrupt():
+    raise KeyboardInterrupt()
+
+  try:
+    api.handle_python(manager, interrupt, events.append, True)
+  except KeyboardInterrupt:
+    pass
+  else:
+    raise AssertionError("a Python interrupt was suppressed")
+  assert len(events) == 2
+  assert sys.exception() is prior
+
+
 def check(path):
   spec = importlib.util.spec_from_file_location("contexts", path)
   api = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(api)
   check_mixed(api)
+  check_outcomes(api)
   try:
     raise ValueError("prior")
   except ValueError:
     check_mixed(api)
+    check_outcomes(api)
   events = []
 
   class Manager:

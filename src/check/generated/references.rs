@@ -95,7 +95,16 @@ enum Reference<'a> {
 // contrast, propagation always belongs to the innermost function.
 enum Scan<'a> {
   Names(&'a mut dyn FnMut(Reference<'_>)),
-  Propagation(bool),
+  Propagation(&'a mut Propagation),
+}
+
+/// A `with` can propagate via its exit or a Result tail. Only checking
+/// the receiver and body can distinguish that case from plain cleanup.
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::check) enum Propagation {
+  None,
+  Context,
+  Direct,
 }
 
 impl Scan<'_> {
@@ -106,16 +115,16 @@ impl Scan<'_> {
   }
 }
 
-pub(in crate::check) fn body_propagates(body: &Block) -> bool {
-  let mut scan = Scan::Propagation(false);
-  block(body, &mut scan);
-  matches!(scan, Scan::Propagation(true))
+pub(in crate::check) fn body_propagation(body: &Block) -> Propagation {
+  let mut kind = Propagation::None;
+  block(body, &mut Scan::Propagation(&mut kind));
+  kind
 }
 
-pub(in crate::check) fn expr_propagates(expr: &Expr) -> bool {
-  let mut scan = Scan::Propagation(false);
-  visit(expr, &mut scan);
-  matches!(scan, Scan::Propagation(true))
+pub(in crate::check) fn expr_propagation(expr: &Expr) -> Propagation {
+  let mut kind = Propagation::None;
+  visit(expr, &mut Scan::Propagation(&mut kind));
+  kind
 }
 
 fn conditions(tests: &[Condition], found: &mut Scan<'_>) {
@@ -164,6 +173,11 @@ fn block(body: &Block, found: &mut Scan<'_>) {
         block(body, found);
       }
       S::With(manager, _, body) => {
+        if let Scan::Propagation(kind) = found
+          && **kind == Propagation::None
+        {
+          **kind = Propagation::Context;
+        }
         visit(manager, found);
         for method in ["enter", "exit"] {
           let name = manager.protocol_span(stmt.span).at(method.to_owned());
@@ -183,8 +197,10 @@ fn block(body: &Block, found: &mut Scan<'_>) {
 fn visit(expr: &Expr, found: &mut Scan<'_>) {
   use ExprKind as E;
   if let Scan::Propagation(seen) = found {
-    *seen |= matches!(expr.value, E::Try(..));
-    if *seen || matches!(expr.value, E::Lambda(..)) {
+    if matches!(expr.value, E::Try(..)) {
+      **seen = Propagation::Direct;
+    }
+    if **seen == Propagation::Direct || matches!(expr.value, E::Lambda(..)) {
       return;
     }
   }

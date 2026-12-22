@@ -42,7 +42,8 @@ return type or a `Result` with a suitable error type.
 ## Rules
 
 - Postfix `!` evaluates its operand once and unwraps one success. It
-  propagates from the innermost function or lambda. Prefix `!` remains
+  propagates to the nearest [status hook](0301-context-outcomes.md)
+  in the current function or lambda, or to its caller. Prefix `!` remains
   Boolean negation. `!=` and format conversions such as `!r` keep their
   meanings. Write `f"{x!!r}"` to propagate before formatting.
 - A missing nullable value propagates `None` into a nullable return,
@@ -65,14 +66,15 @@ return type or a `Result` with a suitable error type.
   and parameters keep the usual enum rules.
 - In a function with no result annotation, propagation infers a `Result`
   with the success type and the union of propagated errors. A missing
-  value contributes `NoneError`. A function with no successful return
+  value contributes `NoneError`. For a status hook, count only its
+  outgoing error. A function with no successful return
   value uses `None` as its success type. A declared return type or a
   callback result supplied by context fixes the contract. A recursive
   dependency between inferred signatures requires an annotation on
   at least one function in the cycle. Tests must handle failures.
 - A stored result is an ordinary value, including when success and error
   have the same type. Preserve evaluation order and cleanup. A returned
-  failure follows ordinary return cleanup. A Python exception follows
+  failure visits each active Goo exit until handled. A Python exception follows
   exceptional cleanup until a checked boundary captures it.
 - Retain checked Python bindings, `PyObject::attempt` and
   `#[python(raises)]`. An unhandled host exception keeps its original

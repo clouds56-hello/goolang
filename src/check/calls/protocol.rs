@@ -1,4 +1,4 @@
-//! Implicit zero-argument dot calls on an already evaluated receiver.
+//! Implicit dot calls on an already evaluated receiver.
 //! A loop asks for `iter`. A context asks for `enter` and `exit`.
 
 use super::*;
@@ -24,16 +24,84 @@ impl<'p> Builder<'p, '_> {
         ids.iter().any(|&id| {
           let sig = &self.env.functions[id];
           let mut bound = Substitution::new();
-          if !sig.accepts_count(1) || !crate::types::accepts(&sig.params[0], source, &mut bound) {
+          let status = name.value == "exit" && sig.required() == 2;
+          if !(sig.accepts_count(1) || status)
+            || !crate::types::accepts(&sig.params[0], source, &mut bound)
+          {
             return false;
           }
           let Ok(Some(ty)) = substitute(&sig.result, &bound, name.span) else {
             return false;
           };
+          if status {
+            return ty.status_error().is_some()
+              && matches!(substitute(&sig.params[1], &bound, name.span),
+                Ok(Some(input)) if input.status_error().is_some());
+          }
           valid(&ty)
         })
       })
     })
+  }
+
+  /// Resolve the input of a status hook at the header, before the body
+  /// can introduce its own imports or shadow a lexical callback.
+  pub(in crate::check) fn exit_status(
+    &self,
+    receiver: &Ty,
+    name: &Ident,
+    local: Option<&Ty>,
+  ) -> Result<Option<Ty>> {
+    let status = match self.protocol_target(receiver, name, local.is_some())? {
+      Some(ProtocolTarget::Function(targets)) => {
+        let mut status = None;
+        for target in &targets.choices {
+          let sig = &self.env.functions[target.id];
+          if sig.required() != 2 {
+            continue;
+          }
+          let mut bound = targets.initial.clone();
+          if !crate::types::accepts(&target.params[0], receiver, &mut bound) {
+            continue;
+          }
+          let input = substitute(&target.params[1], &bound, name.span)?.ok_or_else(|| {
+            name
+              .span
+              .error("cannot infer the context manager's exit status from its receiver")
+          })?;
+          // An unrelated two-argument overload must not hide a normal
+          // cleanup hook. Prefer a status hook when both forms exist.
+          if targets.choices.len() > 1 && input.status_error().is_none() {
+            continue;
+          }
+          if status.as_ref().is_some_and(|ty| *ty != input) {
+            return Err(name.span.error("ambiguous context manager `exit` status"));
+          }
+          status = Some(input);
+        }
+        status
+      }
+      Some(ProtocolTarget::Local) => match local {
+        Some(Ty::Function(params, _)) if params.len() == 2 => Some(params[1].clone()),
+        _ => None,
+      },
+      Some(ProtocolTarget::Field(_, Ty::Function(mut params, _))) if params.len() == 1 => {
+        params.pop()
+      }
+      _ => None,
+    };
+    if status
+      .as_ref()
+      .is_some_and(|ty| ty.status_error().is_none())
+    {
+      return Err(
+        name
+          .span
+          .error("context manager `exit` must accept a Result<(), E> status")
+          .help("Use `exit(self) -> ()` or `exit(self, status: Result<(), E>) -> Result<(), F>`."),
+      );
+    }
+    Ok(status)
   }
 
   // Share the same lookup between type preview and actual lowering.
@@ -68,6 +136,7 @@ impl<'p> Builder<'p, '_> {
     expr: &Expr,
     value: &Value,
     name: &Ident,
+    inputs: &[Expr],
     expected: Option<&Ty>,
   ) -> Result<Option<Value>> {
     let local = self.lookup_call(name) == Lookup::Local;
@@ -77,7 +146,7 @@ impl<'p> Builder<'p, '_> {
     let span = name.span;
     let (function, receiver) = match target {
       ProtocolTarget::Function(targets) => {
-        let args = Arguments::new(Some(expr), &[], &[], Some(value.clone()));
+        let args = Arguments::new(Some(expr), inputs, &[], Some(value.clone()));
         return self.direct(name, targets, args, expected, span).map(Some);
       }
       ProtocolTarget::Local => (self.read(name)?, Some(value.clone())),
@@ -87,10 +156,19 @@ impl<'p> Builder<'p, '_> {
     };
     if function.ty.is_python() {
       self
-        .python_call(function, receiver, &[], &[], &[], python::Site::Value(span))
+        .python_call(
+          function,
+          receiver,
+          inputs,
+          &[],
+          &[],
+          python::Site::Value(span),
+        )
         .map(Some)
     } else {
-      self.invoke(function, span, receiver, &[], span).map(Some)
+      self
+        .invoke(function, span, receiver, inputs, span)
+        .map(Some)
     }
   }
 }

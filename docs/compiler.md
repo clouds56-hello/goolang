@@ -241,6 +241,19 @@ temporaries live across the body to protect pending results. The
 call each exit as control leaves its scope. Pure Goo code needs no
 Python runtime.
 
+An [exit with a status](../rfcs/0301-context-outcomes.md) temporarily
+changes the destination of a failure. Its input error type applies
+inside the body. Only its output error type contributes to the
+enclosing result. HIR records the selected `Enter` and `Exit` calls
+alongside the manager and body, including concrete type arguments.
+The [transfer checker](../src/check/contexts/transfers.rs) uses a
+single-pass loop when several paths need a common exit. Propagation
+stores the checked error directly. An outward control transfer saves
+its destination and any value until the hook succeeds. An explicit
+return of an existing `Result` still needs a tag test. An exit
+accepting `PyObject` errors adds a `TryPython` around the body so
+exceptions from the exit itself reach the next handler.
+
 For a `PyObject` manager the checker retains the `With` instruction
 and allows fallthrough after suppression. The
 [Python context emitter](../src/python/emit/contexts.rs) tracks the
@@ -459,7 +472,7 @@ A compact range has at most one matching row. `RangePosition` yields the origina
 
 The [nullable layout helpers](../src/check/nullable.rs) use the tag order of `T | None`. Adding `None` to a union preserves its other tags. A generic function that needs this information receives a hidden integer describing the actual argument. Zero denotes the singleton, negative values select a plain or opaque Python payload, and positive values count the present union members. The [requirements pass](../src/check/requirements.rs) forwards that information through calls and captures.
 
-The [return checker](../src/check/returns.rs) passes a `Result` context down value-producing paths of blocks, branches, matches and loop exits. It wraps a plain success once. Widening a result converts the active field and preserves its outer tag. Postfix `!` emits a conditional return, so `with` uses ordinary return cleanup. Python exception capture and raising remain explicit boundary operations.
+The [return checker](../src/check/returns.rs) passes a `Result` context down value-producing paths of blocks, branches, matches and loop exits. It wraps a plain success once. Widening a result converts the active field and preserves its outer tag. Postfix `!` branches to the nearest status hook or returns the failure to the caller. Stored results and ordinary Goo calls retain their tagged representation.
 
 The [transparent enum layout](../src/resolve/transparent.rs) associates each variant with its positions in a canonical union. [Projections](../src/check/transparent.rs) can use the original register for a single variant or narrow a subset of union members after testing their tags. HIR keeps the nominal type. The host signature describes the payload representation. A nested Python conversion checks the object's type once and builds the tags along its path.
 

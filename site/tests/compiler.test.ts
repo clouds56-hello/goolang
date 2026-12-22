@@ -60,6 +60,20 @@ test("nullable examples run with the same types and return paths shown in HIR", 
   expect(transparent.hir.functions.find(fn => fn.name === "read")?.params[0].ty).toBe("Input");
 });
 
+test("a Goo manager consumes a Result tail and exposes the selected exit in HIR", async () => {
+  const source = await Bun.file(new URL("../examples/context_outcomes.goo", import.meta.url)).text();
+  const data = checked(source);
+  expect(await run(data)).toBe('commit Result::Ok("next")\nskip Result::Ok("next")\nResult::Err("invalid batch size -1")\n');
+  const step = data.hir.functions.findIndex(fn => fn.name === "step");
+  expect(data.hir.functions[step].result).toBe("Result<str, str>");
+  const tree = typedTree(data.hir, step);
+  const exit = tree.find(row => row.text.includes("Exit Result<None, i32>"));
+  expect(exit?.text).toContain("Result<None, str>");
+  expect(exit?.text).toContain("Batch::finish");
+  const index = data.ir.functions.findIndex(fn => fn.name === "step");
+  expect(instructions(data.ir, index)).toContain("Finally");
+});
+
 test("HIR distinguishes additions and retains the original source spans", () => {
   const source = `
     pub fn add(a, b) { a + b }

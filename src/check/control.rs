@@ -106,7 +106,7 @@ impl Builder<'_, '_> {
           self.finish_value(unit, hint, stmt.span)?
         };
         if val.ty != Ty::Never {
-          self.emit(Inst::Return(val.reg));
+          self.transfer(Transfer::Return(val.reg));
         }
         return Ok(true);
       }
@@ -350,7 +350,7 @@ impl Builder<'_, '_> {
       condition.bind_success(b);
       let value = b.block(
         yes,
-        if no.is_none() {
+        if no.is_none() && !matches!(expected, Hint::With) {
           Hint::Value(Some(&Ty::NoneType))
         } else {
           expected

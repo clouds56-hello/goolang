@@ -465,7 +465,8 @@ impl Builder<'_, '_> {
     };
     if ret.is_none()
       && let LambdaBody::Expression(expr) = body
-      && generated::references::expr_propagates(expr)
+      && let kind = generated::references::expr_propagation(expr)
+      && kind != generated::references::Propagation::None
     {
       let probing = self.generated.result_probe.is_some();
       let mut temporary;
@@ -478,17 +479,21 @@ impl Builder<'_, '_> {
       let mut b = Builder::new(self.env, generated, self.generics, None);
       b.bind_lambda(params, &types, &self.vars)?;
       b.inferred = Some(Box::default());
-      b.expr_at(expr, Hint::InferReturn, true)?;
-      let result = b.inferred.unwrap().result(span)?;
-      // Nested probes share pending callees. Only the final check needs
-      // a closure and a second visit with the completed signature.
-      if probing {
-        return Ok(Value {
-          reg: 0,
-          ty: Ty::function(types, result),
-        });
+      let checked = b.expr_at(expr, Hint::InferReturn, true);
+      let inferred = b.inferred.unwrap();
+      let required = inferred.propagates || kind == generated::references::Propagation::Direct;
+      if required || probing {
+        checked?;
+        if probing {
+          // A plain cleanup needs no second visit inside a probe. Doing
+          // both visits here would double the work at every nested lambda.
+          return Ok(Value {
+            reg: 0,
+            ty: Ty::function(types, inferred.lambda_result(span, required)?),
+          });
+        }
+        ret = Some(inferred.result(span)?);
       }
-      ret = Some(result);
     }
     let mut b = Builder::new(self.env, self.generated, self.generics, ret.clone());
     b.bind_lambda(params, &types, &self.vars)?;

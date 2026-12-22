@@ -1,0 +1,125 @@
+# RFC 0301 · Context managers that handle failures
+
+**Status** Implemented
+**Opened** 2026-12-22
+**Related work** [Goo managers](0150-core-context-managers.md), [protocols](0151-protocol-methods.md), [failure propagation](0299-failure-propagation.md)
+
+## Problem
+
+A manager that closes a stream can do the same work on every exit.
+A transaction needs to know if an operation failed. It may recover
+from one error, translate another, or fail during commit.
+
+## Guide
+
+```rust
+struct Batch {}
+
+impl Batch {
+  fn enter(self) {}
+
+  #[protocol(exit)]
+  fn finish(self, status: Result<(), i32>) -> Result<(), str> {
+    match status {
+      Result::Ok(_) => { print("commit "); },
+      Result::Err(0) => { print("skip "); },
+      Result::Err(code) => Result::Err(f"batch failed ({code})"),
+    }
+  }
+}
+
+fn process(input: Result<i32, i32>) -> Result<str, str> {
+  with (Batch {}) {
+    let item = input!;
+    print(f"{item} ");
+  }
+  "next"
+}
+
+fn main() {
+  println(process(Result::Ok(3)));
+  println(process(Result::Err(0)));
+  println(process(Result::Err(7)));
+}
+```
+
+```text
+3 commit Result::Ok("next")
+skip Result::Ok("next")
+Result::Err("batch failed (7)")
+```
+
+The manager sees `Ok(())` on success. An error skips the rest of the
+body. Returning `Ok(())` from `finish` handles the error and resumes
+after `with`. A returned `Err` leaves the scope through the next
+enclosing handler or the function's result.
+
+## Rules
+
+- Keep `with` a statement. Evaluate and enter each manager once.
+  Resolve both hooks at the header using the usual receiver and lexical
+  lookup. Only a successful entry schedules an exit. Close inner scopes first.
+- A Goo exit accepts either `exit(self) -> ()` for unconditional cleanup
+  or `exit(self, status: Result<(), E>) -> Result<(), F>`. The same
+  signatures apply to a method named by `#[protocol(exit)]`.
+  `E` and `F` may differ. `Err(None)` remains distinct from `Ok(())`.
+  A hook returning `bool` is invalid. Return `Ok(())` to suppress a failure.
+- Determine `E` from the selected receiver and the hook signature at
+  the header. For ordinary overloads, prefer a matching status hook
+  over a cleanup-only hook. Reject conflicting input status types.
+  Keep the existing rules for trailing defaults and `using` callbacks.
+- The final value of a Goo block is discarded on success. A final
+  `Result` reports its outer error just like `!`. Binding a result or
+  discarding it with a semicolon leaves it as an ordinary value.
+- The closest exit accepting a status handles a propagated failure.
+  A missing nullable operand contributes `NoneError`. A nested lambda
+  has its own propagation boundary. An explicit return of a failure
+  also reports it to the manager.
+- Evaluate a return or break value before cleanup. An ordinary transfer
+  reports success to every scope it leaves. A successful exit lets it
+  continue. A new exit error replaces the pending transfer. The manager
+  never handles its own failure.
+- The error leaving the outermost manager must fit the function's
+  `Result`. Infer that error when the function has no result annotation.
+  The manager's input errors stay local.
+- When `E` explicitly includes `PyObject`, an escaping Python
+  `Exception` from the body becomes `Err(exception)`. Preserve the
+  original object. Other host exceptions unwind through cleanup.
+  In that case the status reports only the Goo outcome, initially
+  `Ok(())`, and the returned value cannot suppress the exception.
+  An exception raised by the hook belongs to the enclosing scope.
+
+## Alternatives and costs
+
+Passing `E?` and returning `F?` loses an error whose value is `None`.
+Passing the whole success payload couples a manager to the type of
+every operation it surrounds. A statement allows suppression without
+inventing a replacement value.
+
+## Compatibility
+
+Existing cleanup hooks stay valid. The new hook adds a local boundary
+to functions that opt into it. Python managers retain their own
+[context protocol](0148-python-contexts.md).
+
+## Verification
+
+Exercise normal completion, replacement errors, suppression, nested
+managers, loop transfers, early returns and cleanup on CPython, Wasm
+and native. Check the same hooks through lexical lookup and aliases.
+
+## Decision and evidence
+
+The design review selected two exit signatures and a tagged status so
+an error can carry any value. The representation used to return a
+result between functions remains a separate backend decision.
+
+The [checker](../src/check/contexts.rs) resolves the hooks before
+introducing the binding. The [transfer logic](../src/check/contexts/transfers.rs)
+directs a failure to its nearest handler and postpones outward
+transfers until cleanup succeeds. The [conformance tests](../tests/conformance/context_outcomes.rs)
+run the guide and cover both forms, nested exits, loop control, callbacks
+and generic adapters. [Host tests](../tests/contexts.py) check the
+original Python object, traceback, interrupts and an exit that raises.
+The [playground example](../site/examples/context_outcomes.goo) shows
+the inferred contract and its [HIR](0296-typed-hir.md).

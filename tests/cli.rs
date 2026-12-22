@@ -1048,6 +1048,7 @@ fn readme_and_language_guide_examples() {
     "25 positive\n",
     "begin train\nend train\n5\n",
     "<step>\n  <loss>\n    0.25\n  </loss>\n</step>\n",
+    "commit Result::Ok(\"next\")\nskip Result::Ok(\"next\")\nResult::Err(\"invalid size -1\")\n",
     "15\n",
     "38\n[8, 10]\n",
     "Ada (3, 5, 2) 10 true\n3 2\n",

@@ -20,6 +20,27 @@ fn fits(from: &Ty, to: &Ty) -> bool {
   from == to || matches!(to, Ty::Union(members) if crate::types::fits_union(from, members))
 }
 
+pub(super) fn can_return_error(
+  env: &Environment<'_>,
+  expr: &Expr,
+  ty: &Ty,
+  hint: Hint<'_>,
+) -> bool {
+  if ty.result_parts().is_none() {
+    return false;
+  }
+  if let Hint::Returning(target) = hint
+    && let Some((success, _)) = target.result_parts()
+    && fits(ty, success)
+  {
+    return false;
+  }
+  // A qualified function such as Maker::Ok() can return an Err.
+  !matches!(expr.value.call_site().map(|call| &call.callee.value),
+    Some(ExprKind::Variant(path, name)) if name.value == "Ok"
+      && env.lookup_type(&path.name).and_then(Ty::result_parts).is_some())
+}
+
 impl Builder<'_, '_> {
   pub(super) fn return_hint<'t>(&self, expr: &Expr, target: &'t Ty) -> Hint<'t> {
     use ExprKind as E;
@@ -56,6 +77,13 @@ impl Builder<'_, '_> {
   }
 
   pub(super) fn finish_value(&mut self, value: Value, hint: Hint<'_>, span: Span) -> Result<Value> {
+    if matches!(hint, Hint::With) {
+      if matches!(value.ty, Ty::Never | Ty::NoneType) {
+        return Ok(value);
+      }
+      self.forward_result(&value, span)?;
+      return Ok(self.unit());
+    }
     if matches!(hint, Hint::InferReturn) {
       self.inferred.as_mut().unwrap().observe(value.ty, span)?;
       // Each return has already supplied its own evidence. Do not
@@ -121,16 +149,49 @@ impl Builder<'_, '_> {
           .help("Use `!` on a nullable value or a Result."),
       );
     };
-    if let Some(inferred) = &mut self.inferred {
-      inferred.failure(source.error.cloned().unwrap_or_else(Ty::none_error));
-      return Ok(if input.ty == Ty::NoneType {
-        Value::never()
+    let name = match (&inner.value, label) {
+      (_, Some(text)) => text,
+      (ExprKind::Var(id), _) if id.value.len() <= MAX_PROPAGATION_LABEL_BYTES => &id.value,
+      _ => "value",
+    };
+    self.forward_failure(&input, &source, name, span)?;
+    if input.ty == Ty::NoneType {
+      return Ok(Value::never());
+    }
+    Ok(Value {
+      reg: if self.inferred.is_some() {
+        input.reg
       } else {
-        Value {
-          ty: source.success,
-          ..input
-        }
-      });
+        self.success_payload(input.reg, &source)
+      },
+      ty: source.success,
+    })
+  }
+
+  /// Propagating the outcome of a statement never reads the Ok payload.
+  pub(super) fn forward_result(&mut self, value: &Value, span: Span) -> Result<()> {
+    if let Some(source) = value.ty.outcome()
+      && source.error.is_some()
+    {
+      self.forward_failure(value, &source, "", span)?;
+    }
+    Ok(())
+  }
+
+  fn forward_failure(
+    &mut self,
+    input: &Value,
+    source: &crate::types::Outcome<'_>,
+    name: &str,
+    span: Span,
+  ) -> Result<()> {
+    if let Some(handler) = &mut self.handler {
+      handler.propagates = true;
+    }
+    if let Some(inferred) = &mut self.inferred {
+      inferred.propagates = true;
+      inferred.failure(source.error.cloned().unwrap_or_else(Ty::none_error));
+      return Ok(());
     }
     let Some(ret) = self.ret.clone() else {
       return Err(
@@ -139,7 +200,14 @@ impl Builder<'_, '_> {
           .help("Declare the lambda result, for example `(x: i32?) -> i32? { x! + 1 }`."),
       );
     };
+    let local = self.handler.is_some();
     let mismatch = || {
+      if local && let Some((_, error)) = ret.result_parts() {
+        return span.error(format!(
+          "cannot propagate {} to context manager `exit` expecting Result<(), {error}>",
+          input.ty
+        ));
+      }
       span.error(format!(
         "cannot propagate {} from a function returning {ret}",
         input.ty
@@ -164,11 +232,6 @@ impl Builder<'_, '_> {
           let value = match from {
             Some(ty) => b.value(ty.clone(), Op::Field(input.reg, 1)),
             None => {
-              let name = match (&inner.value, label) {
-                (_, Some(text)) => text,
-                (ExprKind::Var(id), _) if id.value.len() <= MAX_PROPAGATION_LABEL_BYTES => &id.value,
-                _ => "value",
-              };
               let message = b.op(Op::Str(format!("{name} is None")));
               b.value(Ty::none_error(), Op::Pack(vec![message]))
             }
@@ -186,18 +249,15 @@ impl Builder<'_, '_> {
           b.op(Op::Pack(vec![tag, error.reg]))
         }
       };
-      b.emit(Inst::Return(reg));
+      b.fail(reg);
       Ok(())
     })?;
     if input.ty == Ty::NoneType {
       self.code.extend(failure);
-      return Ok(Value::never());
+    } else {
+      let failed = self.failure_test(input.reg, source);
+      self.emit(Inst::If(failed, failure, vec![]));
     }
-    let failed = self.failure_test(input.reg, &source);
-    self.emit(Inst::If(failed, failure, vec![]));
-    Ok(Value {
-      reg: self.success_payload(input.reg, &source),
-      ty: source.success,
-    })
+    Ok(())
   }
 }

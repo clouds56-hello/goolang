@@ -822,7 +822,7 @@ impl Builder<'_, '_> {
               } else {
                 // A successful tail arm is done. Returning here also exposes
                 // recursive calls to the shared tail-call pass.
-                b.emit(Inst::Return(value.reg));
+                b.transfer(Transfer::Return(value.reg));
               }
             }
             Ok(value.ty)

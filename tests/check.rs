@@ -310,6 +310,117 @@ fn transparent_storage_is_the_payload_or_its_existing_union() {
 }
 
 #[test]
+fn context_probes_preserve_ordinary_recursion_and_nested_lambdas() {
+  let plain = r#"
+    fn enter(n: i32) {}
+    fn exit(n: i32) {}
+    fn run(n: i32) {
+      if n > 0 { run(n - 1); }
+      with n {}
+    }
+  "#;
+  check(plain);
+  let pending = Package::single(plain.replace(
+    "fn exit(n: i32) {}",
+    "fn exit(n: i32, s: Result<(), i32>) -> Result<(), str> {}",
+  ));
+  assert!(
+    pending
+      .check()
+      .unwrap_err()
+      .message
+      .contains("recursive result")
+  );
+
+  // Every lambda contains a manager that leaves its result unchanged.
+  // The preliminary pass must visit each nested body only once.
+  check(&format!(
+    "{plain} fn main() {{ let v = 1; {} 3 {} ; }}",
+    "let f = () => { with v {} ".repeat(18),
+    " }; f()".repeat(18),
+  ));
+}
+
+#[test]
+fn context_exit_signatures_and_error_destinations_are_checked_separately() {
+  let code = r#"
+    struct Guard {}
+    impl Guard {
+      fn enter(self) {}
+      fn exit(self, s: Result<(), i32>) -> Result<(), str> {}
+    }
+    fn run(x: Result<i32, i32>) -> Result<i32, str> {
+      with (Guard {}) { x! }
+      42
+    }
+  "#;
+  check(code);
+  for (before, after, message) in [
+    (
+      "s: Result<(), i32>",
+      "s: i32?",
+      "must accept a Result<(), E> status",
+    ),
+    (
+      "s: Result<(), i32>",
+      "s: Result<str, i32>",
+      "must accept a Result<(), E> status",
+    ),
+    (
+      "-> Result<(), str> {}",
+      "-> str? { None }",
+      "must return Result<(), F>",
+    ),
+    (
+      "-> Result<(), str> {}",
+      "-> Result<i32, str> { 0 }",
+      "must return Result<(), F>",
+    ),
+    (
+      "fn exit(self, s: Result<(), i32>)",
+      "#[protocol(exit)] fn leave(self, s: i32?)",
+      "protocol `exit` with a status requires",
+    ),
+    (
+      "fn exit(self, s: Result<(), i32>) -> Result<(), str>",
+      "#[protocol(exit)] fn leave(self, s: Result<(), i32>)",
+      "protocol `exit` with a status requires",
+    ),
+    (
+      "x: Result<i32, i32>",
+      "x: Result<i32, str>",
+      "to context manager `exit` expecting Result<(), i32>",
+    ),
+    (
+      "x!",
+      "None!",
+      "to context manager `exit` expecting Result<(), i32>",
+    ),
+    (
+      "-> Result<i32, str>",
+      "-> i32",
+      "context manager `exit`: cannot propagate",
+    ),
+    (
+      "-> Result<i32, str>",
+      "-> Result<i32, i32>",
+      "from a function returning Result<i32, i32>",
+    ),
+    ("x! }\n      42", "return x; }", "expected i32, found None"),
+    ("x!", "return 1;", "unreachable expression"),
+    ("x!", "Result::Ok([])", "cannot infer the element type"),
+  ] {
+    let pkg = Package::single(code.replace(before, after));
+    let err = pkg.check().expect_err(after);
+    assert!(
+      err.message.contains(message),
+      "{after}\n{}",
+      pkg.render(&err)
+    );
+  }
+}
+
+#[test]
 fn inferred_result_contracts_need_a_success_type_and_a_base_signature_for_recursion() {
   for (source, expected) in [
     ("fn a() { b()! } fn b() { a()! }", "recursive result"),

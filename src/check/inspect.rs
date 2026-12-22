@@ -19,6 +19,13 @@ struct Typed {
   target: Option<hir::Target>,
 }
 
+struct ContextHook {
+  input: Option<String>,
+  result: String,
+  dispatch: Dispatch,
+  target: Option<hir::Target>,
+}
+
 // Expression identities belong to the immutable, borrowed syntax tree.
 // The keys are never dereferenced or serialized. Two occurrences spliced
 // from the same macro argument can have identical source coordinates.
@@ -26,6 +33,7 @@ struct Typed {
 pub(super) struct Facts {
   expressions: HashMap<*const Expr, Typed>,
   blocks: HashMap<*const Block, String>,
+  hooks: HashMap<(*const Expr, &'static str), ContextHook>,
   // A prelude candidate can still yield to a method or callable field
   // once the receiver has been checked. Keep the source occurrence as key.
   builtins: HashMap<*const Ident, String>,
@@ -43,6 +51,34 @@ fn value_type(ty: &Ty, generics: &[Ident]) -> String {
 }
 
 impl Facts {
+  // Both implicit calls share the manager's span. Keep their choices
+  // separate from the expression that produced the manager itself.
+  pub(super) fn context_hook(
+    &mut self,
+    manager: &Expr,
+    method: &'static str,
+    status: Option<&Value>,
+    result: &Ty,
+    generics: &[Ident],
+    last: Option<&Inst>,
+  ) {
+    let target = self.pending_target.take().map(|(_, target)| target);
+    let dispatch = match (&target, last) {
+      (Some(_), _) => Dispatch::Function,
+      (_, Some(Inst::Set(_, Op::Python(_)))) => Dispatch::Python,
+      _ => Dispatch::Indirect,
+    };
+    self.hooks.insert(
+      (manager, method),
+      ContextHook {
+        input: status.map(|v| value_type(&v.ty, generics)),
+        result: value_type(result, generics),
+        dispatch,
+        target,
+      },
+    );
+  }
+
   pub(super) fn builtin(&mut self, name: &Ident, operation: &Ident) {
     let module = prelude_module(&operation.value).expect("selected prelude operation");
     self

@@ -66,12 +66,15 @@ a separate success flag, provide an ordinary method that returns it.
   `Batch::size(data)` uses the written name. No extra package or qualified
   name is introduced. An explicitly annotated `fn len(self)` is fine, but
   a separate receiver method named `len` would make this role ambiguous.
-- The receiver must suffice for a call. Permit defaulted parameters and
-  `using` callbacks. Use ordinary generic `impl` parameters. Disallow
+- The receiver suffices for a call, except when `exit` also requires
+  a `Result<(), E>` status. Permit defaulted parameters and `using`
+  callbacks. Use ordinary generic `impl` parameters. Disallow
   additional method type parameters and `multi` on a protocol declaration
   so a role identifies one signature on a concrete receiver.
-- Check these results at the declaration. `enter` returns any type and
-  `exit` returns `()`. `iter` returns a directly iterable type as in
+- Check these results at the declaration. `enter` returns any type.
+  `exit(self)` returns `()`. An exit with a status must return
+  `Result<(), F>` under [RFC 0301](0301-context-outcomes.md).
+  `iter` returns a directly iterable type as in
   RFC 0131. `len` returns `i32`. `str` returns `str` and controls explicit
   conversion, leaving structural display in the hands of the caller.
   Reject unknown roles.

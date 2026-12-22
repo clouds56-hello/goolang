@@ -908,7 +908,10 @@ Use `with name = manager { ... }` to bind the result of `enter`.
 Use `with manager { ... }` when you only need the scope. Both forms
 call `exit` even if the block returns early.
 
-A Goo manager provides `enter(self)` and `exit(self)`.
+A Goo manager provides `enter(self)` and one of two exits.
+Use `exit(self) -> ()` for unconditional cleanup. Use
+[`exit(self, status: Result<(), E>) -> Result<(), F>`](#handling-a-failure-in-exit)
+when cleanup depends on the outcome or can fail.
 Use [protocol attributes](#protocol-methods) to give the methods
 domain names such as `open` and `close`.
 
@@ -943,11 +946,11 @@ variable that supplied it changes. Parenthesize a record literal,
 as in `with (Stage { name: "train" }) { ... }`. See
 [RFC 0150](../rfcs/0150-core-context-managers.md) for the binding rules.
 
-The compiler checks `stage.enter()` and `stage.exit()` at the `with`
+The compiler resolves both hooks at the `with`
 header using [uniform calls](#uniform-calls). Methods have priority.
 An in-scope function or callback can supply either operation. Import
 free functions from a sibling module with `use stages::{enter, exit};`.
-The entry result can be any type. The exit result must be `()`.
+The entry result can be any type.
 
 After successful entry, cleanup runs once when the block ends or when
 `return`, `!`, `break` or `continue` leaves it. The return or break
@@ -991,10 +994,65 @@ inside one header's two scopes. A missing loss closes both tags and
 returns `Option::None`. The enclosing report stays open for the next
 step. See [RFC 0224](../rfcs/0224-multiple-context-managers.md).
 
-A Goo exit always lets a pending transfer continue. A [Python
-manager](python.md#use-a-python-context-manager) can suppress a Python
-exception. Hard traps and process termination have no portable cleanup
-guarantee. See [RFC 0150](../rfcs/0150-core-context-managers.md).
+Hard traps and process termination have no portable cleanup guarantee.
+See [RFC 0150](../rfcs/0150-core-context-managers.md).
+
+#### Handling a failure in exit
+
+A Goo `with` block can end in an ordinary value or a `Result`.
+The statement discards a successful value. A final `Result::Err(e)`
+reports `e` to the nearest exit that accepts a status. Use
+[`!`](#propagating-a-failure) to report a failure earlier in the block.
+To keep a result for later, bind it with `let`. A semicolon discards
+the entire result, including any error.
+
+```rust
+struct Batch {}
+
+impl Batch {
+  fn enter(self) {}
+
+  fn exit(self, status: Result<(), i32>) -> Result<(), str> {
+    match status {
+      Result::Ok(_) => { print("commit "); },
+      Result::Err(0) => { print("skip "); },
+      Result::Err(n) => Result::Err(f"invalid size {n}"),
+    }
+  }
+}
+
+fn step(size: Result<i32, i32>) {
+  with (Batch {}) { size }
+  "next"
+}
+
+fn main() {
+  println(step(Result::Ok(8)));
+  println(step(Result::Err(0)));
+  println(step(Result::Err(-1)));
+}
+```
+
+The first two calls print `commit Result::Ok("next")` and
+`skip Result::Ok("next")`. Both exits succeed, so execution continues
+after `with`. The last call prints `Result::Err("invalid size -1")`.
+The manager translates the integer into a string. Goo infers
+`Result<str, str>` for `step`.
+
+| How the body ends | Status passed to `exit` | If `exit` returns `Ok(())` |
+| --- | --- | --- |
+| Normal completion | `Ok(())` | Continue after `with` |
+| Successful `return`, `break` or `continue` | `Ok(())` | Finish the pending transfer |
+| Propagation, an explicit error return or a failed final result | `Err(e)` | Continue after `with` |
+
+An exit can return `Err(f)` in all three cases. The new error replaces
+any pending transfer and goes to the next enclosing handler or the
+function's `Result`. Return `status` unchanged to forward a failure
+when `E` and `F` match. An exit that takes only `self` always lets
+the pending transfer continue.
+
+See [RFC 0301](../rfcs/0301-context-outcomes.md) for nesting and
+[Python contexts](python.md#use-a-python-context-manager) for host exceptions.
 
 ### Exhaustive bindings
 
@@ -1805,7 +1863,7 @@ qualified call such as `Reading::label(adjusted)`.
 | Attribute | Use | Required result |
 | --- | --- | --- |
 | `#[protocol(enter)]` | Enter a [`with` block](#context-managers) | The value bound to `name` in `with name = manager` |
-| `#[protocol(exit)]` | Leave the block | `()` |
+| `#[protocol(exit)]` | Leave the block | `()` for cleanup, `Result<(), F>` for an exit accepting `Result<(), E>` |
 | `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable, a cursor or a Python object |
 | `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |
 | `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
@@ -1815,8 +1873,9 @@ qualified call such as `Reading::label(adjusted)`.
 | `#[protocol(eq)]` | `x == y` and `x != y` | `bool` |
 
 Choose one receiver method per role. The method may use the type
-parameters of the `impl`. For the first five roles, any parameters after
-`self` need defaults or `using`. The `next` role takes only `self`.
+parameters of the `impl`. For `enter`, `iter`, `len` and `str`, parameters
+after `self` need defaults or `using`. An `exit` can also take one
+required status parameter. The `next` role takes only `self`.
 The compiler checks the signature even when a program never
 calls the method. Regular method visibility and [call priority](#uniform-calls)
 apply. A method named `enter`, `exit` or `iter` already works without an
@@ -2655,7 +2714,7 @@ In a pattern, `Some(p)` binds a present value. `None` matches absence. The quali
 
 ### Propagating a failure
 
-Postfix `!` evaluates its operand once. It yields a present value or the payload of `Result::Ok`. On failure it leaves the innermost function or lambda immediately. Its return type determines what the caller sees.
+Postfix `!` evaluates its operand once. It yields a present value or the payload of `Result::Ok`. A failure leaves the current path immediately. A [Goo exit that accepts a status](#handling-a-failure-in-exit) gets the first chance to handle it. Otherwise the innermost function or lambda determines what the caller sees.
 
 | Operand | Return type | On failure |
 | --- | --- | --- |
@@ -2689,7 +2748,7 @@ fn main() {
 }
 ```
 
-The calls print `value 7` and `negative`. Storing or printing an error lets the next statement run. Propagating it with `!` leaves each active `with` block in reverse order as an ordinary return. A Python exception uses exceptional cleanup until a [checked Python call](python.md) captures it. A `#[python(raises)]` export raises its returned error at the Python boundary.
+The calls print `value 7` and `negative`. Storing or printing an error lets the next statement run. Propagation runs cleanup from the inside out until an exit handles the error or the function returns it. A `#[python(raises)]` export raises its returned error at the Python boundary.
 
 When the result type is omitted and the body uses postfix `!`, Goo infers `Result`. For example, `fn read(x: int?) { x! + 1n }` returns `Result<int, NoneError>`. Different failures contribute to a union of error types. A nested lambda makes its own choice. Give recursive calls a result annotation to break an inference cycle. See [RFC 0299](../rfcs/0299-failure-propagation.md).
 

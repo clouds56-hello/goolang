@@ -47,6 +47,8 @@ pub(super) enum Hint<'a> {
   // a success. Its arguments and intermediate bindings are ordinary values.
   Returning(&'a Ty),
   InferReturn,
+  // A Goo with statement observes failure and discards any success.
+  With,
   // Forward the explicit check to each value-producing path only.
   Ascribe(&'a Ty),
   Shape(&'a Ty),
@@ -190,7 +192,14 @@ impl<'a> Hint<'a> {
   /// After one branch produces a value, the others must match it.
   pub(super) fn or(self, other: Option<&'a Ty>) -> Self {
     match (self, other) {
-      (Self::Value(Some(_)) | Self::Ascribe(_) | Self::Returning(_) | Self::InferReturn, _)
+      (
+        Self::Value(Some(_))
+        | Self::Ascribe(_)
+        | Self::Returning(_)
+        | Self::InferReturn
+        | Self::With,
+        _,
+      )
       | (_, None) => self,
       (_, ty) => Self::Value(ty),
     }

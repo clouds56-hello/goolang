@@ -2466,9 +2466,23 @@ shows a working example with `contextlib.suppress`. Asynchronous
 managers are outside this interface.
 
 You can nest Python managers and [Goo managers](language.md#context-managers).
-An exception escaping a Goo block runs its `exit` before reaching an
-outer Python manager. If a Python manager suppresses the error inside
-a Goo block, execution resumes there with the Goo manager still active.
+If a Python manager suppresses an error inside a Goo block, execution
+resumes there with the Goo manager still active.
+
+To let a Goo manager handle Python exceptions, declare its
+[exit status](language.md#handling-a-failure-in-exit) as
+`Result<(), PyObject>` or use an error union containing `PyObject`.
+An escaping Python `Exception` becomes `Err(error)` with the original
+exception object. Return `Ok(())` to recover, or return `Err(error)`
+to forward it as a Goo failure. A `#[python(raises)]` export raises
+that failure when control returns to Python.
+
+Other Goo exits still run during Python unwinding. A status hook sees
+only the Goo outcome in that case. With no Goo failure it sees `Ok(())`,
+even while an uncaught Python exception is in flight. Its returned
+value cannot suppress that exception. This also applies to interrupts
+such as `KeyboardInterrupt`. A new exception raised by cleanup follows
+Python's usual chaining rules.
 
 You can put both kinds of managers in one header. The
 [CUDA training loop](../workloads/byte_lm/src/steps.goo) uses

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::resolve::Signature;
+use generated::references::Propagation;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -20,50 +21,40 @@ impl Probe {
   ) -> Result<()> {
     if sig.result == Ty::Never {
       self.dependency = Some(id);
-      return Err(
-        span
-          .error(format!(
-            "cannot infer the recursive result of `{}`",
-            sig.name.value
-          ))
-          .help("Give one function in the cycle an explicit Result return type."),
-      );
+      return Err(recursive(sig, span));
     }
     Ok(())
   }
 }
 
+fn recursive(sig: &Signature<'_>, span: Span) -> Diagnostic {
+  span
+    .error(format!(
+      "cannot infer the recursive result of `{}`",
+      sig.name.value
+    ))
+    .help("Give one function in the cycle an explicit Result return type.")
+}
+
 pub(crate) fn infer_signatures(env: &mut Environment<'_>) -> Result<()> {
-  for sig in &mut env.functions {
-    if sig.binding.is_some()
-      || !sig.omitted_result()
-      || !generated::references::body_propagates(sig.body)
-    {
+  let mut defaults = BTreeMap::new();
+  for (id, sig) in env.functions.iter_mut().enumerate() {
+    if sig.binding.is_some() || !sig.omitted_result() {
       continue;
     }
-    if matches!(sig.source.kind, ItemKind::Function { test: true, .. }) {
-      return Err(
-        sig
-          .name
-          .span
-          .error("a test cannot return an inferred Result")
-          .help("Handle the failure in the test or propagate it from a helper."),
-      );
-    }
-    if sig.protocol.is_some_and(|role| role.value == "exit") {
-      return Err(
-        sig
-          .name
-          .span
-          .error("protocol `exit` must return None, found an inferred Result"),
-      );
+    match generated::references::body_propagation(sig.body) {
+      Propagation::None => continue,
+      Propagation::Context => {
+        defaults.insert(id, sig.result.clone());
+      }
+      Propagation::Direct => check_inferred(sig)?,
     }
     // No source annotation can denote Never. Keep it private to the
     // probe until the declaration's successful and failing paths agree.
     sig.result = Ty::Never;
-    sig.implicit_python_result = false;
   }
   let mut stack = Vec::new();
+  let mut recursive_defaults = Vec::new();
   for root in 0..env.functions.len() {
     if env.functions[root].result != Ty::Never {
       continue;
@@ -72,16 +63,48 @@ pub(crate) fn infer_signatures(env: &mut Environment<'_>) -> Result<()> {
     while let Some(&id) = stack.last() {
       let sig = &env.functions[id];
       let mut generated = Generated::for_results();
-      let result = infer_body(env, &mut generated, id, sig);
-      if let Some(dep) = generated.result_probe.unwrap().dependency
-        && !stack.contains(&dep)
-      {
-        stack.push(dep);
-        continue;
+      let result = infer_body(env, &mut generated, id, sig, defaults.contains_key(&id));
+      if let Some(dep) = generated.result_probe.unwrap().dependency {
+        if !stack.contains(&dep) {
+          stack.push(dep);
+          continue;
+        }
+        if matches!(result, Ok(None)) {
+          recursive_defaults.push(id);
+        }
       }
-      env.functions[id].result = result?;
+      let sig = &mut env.functions[id];
+      if let Some(ty) = result? {
+        check_inferred(sig)?;
+        sig.result = ty;
+        sig.implicit_python_result = false;
+      } else {
+        sig.result = defaults.remove(&id).unwrap();
+      }
       stack.pop();
     }
+  }
+  // A recursive call can interrupt the probe before it reaches `with`.
+  // Keep ordinary recursion through a cleanup-only manager. A status
+  // hook that makes the tentative default wrong needs an annotation.
+  for id in recursive_defaults {
+    let sig = &env.functions[id];
+    if infer_body(env, &mut Generated::for_results(), id, sig, true)?.is_some() {
+      return Err(recursive(sig, sig.name.span));
+    }
+  }
+  Ok(())
+}
+
+fn check_inferred(sig: &Signature<'_>) -> Result<()> {
+  if matches!(sig.source.kind, ItemKind::Function { test: true, .. }) {
+    return Err(
+      sig
+        .name
+        .span
+        .error("a test cannot return an inferred Result")
+        .help("Handle the failure in the test or propagate it from a helper."),
+    );
   }
   Ok(())
 }
@@ -91,16 +114,25 @@ fn infer_body<'a>(
   generated: &mut Generated,
   id: usize,
   sig: &Signature<'a>,
-) -> Result<Ty> {
+  optional: bool,
+) -> Result<Option<Ty>> {
   let mut b = Builder::new(env, generated, sig.generics, None);
   b.bind_inputs(id, sig)?;
   b.inferred = Some(Box::default());
-  b.block(sig.body, Hint::InferReturn, true)?;
-  b.inferred.unwrap().result(sig.name.span)
+  let checked = b.block(sig.body, Hint::InferReturn, true);
+  let inferred = b.inferred.unwrap();
+  if optional && !inferred.propagates {
+    // The full check will use the original contract and its literal
+    // hints. In particular a Python manager alone implies no Result.
+    return Ok(None);
+  }
+  checked?;
+  inferred.result(sig.name.span).map(Some)
 }
 
 #[derive(Default)]
 pub(in crate::check) struct Inferred {
+  pub(in crate::check) propagates: bool,
   success: Option<Ty>,
   errors: BTreeSet<Ty>,
 }
@@ -110,7 +142,7 @@ impl Inferred {
     self.errors.insert(ty);
   }
 
-  fn success(&mut self, ty: Ty, span: Span) -> Result<()> {
+  pub(in crate::check) fn success(&mut self, ty: Ty, span: Span) -> Result<()> {
     let Some(previous) = &self.success else {
       self.success = Some(ty);
       return Ok(());
@@ -134,6 +166,15 @@ impl Inferred {
     Ok(())
   }
 
+  // A status hook owns all the failure paths inside its block. Only
+  // explicit successful function returns cross the boundary unchanged.
+  pub(in crate::check) fn merge_returns(&mut self, body: Self, span: Span) -> Result<()> {
+    if let Some(ty) = body.success {
+      self.success(ty, span)?;
+    }
+    Ok(())
+  }
+
   pub(super) fn observe(&mut self, ty: Ty, span: Span) -> Result<()> {
     if ty == Ty::Never {
       return Ok(());
@@ -144,6 +185,13 @@ impl Inferred {
     } else {
       self.success(ty, span)
     }
+  }
+
+  pub(in crate::check) fn lambda_result(self, span: Span, required: bool) -> Result<Ty> {
+    if !required && self.errors.is_empty() {
+      return Ok(self.success.unwrap_or(Ty::NoneType));
+    }
+    self.result(span)
   }
 
   pub(in crate::check) fn result(self, span: Span) -> Result<Ty> {
@@ -205,6 +253,9 @@ impl Builder<'_, '_> {
           inferred.failure(other.clone());
         }
       } else {
+        if let Some(handler) = &mut self.handler {
+          handler.returns_result = true;
+        }
         inferred.failure(value.ty);
         if !other.has_param() {
           inferred.success(other.clone(), expr.span)?;

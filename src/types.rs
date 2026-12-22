@@ -161,6 +161,12 @@ impl Ty {
     }
   }
 
+  /// A context manager observes a unit success or the complete error.
+  pub(crate) fn status_error(&self) -> Option<&Ty> {
+    let (success, error) = self.result_parts()?;
+    (*success == Ty::NoneType).then_some(error)
+  }
+
   pub(crate) fn outcome(&self) -> Option<Outcome<'_>> {
     let (success, error) = match self.result_parts() {
       Some((success, error)) => (success.clone(), Some(error)),

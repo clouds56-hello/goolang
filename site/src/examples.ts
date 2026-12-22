@@ -31,6 +31,7 @@ export const examples: Definition[] = [
     'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(2147483647, 1))\nprint(add.add_i32(2147483647, 1))'],
   ["nullable", "Nullable values", "Types", "Check None directly and use ?. to greet a user only when a name is available.", "language/#nullable-values"],
   ["propagation", "Returning a failure", "Types", "Compare two uses of n! + 1. Inspect the inferred Result in HIR and see how the bytecode packs a NoneError on failure.", "language/#propagating-a-failure"],
+  ["context_outcomes", "Handling a failed batch", "Types", "Commit a batch, skip an empty one and turn a negative size into a message. Inspect step in HIR to see the exit hook.", "language/#handling-a-failure-in-exit"],
   ["transparent", "Transparent enums", "Types", "Pass strings, bytes and None directly to an enum, then match its named variants.", "language/#transparent-enums"],
   ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],
   ["sequence", "Structural interfaces", "Types", "Read the last item of a list or a string through the same Sequence interface.", "language/#interface-protocols"],
