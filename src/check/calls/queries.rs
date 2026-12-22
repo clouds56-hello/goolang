@@ -60,7 +60,14 @@ impl Builder<'_, '_> {
       _ => None,
     };
     let input = if let Some(ty) = self.outcome_hint(&name.value, first, args.first(), expected) {
-      Input::Value(self.lower_expr(first, Hint::Value(Some(&ty)), false)?)
+      let value = self.lower_expr(first, Hint::Value(Some(&ty)), false)?;
+      // A literal None or a binding of the singleton type still needs
+      // the inferred nullable representation before the operation.
+      if value.ty == Ty::NoneType && ty.present_members().is_some() {
+        Input::Value(self.coerce(value, Some(&ty), first.span)?)
+      } else {
+        Input::Value(value)
+      }
     } else {
       // Pass a known callback input through the same path as the result
       // context, including into a zip, a reversal or a nested empty list.

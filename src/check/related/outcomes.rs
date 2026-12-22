@@ -160,8 +160,12 @@ impl Builder<'_, '_> {
     let mut preview = Preview::new(self);
     let scope = Scope::new();
     let input = preview.expr(receiver, Some(&scope))?;
-    let outcome = input.outcome()?;
-    if !incomplete(&input) && expected.is_none() {
+    let mut outcome = input.outcome()?;
+    if input == Ty::NoneType {
+      // There is no present value to constrain a callback. Let its
+      // parameter or fallback supply the same evidence as for Option::None.
+      outcome.success = Ty::Never;
+    } else if !incomplete(&input) && expected.is_none() {
       return None;
     }
     let target = context::unique(expected, |ty| {
@@ -189,7 +193,12 @@ impl Builder<'_, '_> {
     }
     if name == "or_else" && incomplete(&success) {
       let result = preview.callback_result(callback, error.as_ref(), &scope)?;
-      merge(&mut success, result.outcome()?.success.clone())?;
+      let fallback = if error.is_none() {
+        result.present_type().unwrap_or(result)
+      } else {
+        result.outcome()?.success
+      };
+      merge(&mut success, fallback)?;
     }
     if name == "and_then"
       && let Some(e) = &mut error

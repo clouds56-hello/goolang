@@ -46,6 +46,25 @@ fn presence_tests_accept_the_singleton_and_evaluate_receivers_once() {
 }
 
 #[test]
+fn singleton_chains_infer_the_same_callbacks_as_qualified_none() {
+  expect(
+    r#"
+    fn increment(n: i32) -> i32 { println("called"); n + 1 }
+    fn recover() -> i32? { println("recovered"); 7 }
+    fn main() {
+      let missing = None;
+      println(None.map(increment), missing.map((n: i32) => n + 1));
+      println(None.and_then((n: i32) => Some(increment(n))), ().filter((s: str) => true));
+      println(missing.or_else(recover), Option::None.or_else(() => Some(8)));
+      let fill: int? = None.or_else(() => 9);
+      println(fill, Some(None).or_else(() => 0), None.or_else(() => None));
+    }
+    "#,
+    "None None\nNone None\nrecovered\n7 8\n9 0 None\n",
+  );
+}
+
+#[test]
 fn nullable_inference_handles_either_order_and_does_not_test_truth() {
   expect(
     r#"
