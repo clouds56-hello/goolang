@@ -169,7 +169,17 @@ impl Tree<'_> {
             .join(", "),
         ),
       ),
-      E::Call(..) | E::NamedCall(..) => ("Call", None),
+      E::Call(..) | E::NamedCall(..) => {
+        let call = expr.value.call_site().unwrap();
+        let builtin = call.callee.value.call_name().and_then(|c| {
+          self
+            .facts
+            .builtins
+            .get(&std::ptr::from_ref(c.name))
+            .cloned()
+        });
+        ("Call", builtin)
+      }
       E::Spread(..) => ("Spread", None),
       E::Starred(..) => ("Starred", None),
       E::Field(_, field) => ("Field", Some(field.value.clone())),

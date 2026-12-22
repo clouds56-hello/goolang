@@ -187,8 +187,9 @@ impl Builder<'_, '_> {
           .error("a local or constant cannot take type arguments"),
       );
     }
-    if !args.is_empty() && Self::builtin(&name.value) && self.env.overloads(name).is_none() {
-      return self.prelude_reference(name, PreludeTarget::Function(args), hint);
+    let operation = self.prelude_name(name);
+    if !args.is_empty() && Self::builtin(&operation.value) && self.env.overloads(name).is_none() {
+      return self.prelude_reference(&operation, PreludeTarget::Function(args), hint);
     }
     let choice =
       self
@@ -272,7 +273,7 @@ impl Builder<'_, '_> {
       args,
       labels,
       span,
-      member: false,
+      member: None,
     };
     let lookup = self.lookup_call(name);
     if !uniform && lookup == Lookup::Missing {
@@ -281,7 +282,7 @@ impl Builder<'_, '_> {
     if uniform && let Some((first, rest)) = call.split() {
       match self.member_lookup(first, &call, lookup)? {
         Member::Absent => {}
-        Member::Check => call.member = true,
+        Member::Check => call.member = Some(name),
         Member::Infer(targets) => {
           let inputs = Arguments::new(Some(first), rest, labels, None);
           return self
@@ -290,8 +291,16 @@ impl Builder<'_, '_> {
         }
       }
     }
-    if lookup == Lookup::Prelude && types.is_empty() && labels.is_empty() {
-      return self.prelude(&call, hint);
+    let operation;
+    if lookup == Lookup::Prelude {
+      operation = self.prelude_name(name);
+      call.name = &operation;
+      if let Some(facts) = &mut self.generated.inspection {
+        facts.builtin(name, &operation);
+      }
+      if types.is_empty() && labels.is_empty() {
+        return self.prelude(&call, hint);
+      }
     }
     self.uniform(&call, lookup, expected).map(Input::Value)
   }

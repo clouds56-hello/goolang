@@ -303,9 +303,21 @@ fn contexts_guide_and_lexical_errors() {
     root,
     "plain.goo",
     r#"
-    fn with(x: i32) -> i32 { x }
+    fn with<T>(x: T) -> T { x }
+    struct Scope {}
+    impl Scope {
+      fn enter(self) {}
+      fn exit(self) { println("done"); }
+    }
+    fn open() -> Scope { Scope {} }
     fn main() {
       with(2);
+      with::<int>(2);
+      with ::open() {}
+      {
+        use mod std::stats as with;
+        with::mean([1.0]);
+      }
       let values = {with(4), with(5)};
       assert(values.len() == 2);
       let mut with = 2;
@@ -314,7 +326,7 @@ fn contexts_guide_and_lexical_errors() {
     }
     "#,
   );
-  both(root, "plain.goo", "3\n");
+  both(root, "plain.goo", "done\n3\n");
 }
 
 #[test]

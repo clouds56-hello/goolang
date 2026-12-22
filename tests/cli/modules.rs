@@ -1,6 +1,49 @@
 use super::*;
 
 #[test]
+fn standard_reexports_keep_their_identity_across_packages_and_local_aliases() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname = 'app'\n[dependencies]\nhelpers = { path = 'helpers' }",
+  );
+  write(root, "helpers/Goo.toml", "[package]\nname = 'helpers'");
+  write(
+    root,
+    "helpers/src/exports.goo",
+    "pub use std::iter::sum as total; pub use std::num::int as Count;",
+  );
+  write(
+    root,
+    "src/fees.goo",
+    "fn sum(xs: [i32]) -> i32 { xs.std::iter::sum() + 2 }",
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+    use helpers::{Count, total};
+    use mod helpers::exports as h;
+    use mod std::iter as it;
+    fn total_in_file(xs: [i32]) -> i32 { xs.std::iter::sum() }
+    fn main() {
+      let xs = [1, 2, 3];
+      let n: Count = h::Count(xs.h::total());
+      println(n, xs.total(), total_in_file(xs));
+      {
+        println(xs.it::sum(), it::sum(xs), xs.h::total());
+        use mod fees as it;
+      }
+      println(xs.it::sum(), std::iter::sum(xs));
+    }
+    "#,
+  );
+  both(root, ".", "6 6 6\n8 8 6\n6 6\n");
+}
+
+#[test]
 fn explicit_selectors_use_aliases_and_block_imports_without_flattening() {
   let dir = tempdir().unwrap();
   let root = dir.path();

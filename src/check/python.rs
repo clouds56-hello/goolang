@@ -754,6 +754,28 @@ impl Builder<'_, '_> {
     })
   }
 
+  pub(super) fn python_axes_read(
+    &mut self,
+    base: &Expr,
+    axes: &[Axis],
+    span: Span,
+  ) -> Result<Value> {
+    let receiver = self.expr(base, None)?;
+    if receiver.ty == Ty::Never {
+      return Ok(receiver);
+    }
+    if !receiver.ty.is_python() {
+      return Err(
+        base
+          .span
+          .error("a comma-separated subscript requires a Python object")
+          .help("For a tuple key use parentheses, for example `items[(i, j)]`."),
+      );
+    }
+    let key = self.python_axes(axes, span)?;
+    Ok(self.python_index(receiver.reg, key))
+  }
+
   // A comma supplies a single tuple key. Retain ordinary tuple
   // conversions for every component, including opaque Python handles.
   pub(super) fn python_axes(&mut self, axes: &[Axis], span: Span) -> Result<PythonArg> {

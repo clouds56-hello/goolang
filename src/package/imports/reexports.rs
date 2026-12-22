@@ -15,7 +15,6 @@ impl Scopes {
     let mut by_unit = vec![Pending::new(); self.modules.len()];
     for import in module.imports.iter().filter(|i| i.public) {
       let local = &import.local;
-      self.check_import_name(local)?;
       let index = local.span.file;
       let file = &self.files[index];
       let previous = by_unit[file.unit]
@@ -40,10 +39,12 @@ impl Scopes {
       let mut chain = Vec::new();
       while let Some((_, first)) = pending.pop_first() {
         let last = self.follow_reexports(unit, first, pending, &mut chain)?;
-        let Target::Declaration(item) = self.resolve_import(owners, module, last)? else {
+        let target = self.resolve_import(owners, module, last)?;
+        let Target::Declaration(ref item) = target else {
           unreachable!("the parser rejects public module imports")
         };
         for local in chain.drain(..) {
+          self.check_import_name(local, &target)?;
           let index = local.span.file;
           self.files[index].declarations.insert(
             local.value.clone(),

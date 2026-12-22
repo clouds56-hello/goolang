@@ -439,7 +439,7 @@ impl<'p> Builder<'p, '_> {
       && let Some(selection) = hint.selection(self, base, Selector::Field(index))
     {
       self.expr_at(base, selection, false)?
-    } else if let Some(shape @ Ty::Tuple(_)) = text::part_shape(base, hint.known())
+    } else if let Some(shape @ Ty::Tuple(_)) = text::part_shape(self, base, hint.known())
       && name.value.parse::<usize>().is_ok_and(|n| n < 3)
     {
       self.expr_at(base, Hint::Shape(&shape), false)?

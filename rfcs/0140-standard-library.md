@@ -26,12 +26,12 @@ fn main() {
 Option::Some(2.0)
 ```
 
-Calling `ids.chunks(4)` in another file requires its own import. Use `use std::iter::chunks;` in that file or in the block containing the call. A receiver method retains priority in either spelling.
+Calling `ids.chunks(4)` in another file requires its own import. Use `use std::iter::chunks;` in that file or in the block containing the call. A receiver method retains priority in either ordinary spelling. To select the module function directly, use `ids.std::iter::chunks(4)` or `std::iter::chunks(ids, 4)`.
 
 ## Rules
 
-- Bundle the sources of the `std` package with the compiler. The package uses the language's ordinary parser, type checker, generics, visibility and linker. Load it only for an explicit import. Building a program from a standalone file or an in-memory package needs no external source tree or manifest entry.
-- Give every importing package access to the same definitions. Require the file component in standard library paths, including `pub use`. A short path like `std::chunks` would make future additions in unrelated modules a source of ambiguity. `use mod std::iter as it;` binds the file. A module alias never brings its members into unqualified scope.
+- Bundle the sources of the `std` package with the compiler. The package uses the language's ordinary parser, type checker, generics, visibility and linker. Load it for an import or direct path to a bundled file. Building a program from a standalone file or an in-memory package needs no external source tree or manifest entry.
+- Give each requesting package access to the same definitions. Require the module component in standard library paths, including `pub use`. A short path like `std::chunks` would make future additions in unrelated modules a source of ambiguity. `use mod std::iter as it;` binds the module. A module alias never brings its members into unqualified scope. [RFC 0297](0297-standard-namespace.md) extends this rule to built-in types and prelude operations, including `std::num::int` and `std::iter::sum`.
 - A declared dependency named `std` or a local module tree rooted at `std` retains its existing meaning throughout its package. Rename it to opt in to the bundled library there. Other packages in the graph make their own choice.
 - Keep declarations out of the prelude. Check all library bodies together. Link only reachable declarations into the artifact. Host exports and the manifest dependency count are unchanged.
 - `iter::flat_map` maps list items once each from left to right and joins the resulting lists in order. `iter::chunks` splits a list into groups of the requested size, keeping a final short group. `iter::windows` collects every overlapping full window with a stride of one. Both sizes must be positive. Invalid sizes fail an assertion even on empty input.

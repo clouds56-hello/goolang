@@ -26,6 +26,9 @@ struct Typed {
 pub(super) struct Facts {
   expressions: HashMap<*const Expr, Typed>,
   blocks: HashMap<*const Block, String>,
+  // A prelude candidate can still yield to a method or callable field
+  // once the receiver has been checked. Keep the source occurrence as key.
+  builtins: HashMap<*const Ident, String>,
   // The call or operator records its choice after checking its operands.
   // Consume it as soon as that occurrence finishes lowering. A second
   // splice of the same argument can choose different type arguments.
@@ -40,6 +43,17 @@ fn value_type(ty: &Ty, generics: &[Ident]) -> String {
 }
 
 impl Facts {
+  pub(super) fn builtin(&mut self, name: &Ident, operation: &Ident) {
+    let module = prelude_module(&operation.value).expect("selected prelude operation");
+    self
+      .builtins
+      .insert(name, format!("std::{module}::{}", operation.value));
+  }
+
+  pub(super) fn receiver(&mut self, name: &Ident) {
+    self.builtins.remove(&std::ptr::from_ref(name));
+  }
+
   pub(super) fn typed(&mut self, expr: &Expr, ty: &Ty, generics: &[Ident]) {
     self.expressions.entry(expr).or_insert_with(|| Typed {
       ty: value_type(ty, generics),

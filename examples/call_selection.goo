@@ -1,0 +1,14 @@
+struct Cart { prices: [i32], coupon: i32 }
+
+impl Cart {
+  fn sum(self) -> i32 { self.prices.std::iter::sum() - self.coupon }
+}
+
+// Checkout adds a delivery fee of 3.
+fn sum(cart: Cart) -> i32 { cart.sum() + 3 }
+
+fn main() {
+  let cart = Cart { prices: [2, 3, 5], coupon: 2 };
+  println(cart.sum(), cart.::sum(), cart.prices.std::iter::sum());
+  println(sum(cart), ::sum(cart), std::iter::sum(cart.prices));
+}

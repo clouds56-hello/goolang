@@ -1148,6 +1148,8 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if !named.is_empty() {
       return None;
     }
+    let operation = self.builder.prelude_name(name);
+    let name = &*operation;
     if !types.is_empty() {
       return self.typed_collection_result(name, types, input, receiver, locals);
     }

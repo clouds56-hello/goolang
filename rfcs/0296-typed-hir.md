@@ -36,6 +36,11 @@ conversions and identifies selected operations and call targets. Generic
 requirements use source type parameter names and distinguish declared
 and inferred constraints.
 
+For a [standard operation](0297-standard-namespace.md), a call label such
+as `std::iter::sum` gives the selected built-in name. The callee node retains
+the spelling in the source, including aliases and selectors such as
+`.::total`. Calls to Goo functions still identify their declarations.
+
 The inspector observes the checker that produces IR. If solving a
 requirement changes the lowering, only the final pass supplies the view.
 Source functions remain visible even when the linker removes their

@@ -51,6 +51,7 @@ The first two calls use the method. Spelling out `metrics::sum` chooses the impo
 
 ## Rules
 
+- [Standard paths](0297-standard-namespace.md) follow the same explicit selection rules. `items.std::iter::sum()` bypasses a lexical `sum`, while `items.::sum()` uses it.
 - Write `::f(value, args)` or `value.::f(args)` to skip receiver lookup. Resolve `f` in the caller's lexical scope, including a local callback, a visible declaration or import, and finally the prelude. Neither form reads a callable field or a Python attribute on `value`. If the chosen binding cannot accept the call, report the error there.
 - Write `value.metrics::f(args)` to select the same module function as `metrics::f(value, args)`. A module path follows the usual visibility and alias rules. It introduces no new names. The dot supplies the first positional argument. Both explicit selectors require a call and allow type arguments such as `value.::f::<int>()`. A specialization like `value.f::<int>()` still checks the receiver first.
 - Treat `value.f(args)` and `f(value, args)` as calls with the same first argument. The direct form needs a first positional argument to participate in receiver lookup. Empty calls and calls with only named arguments keep ordinary lexical lookup.

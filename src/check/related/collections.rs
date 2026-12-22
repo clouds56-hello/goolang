@@ -50,7 +50,10 @@ impl Preview<'_, '_, '_> {
         {
           return None;
         }
-        match (op.value.as_str(), column) {
+        match (
+          self.builder.env.scopes.operation(&op.value, op.span),
+          column,
+        ) {
           ("contains" | "get" | "insert" | "remove", Column::Key) => args.first(),
           ("get" | "insert", Column::Value) => args.get(1),
           _ => None,
@@ -205,7 +208,9 @@ impl Preview<'_, '_, '_> {
       // Only the element participates in lookup inference. The literal
       // keeps its arity and representation when it receives this hint.
       ty = Ty::list(item.clone());
-    } else if matches!(ty, Ty::Tuple(_)) && text::part_shape(source, expected).is_some() {
+    } else if matches!(ty, Ty::Tuple(_))
+      && text::part_shape(self.builder, source, expected).is_some()
+    {
       return Sequence;
     }
     // A list of annotated callbacks can supply the fallback's missing

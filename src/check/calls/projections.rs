@@ -63,7 +63,7 @@ impl Builder<'_, '_> {
     let Some((input, [])) = call.split(args) else {
       return false;
     };
-    call.name.value == "dict"
+    self.env.scopes.operation(&call.name.value, call.name.span) == "dict"
       && self.lookup_call(call.name) == Lookup::Prelude
       && DictInput::literal(self, input).is_some()
   }
@@ -135,7 +135,7 @@ impl Builder<'_, '_> {
     };
     let hint = if rest.is_empty()
       && let Some(target) = expected
-      && !call.member
+      && call.member.is_none()
     {
       related::Preview::new(self).projection_hint(source, &name.value, target)?
     } else {

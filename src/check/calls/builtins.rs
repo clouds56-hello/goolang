@@ -2,44 +2,35 @@ use super::*;
 
 impl Builder<'_, '_> {
   pub(in crate::check) fn builtin(name: &str) -> bool {
-    primitives::builtin(name).is_some()
-      || primitives::ordering(name)
-      || Self::query_arity(name).is_some()
-      || SetRelation::named(name).is_some()
-      || goo_runtime::TextMethod::named(name).is_some()
-      || matches!(
-        name,
-        "print"
-          | "println"
-          | "format"
-          | "assert"
-          | "enumerate"
-          | "pairwise"
-          | "zip"
-          | "reversed"
-          | "append"
-          | "extend"
-          | "dict"
-          | "set"
-          | "frozenset"
-          | "list"
-          | "get"
-          | "keys"
-          | "items"
-          | "values"
-          | "contains"
-          | "insert"
-          | "add"
-          | "remove"
-          | "range"
-          | "as_integer_ratio"
-          | "divmod"
-          | "to_bytes"
-          | "bytearray"
-          | "memoryview"
-          | "tobytes"
-          | "with_byte"
-      )
+    Self::operation_module(name).is_some()
+  }
+
+  // A prelude entry has exactly one public home. Both qualified calls
+  // and the HIR inspector use this same mapping.
+  pub(in crate::check) fn operation_module(name: &str) -> Option<&'static str> {
+    Some(match name {
+      "print" | "println" => "io",
+      "assert" | "bool" => "core",
+      "bytes" | "bytearray" | "memoryview" | "to_bytes" | "tobytes" | "with_byte" => "buffer",
+      "enumerate" | "pairwise" | "zip" | "reversed" | "range" | "map" | "filter" => "iter",
+      "append" | "extend" | "dict" | "set" | "frozenset" | "list" | "get" | "keys" | "items"
+      | "values" | "contains" | "insert" | "add" | "remove" | "len" | "count" | "index" => {
+        "collections"
+      }
+      "i32" | "int" | "float" | "complex" | "as_integer_ratio" | "divmod" | "abs" | "round"
+      | "floor_div" | "pow" | "bit_count" | "bit_length" | "is_integer" | "conjugate" | "hex"
+      | "bin" | "oct" => "num",
+      "format" => "text",
+      _ if Self::outcome_arity(name).is_some() => "core",
+      _ if Self::query_arity(name).is_some() || primitives::ordering(name) => "iter",
+      _ if SetRelation::named(name).is_some() => "collections",
+      _ if goo_runtime::TextMethod::named(name).is_some()
+        || primitives::builtin(name).is_some() =>
+      {
+        "text"
+      }
+      _ => return None,
+    })
   }
 
   pub(super) fn builtin_call(
@@ -203,7 +194,7 @@ impl Builder<'_, '_> {
         prefix: None,
         types: &[],
         labels: &[],
-        member: false,
+        member: None,
         span,
       };
       return self.buffer_call(&call, None);

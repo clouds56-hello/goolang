@@ -15,7 +15,7 @@ impl Builder<'_, '_> {
       ..
     } = *call;
     let inputs = call.split();
-    let member = call.member;
+    let member = call.member.is_some();
     // count and index also accept bounds. contains uses a single key.
     let method = TextMethod::named(&name.value);
     let count = written.len() + usize::from(prefix.is_some());

@@ -57,12 +57,20 @@ impl Scopes {
       return error;
     };
     if let Some((path, member)) = name.rsplit_once("::") {
+      if path == "std"
+        && self.standard_namespace(span)
+        && let Some(module) = crate::check::prelude_module(member)
+      {
+        return error.help(format!(
+          "Use `std::{module}::{member}` or the prelude name `{member}`."
+        ));
+      }
       if let Some(item) = self.qualified_member(path, member, span) {
         if !item.public && !self.same_package(item.span, span) {
           return private_member(name, span, item.span);
         }
       } else if let Some(Imported {
-        target: Target::Module(_),
+        target: Target::Module(_) | Target::BuiltinModule(_),
         span: binding,
         ..
       }) = file.imported(path, span.start)
@@ -75,7 +83,7 @@ impl Scopes {
       return self.dependency_error(name, span, &accepts).unwrap_or(error);
     }
     if let Some(Imported {
-      target: Target::Module(_),
+      target: Target::Module(_) | Target::BuiltinModule(_),
       ..
     }) = file.imported(name, span.start)
     {
@@ -91,7 +99,7 @@ impl Scopes {
         .0
         .values()
         .flatten()
-        .any(|i| matches!(i.target, Target::Module(_)))
+        .any(|i| matches!(i.target, Target::Module(_) | Target::BuiltinModule(_)))
     {
       return span
         .error(format!("module alias `{name}` is out of scope"))

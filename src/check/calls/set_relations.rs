@@ -31,7 +31,7 @@ impl Builder<'_, '_> {
     let Some((first, rest)) = call.split() else {
       return Err(span.error("expected 2 arguments, found 0"));
     };
-    let member = call.member;
+    let member = call.member.is_some();
     if !member {
       arity(span, 1 + rest.len(), 2)?;
     }

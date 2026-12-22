@@ -73,7 +73,11 @@ impl related::Preview<'_, '_, '_> {
           && f.value.call_name().is_some_and(|call| {
             call.prefix.is_none()
               && matches!(
-                call.name.value.as_str(),
+                self
+                  .builder
+                  .env
+                  .scopes
+                  .operation(&call.name.value, call.name.span),
                 "list" | "set" | "frozenset" | "dict"
               )
           }) =>

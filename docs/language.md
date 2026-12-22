@@ -2052,6 +2052,11 @@ An argument error on a selected method stays an error even if a free function co
 | `sum(cart)` | `cart.sum()` | Try the receiver first |
 | `::sum(cart)` | `cart.::sum()` | Start with the nearest lexical binding, then fall back to the prelude |
 | `metrics::sum(cart)` | `cart.metrics::sum()` | Use the function from `metrics.goo` or a module imported as `metrics` |
+| `std::iter::sum(prices)` | `prices.std::iter::sum()` | Use the standard operation even when a local function is named `sum` |
+
+The [prelude](standard_library.md#built-in-names-by-module) makes
+`sum` available without an import. A full path still includes the
+module name. The compiler rejects `std::sum`.
 
 An explicit selector skips receiver methods, callable fields and Python attribute lookup on the first argument. It requires parentheses and supports type arguments, as in `cart.::score::<int>()`. A non-callable binding still shadows an outer function. To select a method by its type, use `Cart::sum(cart)`.
 

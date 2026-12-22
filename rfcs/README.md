@@ -6,6 +6,8 @@ A Goolang RFC records a design decision where people can discuss the rules, try 
 
 Use an RFC for changes to syntax, type rules, observable behavior, package boundaries, target interfaces, or the RFC process itself. Fixes to match an existing rule, internal optimizations, and editorial changes can go directly through ordinary code review.
 
+While the standard library is unstable, add or change individual APIs with tests and guide updates in the same change. A separate RFC is optional for those edits. Use an RFC for a new standard module, a change to module boundaries, or a change to the language or backend contract.
+
 ## Revising a language feature
 
 During early development, Goo can make breaking changes without a compatibility period. When a new spelling replaces an old one, remove the old form and update the compiler, tests, examples and guides together.
@@ -165,7 +167,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0137](0137-type-argument-placeholders.md) | Type argument placeholders | Implemented, extended by [0139](0139-type-parameter-defaults.md) and [0294](0294-type-requirements.md) |
 | [0138](0138-exhaustive-bindings.md) | Exhaustive binding patterns | Implemented |
 | [0139](0139-type-parameter-defaults.md) | Default type parameters | Implemented |
-| [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented, extended by [0153](0153-logging-macros.md) |
+| [0140](0140-standard-library.md) | A portable standard library written in Goo | Implemented, extended by [0153](0153-logging-macros.md) and [0297](0297-standard-namespace.md) |
 | [0141](0141-python-imports.md) | Calling Python from Goo | Implemented, extended by [0143](0143-native-python.md) |
 | [0142](0142-native-aot.md) | Native ahead-of-time compilation | Implemented |
 | [0143](0143-native-python.md) | Opting in to Python from a native application | Implemented, extended by [0144](0144-python-extensions.md) |
@@ -322,3 +324,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0294](0294-type-requirements.md) | Inferred type requirements | Implemented |
 | [0295](0295-python-i32-addition.md) | Automatic i32 addition on CPython | Implemented |
 | [0296](0296-typed-hir.md) | Typed high-level intermediate representation | Implemented |
+| [0297](0297-standard-namespace.md) | The standard namespace and explicit calls | Implemented |

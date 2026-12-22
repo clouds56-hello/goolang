@@ -52,7 +52,7 @@ impl Builder<'_, '_> {
   pub(super) fn dict_constructor(&self, callee: &ExprKind) -> bool {
     callee.call_name().is_some_and(|call| {
       call.prefix.is_none()
-        && call.name.value == "dict"
+        && self.env.scopes.operation(&call.name.value, call.name.span) == "dict"
         && self.lookup_call(call.name) == Lookup::Prelude
     })
   }

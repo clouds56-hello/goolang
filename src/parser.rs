@@ -80,6 +80,7 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
       .collect(),
     block_heads: BTreeMap::new(),
     block_imports: Vec::new(),
+    standard_path: None,
     angle_splits: None,
     pos: 0,
     depth: 0,
@@ -109,6 +110,7 @@ pub(crate) fn parse_file(input: SourceTokens<'_>, scopes: &Scopes) -> Result<Mod
     .block_imports
     .sort_unstable_by_key(|block| block.span.start);
   module.block_imports = parser.block_imports;
+  module.standard_paths.extend(parser.standard_path);
   Ok(module)
 }
 
@@ -119,6 +121,7 @@ struct Parser<'s> {
   path_heads: BTreeMap<String, PathHead>,
   block_heads: BTreeMap<usize, BTreeMap<String, PathHead>>,
   block_imports: Vec<BlockImports>,
+  standard_path: Option<Span>,
   // Track token splits during a tentative type parse.
   angle_splits: Option<Vec<(usize, Spanned<Token<'s>>)>>,
   pos: usize,
@@ -314,6 +317,12 @@ impl<'s> Parser<'s> {
       name.value.push_str("::");
       name.value.push_str(&part.value);
       name.span = name.span.through(part.span);
+    }
+    if self.standard_path.is_none()
+      && !self.path_heads.contains_key("std")
+      && Scopes::standard_source_path(&name.value)
+    {
+      self.standard_path = Some(name.span);
     }
     Ok(name)
   }
@@ -1297,9 +1306,14 @@ impl<'s> Parser<'s> {
       return false;
     }
     let next = self.tokens[self.pos + 1].value.text();
-    // A grouped manager needs a block. Keep `with(x)` available as a call.
+    // Keep `with(x)`, `with::<T>(x)` and a path through a module or type
+    // called `with` available as ordinary calls.
     valid_identifier(next)
-      || matches!(next, "#" | "$" | "::")
+      || matches!(next, "#" | "$")
+      || next == "::"
+        && valid_identifier(self.tokens[self.pos + 2].value.text())
+        && !self.path_heads.contains_key("with")
+        && !self.scopes.has_module("with", self.span())
       || next == "(" && self.after_parentheses(self.pos + 1) == Some("{")
   }
 
@@ -2002,14 +2016,7 @@ impl<'s> Parser<'s> {
       Token::Text("@") => {
         return Err(start.error("use `#name(...)` to invoke an expression macro"));
       }
-      Token::Text("#") => {
-        self.macro_calls = true;
-        self.pos += 1;
-        let name = self.path_name(PathUse::Type)?;
-        let types = self.type_arguments()?;
-        self.expect("(")?;
-        ExprKind::Macro(Box::new(self.macro_arguments(name, types)?))
-      }
+      Token::Text("#") => self.macro_invocation()?,
       Token::Text("$") => self.macro_capture()?,
       Token::Int(n) => {
         self.pos += 1;

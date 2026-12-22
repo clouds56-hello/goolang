@@ -49,14 +49,55 @@ fn explicit_selectors_keep_the_source_and_their_chosen_declaration() {
     "#,
   );
   let body = &function(&hir, "run").body;
-  let last = body.children.last().unwrap();
-  assert_eq!(last.children[0].kind, "Selector");
-  assert_eq!(last.children[0].label.as_deref(), Some(".main::read"));
-  assert_eq!(last.ty.as_deref(), Some("str"));
-  assert_eq!(
-    hir.functions[last.target.as_ref().unwrap().declaration].name,
-    "read"
+  let [method, prefix, dot, last] = body.children.as_slice() else {
+    panic!("expected four calls");
+  };
+  assert_eq!(child(method).ty.as_deref(), Some("i32"));
+  for (call, spelling) in [
+    (child(prefix), "::read"),
+    (child(dot), ".::read"),
+    (last, ".main::read"),
+  ] {
+    assert_eq!(call.children[0].kind, "Selector");
+    assert_eq!(call.children[0].label.as_deref(), Some(spelling));
+    assert_eq!(call.ty.as_deref(), Some("str"));
+    assert_eq!(
+      hir.functions[call.target.as_ref().unwrap().declaration].name,
+      "read"
+    );
+  }
+}
+
+#[test]
+fn standard_call_labels_identify_builtins_and_respect_receiver_priority() {
+  let hir = inspect(
+    r#"
+    use std::iter::sum as total;
+    struct Batch { n: i32 }
+    impl Batch { fn total(self) -> i32 { self.n } }
+    fn run(b: Batch, xs: [i32]) -> i32 {
+      b.total();
+      xs.total();
+      xs.::total();
+      xs.std::iter::sum()
+    }
+    "#,
   );
+  let body = &function(&hir, "run").body;
+  let [method, alias, lexical, module] = body.children.as_slice() else {
+    panic!("expected four calls");
+  };
+  assert!(child(method).target.is_some());
+  assert!(child(method).label.is_none());
+  for (call, spelling) in [
+    (child(alias), "total"),
+    (child(lexical), ".::total"),
+    (module, ".std::iter::sum"),
+  ] {
+    assert_eq!(call.label.as_deref(), Some("std::iter::sum"));
+    assert_eq!(call.children[0].label.as_deref(), Some(spelling));
+    assert!(call.target.is_none());
+  }
 }
 
 #[test]

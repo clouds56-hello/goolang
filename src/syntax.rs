@@ -54,6 +54,9 @@ pub struct Module {
   pub imports: Vec<Import>,
   /// Local declarations grouped by their enclosing source block.
   pub block_imports: Vec<BlockImports>,
+  /// First direct reference to a bundled source module in each input file.
+  /// Prelude operations at the root of std need no extra source.
+  pub(crate) standard_paths: Vec<Span>,
   pub(crate) scopes: crate::package::Scopes,
   /// One call per expansion, indexed by the one-based context in a Span.
   pub(crate) macro_sites: Vec<Ident>,

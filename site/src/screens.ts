@@ -76,7 +76,7 @@ const features = [
   ["python", "Python interop", "Import Python libraries in Goo and call compiled Goo functions from your existing Python code.", "python/"],
   ["types", "Gradual typing", "Use Python’s dynamic behavior for untyped parameters. Add annotations to check inputs and results.", "python/#start-without-annotations"],
   ["layers", "Multiple targets", "Emit CPython bytecode, or compile portable code to WebAssembly and native machine code.", "targets/"],
-  ["chain", "Uniform calls", "Write <code>x.f()</code> for <code>f(x)</code> when <code>f</code> is in scope. A method on the receiver takes priority.", "language/#uniform-calls"],
+  ["chain", "Uniform calls", "Use <code>x.sum()</code> to prefer a method, <code>x.::sum()</code> for the function in scope or <code>x.std::iter::sum()</code> for the standard operation.", "language/#uniform-calls"],
   ["puzzle", "Structural interfaces", "Describe the operations a function needs. A Goo value or Python object can satisfy the same interface.", "language/#structural-interfaces"],
   ["package", "Package compilation", "Declare functions in any order across a package. Use explicit imports to bring names into each module.", "language/#packages-and-names"],
   ["leaf", "Garbage collection", "Keep using a value after passing it to a function or capturing it in a closure. Goo reclaims unused values.", "language/#source-and-values"],

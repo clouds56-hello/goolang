@@ -49,8 +49,9 @@ impl Preview<'_, '_, '_> {
         if let Some(ty) = self.variable(name, locals?) {
           return types.is_empty().then_some(ty);
         }
-        if Builder::builtin(&name.value) && self.builder.env.overloads(name).is_none() {
-          return self.prelude_reference(name, calls::PreludeTarget::Function(types), inputs);
+        let operation = self.builder.prelude_name(name);
+        if Builder::builtin(&operation.value) && self.builder.env.overloads(name).is_none() {
+          return self.prelude_reference(&operation, calls::PreludeTarget::Function(types), inputs);
         }
         let targets = self.builder.function_targets(name, types).ok()?;
         self.reference_value(name, targets, calls::Reference::Function, inputs)

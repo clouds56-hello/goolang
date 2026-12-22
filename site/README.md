@@ -37,8 +37,10 @@ The generator replaces the contents of `site/dist/`.
   examples accepted by the compiler can open in the playground.
 - The [browser compiler](compiler/src/lib.rs) uses the same package checker,
   HIR, IR and emitters as `goo`. The full playground opens in **HIR**.
-  The build includes the typed trees for **Sum of squares** and **Gradual
-  typing** so they appear before the compiler loads. Edit the source and
+  The build includes the typed trees for **Sum of squares**, **Choosing
+  a sum** and **Gradual typing** so they appear before the compiler loads.
+  In **Choosing a sum**, compare the targets of `cart.sum()` and
+  `cart.::sum()` with the `std::iter::sum` label on the list. Edit the source and
   choose **Compile** to update the tree. Select an expression to highlight
   it in the editor. Switch to **IR** or **Bytecode** to follow
   the same function through lowering. A dropped declaration remains

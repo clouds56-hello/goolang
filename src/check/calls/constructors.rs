@@ -24,7 +24,9 @@ impl Builder<'_, '_> {
       Some(crate::Spanned {
         value: TypeKind::Named(name, args),
         span,
-      }) if name == "dict" && self.partial_types(args) => (*span, args.as_slice()),
+      }) if self.env.scopes.operation(name, *span) == "dict" && self.partial_types(args) => {
+        (*span, args.as_slice())
+      }
       Some(syntax) => {
         let ty = self.ty(syntax)?;
         self.require_type(&ty, syntax.span)?;

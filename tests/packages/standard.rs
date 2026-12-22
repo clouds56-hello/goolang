@@ -4,8 +4,62 @@ use goolang::{python, wasm};
 #[test]
 fn lexical_scope_and_module_paths() {
   for (src, message) in [
+    ("fn main() { std::sum([1]); }", "std::iter::sum"),
+    ("fn main() { [1].std::sum(); }", "std::iter::sum"),
+    ("fn main() { [[1]].map(std::sum); }", "std::iter::sum"),
+    ("use std::sum;", "std::iter::sum"),
+    ("pub use std::sum as total;", "std::iter::sum"),
+    ("use std::num::sum;", "has no declaration"),
+    ("fn main() { [1].std::num::sum(); }", "unknown function"),
+    ("fn main() { std::int(1); }", "std::num::int"),
+    (
+      "fn main() { std::collections::sum([1]); }",
+      "unknown function",
+    ),
+    (
+      "fn main() { std::stats::mean([1.0]); std::sum([1]); }",
+      "std::iter::sum",
+    ),
     ("fn main() { [1].chunks(1); }", "chunks"),
     ("use std::chunks;", "needs a module"),
+    (
+      "fn main() { std::chunks([1], 1); }",
+      "unknown function `std::chunks`",
+    ),
+    (
+      "fn main() { [1].std::chunks(1); }",
+      "unknown function `std::chunks`",
+    ),
+    ("fn main() { std::fs::read_file(\"no\"); }", "is private"),
+    (
+      "use std::collections::dict as str;",
+      "shadows a built-in type",
+    ),
+    ("pub use std::iter::sum as int;", "shadows a built-in type"),
+    (
+      "fn main() { std::stats::mean([1.0]); mean([1.0]); }",
+      "unknown function `mean`",
+    ),
+    (
+      "fn main() { [1].std::iter::sum(); [1].iter::sum(); }",
+      "unknown function `iter::sum`",
+    ),
+    (
+      "use mod std::stats as std; fn main() { std::sum([2]); }",
+      "module `std` has no declaration `sum`",
+    ),
+    (
+      "struct std {} fn main() { [1].std::iter::sum(); }",
+      "unknown function `std::iter::sum`",
+    ),
+    (
+      "fn main() { std::stats::mean([2.0]); { use std::iter::sum as std; [1].std::iter::sum(); } }",
+      "unknown function `std::iter::sum`",
+    ),
+    (
+      "struct V {} impl V { fn sum(self) -> i32 { 1 } } fn main() { V {}.std::iter::sum(); }",
+      "expected a sequence",
+    ),
     ("use std::iter::missing;", "has no declaration"),
     (
       "fn f() { use std::path::Path; } fn g() { Path::new(\"data\"); }",
@@ -35,6 +89,49 @@ fn lexical_scope_and_module_paths() {
   );
   let p = pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)));
   assert!(p.functions.iter().all(|f| !f.name.contains("@std")));
+}
+
+#[test]
+fn standard_qualifiers_and_reexports_leave_the_same_artifacts() {
+  let check = |src: &str| {
+    let pkg = Package::single(src);
+    pkg.check().unwrap_or_else(|e| panic!("{}", pkg.render(&e)))
+  };
+  let plain = check("pub fn total(xs: [i32]) -> i32 { xs.sum() }");
+  for src in [
+    "pub fn total(xs: [i32]) -> i32 { std::iter::sum(xs) }",
+    "pub fn total(xs: [i32]) -> i32 { xs.::sum() }",
+    "pub fn total(xs: [i32]) -> i32 { xs.std::iter::sum() }",
+    "pub fn total(xs: [i32]) -> i32 { xs.::add_all() } use std::iter::sum as add_all;",
+    "pub fn total(xs: [i32]) -> i32 { xs.accumulate() } use std::iter::sum as accumulate;",
+  ] {
+    let p = check(src);
+    assert_eq!(plain.functions.len(), p.functions.len(), "{src}");
+    assert!(
+      wasm::emit(&plain).unwrap() == wasm::emit(&p).unwrap(),
+      "{src}"
+    );
+    assert!(
+      python::emit(&plain).unwrap() == python::emit(&p).unwrap(),
+      "{src}"
+    );
+  }
+}
+
+#[test]
+fn local_std_tree_or_dependency_cannot_mix_with_the_bundled_namespace() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let code = "fn main() { [1].std::iter::sum(); }";
+  package(root, "app", "", code);
+  write(root, "app/src/std/custom.goo", "pub fn value() {}");
+  package(root, "dep", "", "pub fn value() {}");
+  package(root, "client", "std = { path = '../dep' }", code);
+  for folder in ["app", "client"] {
+    let pkg = Package::load(root.join(folder)).unwrap();
+    let text = pkg.render(&pkg.check().unwrap_err());
+    assert!(text.contains("std::iter::sum"), "{folder}: {text}");
+  }
 }
 
 #[test]

@@ -1,6 +1,107 @@
 use super::expect;
 
 #[test]
+fn standard_modules_share_the_prelude_without_root_exports() {
+  expect(
+    r#"
+    use std::iter::{sum, chunks};
+    use mod std::num as n;
+    use mod std::text as text;
+    use mod std::io as out;
+    use mod std::buffer as buf;
+    use mod std::core as core;
+    use mod std::collections as c;
+
+    fn main() {
+      let xs = [1, 2, 3];
+      out::println(::sum(xs), xs.::sum(), xs.std::iter::sum(), xs.chunks(2));
+      let magnitude: n::int = n::abs(-5);
+      let data: buf::bytes = "goo".text::encode();
+      let first: core::Option<i32> = xs.std::iter::first();
+      let d: c::dict<str, int> = c::dict();
+      core::assert(first.core::is_some());
+      std::io::println(magnitude, data.c::len(), data.text::decode().std::text::upper(), d.c::len());
+    }
+    "#,
+    "6 6 6 [[1, 2], [3]]\n5 3 GOO 0\n",
+  );
+}
+
+#[test]
+fn standard_calls_keep_the_written_name_for_method_lookup() {
+  expect(
+    r#"
+    use std::iter::sum as total;
+    use std::num::abs as magnitude;
+    use mod std::iter as m;
+    struct Score { n: i32 }
+    impl Score {
+      fn sum(self) -> i32 { 42 }
+      fn total(self) -> i32 { self.n }
+    }
+    fn sum(xs: [i32]) -> i32 { xs.std::iter::sum() + 100 }
+    const OFFSET: std::num::int = magnitude(-3);
+    fn main() {
+      let score = Score { n: 8 };
+      let xs = [3, 4];
+      println(score.sum(), score.total(), total(score), xs.sum(), ::sum(xs));
+      println(total(xs), xs.total(), ::total(xs), xs.::total(), xs.m::sum());
+      let sum = 10;
+      let total = (items: [i32]) => items.std::iter::sum() + 1;
+      println(sum, xs.total(), xs.::total(), std::iter::sum(xs), m::sum(xs));
+      println(xs.std::iter::map(n => n * 2).std::iter::sum(), [[1], xs].map(std::iter::sum));
+      println(OFFSET, std::num::abs(-5), m::min(xs), xs.std::iter::max());
+    }
+    "#,
+    "42 8 8 107 107\n7 7 7 7 7\n10 8 8 7 7\n14 [1, 7]\n3 5 Option::Some(3) Option::Some(4)\n",
+  );
+}
+
+#[test]
+fn standard_paths_work_without_imports_for_types_functions_and_macros() {
+  expect(
+    r#"
+    fn last<T>(xs: std::collections::Sequence<T>) -> T { xs[xs.len() - 1] }
+    #[std::logging::trace]
+    fn inspect(xs: std::collections::list<i32>) -> std::core::Option<i32> {
+      std::core::Option::Some(#std::logging::debug(::last(xs)))
+    }
+    fn main() {
+      let xs = [1, 2, 3];
+      println(inspect(xs), xs.std::iter::sum(), std::iter::chunks(xs, 2));
+      println([1.0, 3.0].std::stats::mean(), std::stats::variance([1.0, 3.0]));
+      let mut seen = std::collections::dict::<_, bool>();
+      seen = seen.std::collections::insert("red", true);
+      println(seen, std::num::int::from_bytes(b"A"));
+    }
+    "#,
+    "call inspect\ndebug 3\nOption::Some(3) 6 [[1, 2], [3]]\nOption::Some(2.0) Option::Some(1.0)\n{\"red\": true} 65\n",
+  );
+}
+
+#[test]
+fn standard_type_and_operation_aliases_share_inference() {
+  expect(
+    r#"
+    pub use std::collections::dict;
+    pub use std::num::int as Wide;
+    use std::core::Option as Maybe;
+    use std::collections::{dict as Table, insert as put};
+    use std::num::int;
+    fn main() {
+      let n: Wide = Wide(3);
+      let some: Maybe<int> = Maybe::Some(n);
+      let mut flags: Table<_, bool> = Table();
+      flags = flags.::put(n, true);
+      let other: dict<int, bool> = std::collections::dict(flags);
+      println(some, flags, other);
+    }
+    "#,
+    "Option::Some(3) {3: true} {3: true}\n",
+  );
+}
+
+#[test]
 fn explicit_selectors_skip_receiver_dispatch_and_preserve_context() {
   expect(
     r#"

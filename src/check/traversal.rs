@@ -272,7 +272,7 @@ impl Builder<'_, '_> {
       Input::Value(self.expr_at(base, selection, false)?)
     } else if let Some(Ty::List(elem)) = hint {
       self.input(base, Some(&elem))?
-    } else if let Some(shape) = text::part_shape(base, expected) {
+    } else if let Some(shape) = text::part_shape(self, base, expected) {
       Input::Value(self.expr_at(base, Hint::Shape(&shape), false)?)
     } else {
       self.input(base, None)?
@@ -441,7 +441,7 @@ impl Builder<'_, '_> {
       E::Call(..) | E::NamedCall(..)
         if elem.is_some() && related::Preview::new(self).independent_iterable(expr) =>
       {
-        let shape = text::part_shape(expr, elem);
+        let shape = text::part_shape(self, expr, elem);
         self.call_expr(expr, shape.as_ref().map_or(Hint::Value(None), Hint::Shape))?
       }
       E::Call(..) | E::NamedCall(..) => {

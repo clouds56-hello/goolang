@@ -948,6 +948,9 @@ mod using_result;
 #[test]
 fn standard_library_guide() {
   expect_guide(include_str!("../rfcs/0140-standard-library.md"));
+  let guide = include_str!("../rfcs/0297-standard-namespace.md");
+  assert!(guide.contains(include_str!("../examples/call_selection.goo")));
+  expect_guide(guide);
   expect_guide(include_str!("../rfcs/0157-lexical-paths.md"));
   expect(
     include_str!("../examples/shard_paths.goo"),

@@ -25,6 +25,7 @@ type Definition = [
 
 export const examples: Definition[] = [
   ["squares", "Sum of squares", "Collections", "Chain map and sum to square five numbers and add the results.", "language/#uniform-calls"],
+  ["call_selection", "Choosing a sum", "Basics", "Compare a cart’s discounted price, the checkout total with delivery and the original sum of its prices. See which function each call selects.", "standard_library/#choosing-a-function"],
   ["hello", "Hello, Goo!", "Basics", "Start with a main function and print a line of text.", "language/#source-and-values"],
   ["add", "Gradual typing", "Python", "Choose add, add_integers or add_i32 to see how the same + uses Python dispatch, arbitrary precision or wrapping arithmetic.", "python/#accelerate-wrapping-addition",
     'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(2147483647, 1))\nprint(add.add_i32(2147483647, 1))'],

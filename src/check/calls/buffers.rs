@@ -12,7 +12,7 @@ impl Builder<'_, '_> {
       return self.build_buffer(empty, array, span);
     };
     let arity_error = || span.error(format!("{} takes zero or one argument", name.value));
-    if !rest.is_empty() && !call.member {
+    if !rest.is_empty() && call.member.is_none() {
       return Err(arity_error());
     }
     let input = self.sequence_input(source, None)?;

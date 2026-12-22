@@ -271,7 +271,7 @@ impl Builder<'_, '_> {
     // or collect pairs. A partition can supply a tuple of byte arrays.
     let shape = related::Preview::new(self).receiver(expr);
     if let (Ty::List(item), Some(Ty::Tuple(_))) = (target, &shape)
-      && let Some(parts) = text::part_shape(expr, Some(item))
+      && let Some(parts) = text::part_shape(self, expr, Some(item))
     {
       return self.expr_at(expr, Hint::Shape(&parts), false);
     }

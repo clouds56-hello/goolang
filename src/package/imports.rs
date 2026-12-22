@@ -42,6 +42,7 @@ struct Definition {
 enum Target {
   Declaration(Definition),
   Module(usize),
+  BuiltinModule(&'static str),
   Python(String),
 }
 
@@ -291,6 +292,9 @@ impl Scopes {
     if path == "Self" || self.builtins.contains(path) {
       return false;
     }
+    if self.standard_module(path, span) {
+      return true;
+    }
     self
       .files
       .get(span.file)
@@ -298,20 +302,23 @@ impl Scopes {
       .is_some_and(|i| !self.files[i].has_type_owner || path.starts_with("package::"))
   }
 
-  // Only an explicit module import can send a source path into a
-  // dependency. Never extend a file alias to files below it.
+  // Only the bundled standard package supports direct dependency paths.
+  // Never extend a file alias to files below it.
   fn qualified_file(&self, path: &str, span: Span) -> Option<&File> {
     let file = self.files.get(span.file)?;
     let head = path.split("::").next()?;
     if head != "package"
-      && let Some(Imported {
-        target: Target::Module(index),
-        ..
-      }) = file.imported(head, span.start)
+      && let Some(import) = file.imported(head, span.start)
     {
-      return (path == head).then(|| &self.files[*index]);
+      match import.target {
+        Target::Module(index) => return (path == head).then(|| &self.files[index]),
+        Target::BuiltinModule(_) => return None,
+        _ => {}
+      }
     }
-    Some(&self.files[self.module(file.unit, path)?])
+    self
+      .standard_file(path, span)
+      .or_else(|| self.module(file.unit, path).map(|i| &self.files[i]))
   }
 
   fn qualified_member(&self, path: &str, member: &str, span: Span) -> Option<&Definition> {
@@ -327,13 +334,18 @@ impl Scopes {
     if let Some(import) = file.imported(name, span.start) {
       return match &import.target {
         Target::Declaration(item) => Some(item),
-        Target::Module(_) | Target::Python(_) => None,
+        Target::Module(_) | Target::BuiltinModule(_) | Target::Python(_) => None,
       };
     }
     file.declarations.get(name)
   }
 
   pub fn key<'a>(&'a self, name: &'a str, span: Span) -> Option<&'a str> {
+    if let Some(member) = self.standard_member(name, span) {
+      return (self.builtins.contains(member)
+        || (self.files.is_empty() && crate::resolve::builtin_types().contains_key(member)))
+      .then_some(member);
+    }
     if self.files.is_empty() || self.builtins.contains(name) {
       return Some(name);
     }
@@ -599,6 +611,9 @@ impl Scopes {
             .help("Choose a different local name with `as`."),
         );
       }
+      if let Some(module) = self.builtin_module_import(unit, &path.value) {
+        return Ok(Target::BuiltinModule(module));
+      }
       let index = if let Some(target) = edge {
         let file = submodule.ok_or_else(|| {
           path
@@ -621,18 +636,14 @@ impl Scopes {
       return Ok(Target::Module(index));
     };
     let name = &member.value;
+    if let Some(target) = self.standard_import(unit, path, member)? {
+      return Ok(target);
+    }
     let target = if let Some(target) = edge {
       if let Some(path) = submodule {
         // After a dependency key, every segment belongs to the path in
         // that package, including an actual directory named package.
         self.modules[target].get(path).copied()
-      } else if self.standard == Some(target) {
-        return Err(
-          path
-            .span
-            .error("a standard library import needs a module name")
-            .help("Include the file in the import, for example `use std::iter::chunks;`."),
-        );
       } else if let Some(locations) = owners[target].get(name) {
         let mut public = locations
           .iter()
@@ -678,11 +689,15 @@ impl Scopes {
     Ok(Target::Declaration(item.clone()))
   }
 
-  fn check_import_name(&self, local: &Ident) -> Result<(), Diagnostic> {
+  fn check_import_name(&self, local: &Ident, target: &Target) -> Result<(), Diagnostic> {
     if local.value == "_" {
       return Err(local.span.error("an import needs a local name"));
     }
-    if self.builtins.contains(&local.value) {
+    // Re-importing a built-in type under its own name preserves its identity.
+    if self.builtins.contains(&local.value)
+      && !matches!(target, Target::Declaration(d)
+        if d.kind == DefinitionKind::Type && *d.key == local.value)
+    {
       return Err(
         local
           .span
@@ -699,7 +714,7 @@ impl Scopes {
     target: Target,
     block: Option<Span>,
   ) -> Result<(), Diagnostic> {
-    self.check_import_name(local)?;
+    self.check_import_name(local, &target)?;
     match &target {
       Target::Python(path) => {
         self

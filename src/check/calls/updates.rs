@@ -15,7 +15,7 @@ impl Builder<'_, '_> {
     let Some((first, rest)) = call.split() else {
       return Err(span.error(format!("expected {count} arguments, found 0")));
     };
-    let resolved = if call.member {
+    let resolved = if call.member.is_some() {
       let input = if name.value == "add" {
         Input::Value(self.expr(first, None)?)
       } else {

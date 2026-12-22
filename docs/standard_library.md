@@ -1,8 +1,57 @@
 # The Goo standard library
 
-The compiler bundles the [Goo sources](../std/src) for `std`. Programs can
-import a function or macro into one file or block, or give a module a short name.
-No manifest entry or library installation is needed.
+Use `std::iter::sum(values)` or `values.std::iter::sum()` to call the standard
+operation even when your code defines its own `sum`. Each operation
+belongs to a module. The compiler provides the built-ins and bundles
+the [Goo sources](../std/src). Neither requires a manifest entry or a
+library installation.
+
+## Choosing a function
+
+| Prefix | Chain | Selection |
+| --- | --- | --- |
+| `sum(values)` | `values.sum()` | A receiver method first, then ordinary lookup |
+| `::sum(values)` | `values.::sum()` | The nearest lexical binding, with the prelude as fallback |
+| `std::iter::sum(values)` | `values.std::iter::sum()` | The standard sum, even with a local `sum` |
+| `std::iter::chunks(values, 4)` | `values.std::iter::chunks(4)` | A Goo function from a specific module |
+
+Try the [cart example](../examples/call_selection.goo) to compare the
+three totals. Use `goo hir examples/call_selection.goo` to see the
+selected method, checkout function and standard operation.
+
+The prelude is the set of names available without an import. Use
+`std::` with a built-in type such as `std::collections::dict<str, int>`, a constructor
+such as `std::num::int(n)`, or a callback such as `batches.map(std::iter::sum)`.
+If you write `use std::iter::sum as total;`, `values.total()` looks for a
+method named `total` first. Use `values.::total()` to skip that step.
+See [uniform calls](language.md#uniform-calls) for argument order and
+callback rules.
+
+## Built-in names by module
+
+The prelude makes short names available in every file. It leaves the
+`std` root empty of individual functions. Write `::sum(values)` to use
+the name in scope or `std::iter::sum(values)` to select its full path.
+The compiler rejects `std::sum(values)`.
+
+| Module | Examples of built-in names |
+| --- | --- |
+| `std::iter` | `range`, `map`, `filter`, `zip`, `fold`, `reduce`, `sum`, `min`, `max`, `sorted` |
+| `std::collections` | `list`, `dict`, `set`, `len`, `get`, `items`, `insert`, `append` |
+| `std::num` | `int`, `i32`, `float`, `complex`, `abs`, `round`, `pow`, `divmod` |
+| `std::text` | `str`, `format`, `repr`, `upper`, `split`, `join`, `encode`, `decode` |
+| `std::buffer` | `bytes`, `bytearray`, `memoryview`, `to_bytes`, `tobytes`, `with_byte` |
+| `std::io` | `print`, `println` |
+| `std::core` | `assert`, `bool`, `NoneType`, `Option`, `Result`, `is_some`, `unwrap_or` |
+
+The same module can contain functions written in Goo. For example,
+`use std::iter::{sum, chunks};` imports a built-in and a Goo function.
+The [module mapping](../src/check/calls/builtins.rs) also determines
+the full names shown in HIR.
+
+## Importing a module
+
+Keep a full path in a one-off call or import a name into a file or block.
 
 ```rust
 use std::iter::{chunks, flat_map};
@@ -23,9 +72,10 @@ Option::Some(2.0)
 
 Both `ids.chunks(4)` and `chunks(ids, 4)` use the imported function.
 A receiver method still has priority. A module import gives access to its
-members through the alias, as in `stats::mean`. Always include the module
-name in a standard library import. A local file tree or direct dependency
-called `std` takes precedence in that package.
+members through the alias, as in `stats::mean`. Referencing a module
+leaves its other names out of scope. For example, `std::iter::chunks`
+does not introduce `chunks` or `std::chunks`. A local file tree or
+direct dependency called `std` takes precedence in that package.
 
 ## Reading a sequence
 
@@ -413,6 +463,10 @@ names literally and never opens the files.
 
 ## Statistics
 
+Use `std::iter::sum`, `std::iter::min` and `std::iter::max` for
+reductions. For a list of numbers, the single-input `min` and `max`
+return an `Option` so they can represent an empty list.
+
 [std::stats](../std/src/stats.goo) takes lists of `float` values and
 returns `Option<float>`. The mean and variance of an empty list are both
 `Option::None`.
@@ -438,6 +492,26 @@ In the [gradient update](../examples/trace_training.goo), a nonempty
 batch prints `debug 2.0`. An empty batch exits through `?` before the
 print. Both paths log `call close` as the context ends. See the
 [macro guide](macros.md) to write your own instrumentation.
+
+## Where the code runs
+
+The path names the API. The compiler chooses its implementation for the
+input types and target.
+
+| What you write | How it works |
+| --- | --- |
+| `values.std::iter::chunks(4)` | The [Goo source](../std/src/iter.goo) is checked with the package. The linker keeps reachable code. |
+| `values.std::iter::map(f).std::iter::sum()` | The [compiler](../src/check/calls/queries.rs) can consume the mapped items directly, avoiding a temporary list. |
+| `#std::logging::debug(x)` | A [Goo macro](../std/src/logging.goo) expands at compile time. Its generated code prints the value at run time. |
+| `a + b` for two `i32` values | CPython can use the [PyO3 helper](../python_runtime/src/lib.rs) or the bytecode fallback. Both preserve wrapping addition. |
+
+The [shared Rust runtime](../runtime/src) supplies operations such as
+text processing and numeric conversions. A backend may delegate to a
+host operation when its behavior agrees with Goo. The same API must
+preserve overflow, errors, iteration order, mutation and callback
+effects. [RFC 0297](../rfcs/0297-standard-namespace.md) describes
+the boundary. Use [Python interop](python.md) to call an installed
+Python package directly.
 
 ## Testing the library
 

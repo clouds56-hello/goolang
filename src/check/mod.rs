@@ -91,6 +91,13 @@ pub fn check(module: &Module) -> Result<Program> {
   lower(resolve(module)?, module, None).map_err(|e| module.trace_macro(e))
 }
 
+pub(crate) fn prelude_module(name: &str) -> Option<&'static str> {
+  match name {
+    "None" | "NoneType" | "Option" | "Result" => Some("core"),
+    _ => Builder::operation_module(name),
+  }
+}
+
 struct Declarations {
   functions: Vec<Function>,
   inference: Option<requirements::Inference>,
@@ -490,8 +497,9 @@ impl<'p, 'a> Builder<'p, 'a> {
     if self.env.overloads(ident).is_some() {
       return self.function_value(ident, &[], hint);
     }
-    let result = if Self::builtin(name) {
-      self.prelude_reference(ident, calls::PreludeTarget::Function(&[]), hint)
+    let operation = self.prelude_name(ident);
+    let result = if Self::builtin(&operation.value) {
+      self.prelude_reference(&operation, calls::PreludeTarget::Function(&[]), hint)
     } else if let Some(error) = self.env.scopes.macro_as_value(ident) {
       return Err(error);
     } else {
@@ -704,22 +712,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         let input = self.slice(base, bounds, hint.shape(), span)?;
         Ok(self.materialize(input))
       }
-      E::Axes(base, axes) => {
-        let receiver = self.expr(base, None)?;
-        if receiver.ty == Ty::Never {
-          return Ok(receiver);
-        }
-        if !receiver.ty.is_python() {
-          return Err(
-            base
-              .span
-              .error("a comma-separated subscript requires a Python object")
-              .help("For a tuple key use parentheses, for example `items[(i, j)]`."),
-          );
-        }
-        let key = self.python_axes(axes, span)?;
-        Ok(self.python_index(receiver.reg, key))
-      }
+      E::Axes(base, axes) => self.python_axes_read(base, axes, span),
       E::Index(base, index) => self.subscript(base, index, hint, span),
     }
   }

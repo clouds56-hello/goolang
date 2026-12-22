@@ -11,6 +11,17 @@ pub(super) struct Template {
 }
 
 impl Parser<'_> {
+  pub(super) fn macro_invocation(&mut self) -> Result<ExprKind> {
+    self.macro_calls = true;
+    self.pos += 1;
+    let name = self.path_name(PathUse::Type)?;
+    let types = self.type_arguments()?;
+    self.expect("(")?;
+    Ok(ExprKind::Macro(Box::new(
+      self.macro_arguments(name, types)?,
+    )))
+  }
+
   pub(super) fn macro_arguments(&mut self, name: Ident, types: Vec<Type>) -> Result<MacroCall> {
     let (positional, named) = self.arguments(false)?;
     Ok(MacroCall {

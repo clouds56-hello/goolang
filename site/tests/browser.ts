@@ -171,6 +171,20 @@ async function testHir(page: Page) {
   await page.selectOption("#example", "hello");
   assert.match(await finish(page), /fn main\(/);
   assert.equal(await page.locator("#tab-hir").getAttribute("aria-selected"), "true");
+  await page.goto(root + "playground/?example=call_selection");
+  const cart = await finish(page);
+  assert.match(cart, /fn Cart::sum\(self\) -> i32/);
+  assert.match(cart, /fn sum\(cart: Cart\) -> i32/);
+  assert.match(cart, /Call std::iter::sum: i32/);
+  assert.match(cart, /Selector \.std::iter::sum/);
+  assert.equal(page.workers().length, 0);
+  await page.locator(".hir-source").filter({ hasText: "Selector .::sum" }).click();
+  const selector = await page.locator("#source").evaluate((el: HTMLTextAreaElement) =>
+    el.value.slice(el.selectionStart, el.selectionEnd));
+  assert.equal(selector, "cart.::sum");
+  await page.click("#tab-output");
+  await page.click("#run");
+  assert.equal((await finish(page)).trim(), "8 11 10\n8 11 10");
   await page.goto(root + "playground/?example=add");
   assert.match(await finish(page), /Binary Add: PyObject +\/\/ Python dispatch/);
   assert.equal(page.workers().length, 0);

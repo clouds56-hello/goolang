@@ -40,7 +40,7 @@ impl Builder<'_, '_> {
         )))
       }
     };
-    let method = call.member;
+    let method = call.member.is_some();
     if !method {
       check_arity()?;
     }

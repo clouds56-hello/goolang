@@ -38,11 +38,11 @@ pub(super) fn result_type(method: TextMethod, source: &Ty) -> Option<Ty> {
   })
 }
 
-fn parts_method(expr: &Expr) -> Option<TextMethod> {
+fn parts_method(builder: &Builder<'_, '_>, expr: &Expr) -> Option<TextMethod> {
   let call = expr.value.call_site()?;
   let name = call.callee.value.call_name()?.name;
   use TextMethod::*;
-  match TextMethod::named(&name.value)? {
+  match TextMethod::named(builder.env.scopes.operation(&name.value, name.span))? {
     method @ (Split | RSplit | SplitLines | Partition | RPartition) => Some(method),
     _ => None,
   }
@@ -51,11 +51,15 @@ fn parts_method(expr: &Expr) -> Option<TextMethod> {
 // A direct split or partition has one common field type. Forward
 // its shape until ordinary lookup has picked the built-in. A
 // shadowing function receives no extra context.
-pub(super) fn part_shape(expr: &Expr, expected: Option<&Ty>) -> Option<Ty> {
+pub(super) fn part_shape(
+  builder: &Builder<'_, '_>,
+  expr: &Expr,
+  expected: Option<&Ty>,
+) -> Option<Ty> {
   if !primitives::byte_array_hint(expected) {
     return None;
   }
-  result_type(parts_method(expr)?, &Ty::ByteArray)
+  result_type(parts_method(builder, expr)?, &Ty::ByteArray)
 }
 
 // Only a result that distinguishes the two receiver kinds can

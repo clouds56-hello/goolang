@@ -17,6 +17,7 @@ pub(super) enum Member<'p> {
   Infer(Targets<'p>),
 }
 
+#[derive(Clone, Copy)]
 pub(in crate::check) struct Call<'e> {
   pub name: &'e Ident,
   pub prefix: Option<&'e Expr>,
@@ -24,15 +25,16 @@ pub(in crate::check) struct Call<'e> {
   pub args: &'e [Expr],
   pub labels: &'e [(Ident, Expr)],
   pub span: Span,
-  // Ordinary checking must still try a receiver method or callable field.
-  pub member: bool,
+  // The receiver sees the spelling used at the call site, even when
+  // the prelude operation has been imported under a different name.
+  pub member: Option<&'e Ident>,
 }
 
 impl<'e> Call<'e> {
   // A hint from a built-in could choose an operand type before a
   // method or a callable field gets a chance to see the receiver.
   pub(in crate::check) fn prelude_hint<'a>(&self, hint: Option<&'a Ty>) -> Option<&'a Ty> {
-    if self.member { None } else { hint }
+    if self.member.is_some() { None } else { hint }
   }
 
   pub(super) fn split(&self) -> Option<(&'e Expr, &'e [Expr])> {
@@ -66,6 +68,15 @@ fn named_value_error(label: &Ident) -> Diagnostic {
 }
 
 impl<'p> Builder<'p, '_> {
+  pub(in crate::check) fn prelude_name<'a>(&self, name: &'a Ident) -> std::borrow::Cow<'a, Ident> {
+    let op = self.env.scopes.operation(&name.value, name.span);
+    if op == name.value {
+      std::borrow::Cow::Borrowed(name)
+    } else {
+      std::borrow::Cow::Owned(name.span.at(op.to_owned()))
+    }
+  }
+
   pub(super) fn lookup_call(&self, name: &Ident) -> Lookup {
     if self.vars.contains_key(name.local_key().as_ref())
       || self.env.constant(name).is_some()
@@ -74,7 +85,7 @@ impl<'p> Builder<'p, '_> {
       Lookup::Local
     } else if self.env.overloads(name).is_some() {
       Lookup::Declared
-    } else if Self::builtin(&name.value) {
+    } else if Self::builtin(self.env.scopes.operation(&name.value, name.span)) {
       Lookup::Prelude
     } else {
       Lookup::Missing
@@ -191,19 +202,12 @@ impl<'p> Builder<'p, '_> {
     } else {
       None
     };
-    if call.member
-      && let Some((first, rest)) = call.split()
+    if call.member.is_some()
+      && let Some((first, _)) = call.split()
     {
       let value = self.expr(first, None)?;
-      if prefix.is_some() && value.ty.is_python() {
-        return self.python_method(&value, call);
-      }
-      if let Some(result) = self.interface_call(&value, call)? {
+      if let Some(result) = self.receiver_call(&value, call, expected, false)? {
         return Ok(result);
-      }
-      if let Some(targets) = self.method_targets(&value.ty, name, types)? {
-        let inputs = Arguments::new(Some(first), rest, labels, Some(value));
-        return self.direct(name, targets, inputs, expected, span);
       }
       evaluated = Some(value);
     }
@@ -346,7 +350,7 @@ impl<'p> Builder<'p, '_> {
       return self.update_call(call, expected).map(Input::Value);
     }
     if name.value == "dict"
-      && !call.member
+      && call.member.is_none()
       && let Some((source, [])) = call.split()
       && let Some(rows) = super::projections::DictInput::selected(self, source, hint)
     {
@@ -377,14 +381,16 @@ impl<'p> Builder<'p, '_> {
     } = *call;
     let truth = name.value == "bool"
       && matches!(call.split(), Some((arg, [])) if traversal::can_yield_rows(arg));
-    let array = !call.member && text::array_receiver(&name.value, hint.shape());
+    let array = call.member.is_none() && text::array_receiver(&name.value, hint.shape());
     if let Some((first, rest)) = call.split()
-      && (prefix.is_some() || call.member || array || truth)
+      && (prefix.is_some() || call.member.is_some() || array || truth)
     {
       // A constructor can supply context to the whole input, even a
       // nested call or block. Only evaluate it separately if a receiver
       // method or callable field could take priority.
-      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset") && !call.member {
+      if matches!(name.value.as_str(), "list" | "dict" | "set" | "frozenset")
+        && call.member.is_none()
+      {
         if !rest.is_empty() {
           return Err(span.error(format!("{} takes zero or one argument", name.value)));
         }
@@ -429,11 +435,37 @@ impl<'p> Builder<'p, '_> {
     call: &Call<'_>,
     expected: Option<&Ty>,
   ) -> Result<Option<Value>> {
+    self.receiver_call(base, call, expected, true)
+  }
+
+  fn receiver_call(
+    &mut self,
+    base: &Value,
+    call: &Call<'_>,
+    expected: Option<&Ty>,
+    allow_field: bool,
+  ) -> Result<Option<Value>> {
     // The input of a prelude reference is a parameter. It cannot
     // redirect an already selected operation to a receiver method.
-    if !call.member {
+    let Some(name) = call.member else {
       return Ok(None);
+    };
+    let result = self.try_receiver(base, &Call { name, ..*call }, expected, allow_field)?;
+    if result.is_some()
+      && let Some(facts) = &mut self.generated.inspection
+    {
+      facts.receiver(name);
     }
+    Ok(result)
+  }
+
+  fn try_receiver(
+    &mut self,
+    base: &Value,
+    call: &Call<'_>,
+    expected: Option<&Ty>,
+    allow_field: bool,
+  ) -> Result<Option<Value>> {
     if call.prefix.is_some() && base.ty.is_python() {
       return self.python_method(base, call).map(Some);
     }
@@ -447,15 +479,12 @@ impl<'p> Builder<'p, '_> {
       span,
       ..
     } = *call;
-    if let Some(targets) = self.method_targets(&base.ty, name, &[])? {
-      let (receiver, rest) = match prefix {
-        Some(expr) => (expr, args),
-        None => args.split_first().unwrap(),
-      };
-      let inputs = Arguments::new(Some(receiver), rest, &[], Some(base.clone()));
+    if let Some(targets) = self.method_targets(&base.ty, name, call.types)? {
+      let (receiver, rest) = call.split().unwrap();
+      let inputs = Arguments::new(Some(receiver), rest, call.labels, Some(base.clone()));
       return self.direct(name, targets, inputs, expected, span).map(Some);
     }
-    if prefix.is_none() || !matches!(base.ty, Ty::Struct(..)) {
+    if !allow_field || prefix.is_none() || !matches!(base.ty, Ty::Struct(..)) {
       return Ok(None);
     }
     let Some((index, ty @ Ty::Function(..))) = self.lookup_field(&base.ty, name)? else {

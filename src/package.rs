@@ -347,6 +347,7 @@ fn append_file(
   module.python_stubs.extend(parsed.python_stubs);
   module.imports.extend(parsed.imports);
   module.block_imports.extend(parsed.block_imports);
+  module.standard_paths.extend(parsed.standard_paths);
   Ok(())
 }
 

@@ -3496,6 +3496,8 @@ fn deeply_nested_expressions_stay_within_the_syntax_budget() {
     ("pow(2, ", "1n", ", 3)", 62),
     ("2.pow(", "1n", ", 3)", 62),
     ("int(", "1", ")", 62),
+    ("::int(", "1", ")", 62),
+    ("std::num::int(", "1", ")", 62),
     ("append(", "[1]", ", 4)", 61),
     ("extend(", "[1]", ", [1])", 61),
     ("[].extend(", "[1]", ")", 61),

@@ -417,6 +417,7 @@ impl Evaluator<'_> {
             return Err(span.error("expected a scalar constant expression"));
           }
         }
+        let name = self.env.scopes.operation(name, callee.span);
         if name == "translate" {
           return self.translate_bytes(prefix, args, live, span);
         }

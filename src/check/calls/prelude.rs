@@ -155,7 +155,7 @@ impl Builder<'_, '_> {
           args,
           labels: &[],
           span,
-          member: false,
+          member: None,
         };
         if types.is_empty() {
           let input = body.prelude(&call, hint)?;
