@@ -216,7 +216,7 @@ impl Environment<'_> {
       .iter()
       .filter_map(|item| match &item.kind {
         ItemKind::Struct(params, _)
-        | ItemKind::Enum(params, _)
+        | ItemKind::Enum { params, .. }
         | ItemKind::Interface(params, _)
         | ItemKind::Alias(params, _) => Some((item, params)),
         _ => None,
@@ -249,7 +249,7 @@ impl Environment<'_> {
             observe(ty, syntax.span)?;
           }
         }
-        ItemKind::Enum(_, variants) => {
+        ItemKind::Enum { variants, .. } => {
           for ((_, types), (_, fields)) in self.enums[name].iter().zip(variants) {
             for (ty, syntax) in types.iter().zip(fields) {
               observe(ty, syntax.span)?;

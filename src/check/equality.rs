@@ -48,6 +48,19 @@ struct Pair {
 
 impl Builder<'_, '_> {
   pub(super) fn equality_body(&mut self, ty: &Ty, span: Span) -> Result<()> {
+    if let Some(repr) = self.env.transparent.representation(ty, span)? {
+      let left = Value {
+        reg: 1,
+        ty: repr.as_ref().clone(),
+      };
+      let right = Value {
+        reg: 2,
+        ty: repr.into_owned(),
+      };
+      let same = self.equal_component(left, right, span)?;
+      self.emit(Inst::Return(same));
+      return Ok(());
+    }
     let pair = Pair {
       left: 1,
       right: 2,

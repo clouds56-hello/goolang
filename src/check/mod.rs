@@ -26,6 +26,7 @@ mod requirements;
 mod returns;
 mod sequences;
 mod text;
+mod transparent;
 mod traversal;
 mod tuple_ops;
 
@@ -191,6 +192,11 @@ fn lower(
       if *ty == Ty::PythonDynamic {
         unannotated_function.get_or_insert_with(|| function.name.clone());
         *ty = Ty::PyObject;
+      }
+      if function.public
+        && let std::borrow::Cow::Owned(repr) = env.transparent.host_type(ty, function.span)?
+      {
+        *ty = repr;
       }
     }
   }
@@ -405,6 +411,12 @@ impl<'p, 'a> Builder<'p, 'a> {
       let tag = self.op(Op::Int(tag as i32));
       return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
     }
+    // Prefer a direct union member. Only one other alternative may
+    // admit this payload, including the present arm of an optional enum.
+    if let Some((member, repr)) = self.env.transparent.injection(target, &value.ty, span)? {
+      let value = self.transparent_value(value, member, &repr, span)?;
+      return self.coerce(value, Some(target), span);
+    }
     let error = span.error(format!(
       "expected {}, found {}",
       self.type_label(target),
@@ -424,6 +436,13 @@ impl<'p, 'a> Builder<'p, 'a> {
       let j = target.binary_search(member).ok()?;
       (i != j).then_some((i, j))
     });
+    Value {
+      reg: self.remap_tags(reg, changes),
+      ty,
+    }
+  }
+
+  fn remap_tags(&mut self, reg: Reg, changes: impl Iterator<Item = (usize, usize)>) -> Reg {
     let mut tags = None;
     for (i, j) in changes {
       let (old, new) = *tags.get_or_insert_with(|| {
@@ -440,9 +459,9 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     if let Some((_, tag)) = tags {
       let payload = self.op(Op::Field(reg, 1));
-      self.value(ty, Op::Pack(vec![tag, payload]))
+      self.op(Op::Pack(vec![tag, payload]))
     } else {
-      Value { reg, ty }
+      reg
     }
   }
 
@@ -585,7 +604,17 @@ impl<'p, 'a> Builder<'p, 'a> {
       }
       _ => expected,
     };
-    let literal = context::literal(&expr.value, context.known());
+    let repr = match context {
+      Hint::Value(Some(ty)) if transparent::literal(&expr.value) => {
+        let target = match ty.present_members() {
+          Some([item]) => item,
+          _ => ty,
+        };
+        self.env.transparent.representation(target, expr.span)?
+      }
+      _ => None,
+    };
+    let literal = context::literal(&expr.value, repr.as_deref().or(context.known()));
     let fields = if literal.is_none() {
       self.shared_fields(expr)
     } else {

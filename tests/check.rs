@@ -216,6 +216,100 @@ fn result_lifting_is_confined_to_return_values() {
 }
 
 #[test]
+fn transparent_enums_reject_ambiguous_shapes_and_keep_nominal_identity() {
+  for (source, message) in [
+    ("#[transparent] struct S {}", "requires an enum"),
+    ("#[transparent] fn f() {}", "requires an enum"),
+    ("#[transparent] #[transparent] enum A { B }", "duplicate"),
+    ("#[transparent] enum A { B(int, str) }", "at most one field"),
+    ("#[transparent] enum A { B, C }", "overlapping"),
+    ("#[transparent] enum A { B, C(i32?) }", "overlapping"),
+    (
+      "#[transparent] enum A { B(str | int), C(bool | str) }",
+      "overlapping",
+    ),
+    (
+      "type Label = str; #[transparent] enum A { B(str), C(Label) }",
+      "overlapping",
+    ),
+    ("#[transparent] enum A<T> { B(T), C(str) }", "cannot prove"),
+    (
+      "#[transparent] enum A<T> { B([T]), C([i32]) }",
+      "cannot prove",
+    ),
+    (
+      "#[transparent] enum A { B(int) } fn f(a: A) -> int { a }",
+      "expected int, found A",
+    ),
+    (
+      "#[transparent] enum A { B(str), C(bool) } fn f(a: A) -> bool { match a { A::B(_) => true } }",
+      "A::C",
+    ),
+    ("enum A { B(str) } fn f() -> A { \"text\" }", "expected A"),
+    (
+      "#[transparent] enum A { X(str) } #[transparent] enum B { Y(str) } fn f(a: A) -> B { a }",
+      "expected B, found A",
+    ),
+    (
+      "#[transparent] enum A { X(str) } #[transparent] enum B { Y(str) } multi fn f(a: A) {} multi fn f(b: B) {} fn main() { f(\"x\"); }",
+      "ambiguous call",
+    ),
+  ] {
+    let package = Package::single(source);
+    let err = package.check().expect_err(source);
+    assert!(
+      package.render(&err).contains(message),
+      "{source}\n{}",
+      package.render(&err)
+    );
+  }
+}
+
+#[test]
+fn transparent_storage_is_the_payload_or_its_existing_union() {
+  use goolang::ir::{Inst, Op};
+  let program = check(
+    r#"
+    #[transparent]
+    enum Input { Binary(bytes), Text(str) }
+    #[transparent]
+    enum Name { Text(str) }
+    pub fn wrap(s: str) -> Name { Name::Text(s) }
+    pub fn unwrap(n: Name) -> str { let Name::Text(s) = n; s }
+    pub fn forward(x: str | bytes) -> Input { x }
+    pub fn explicit(s: str) -> Input { Input::Text(s) }
+    pub fn implicit(s: str) -> Input { s }
+    pub fn plain(s: str) -> str | bytes { s }
+    pub fn tagged(s: str) -> Result<str, str> { Result::Err(s) }
+    "#,
+  );
+  let body = |name| {
+    &program
+      .functions
+      .iter()
+      .find(|f| f.name == name)
+      .unwrap()
+      .body
+  };
+  for name in ["wrap", "unwrap", "forward"] {
+    assert!(
+      matches!(body(name).as_slice(), [Inst::Return(1)]),
+      "{name} {:?}",
+      body(name)
+    );
+  }
+  for name in ["implicit", "explicit"] {
+    assert_eq!(
+      serde_json::to_vec(body(name)).unwrap(),
+      serde_json::to_vec(body("plain")).unwrap()
+    );
+  }
+  assert!(matches!(body("tagged").as_slice(), [
+    Inst::Set(_, Op::Int(1)), Inst::Set(_, Op::Pack(fields)), Inst::Return(_),
+  ] if fields.len() == 2));
+}
+
+#[test]
 fn inferred_result_contracts_need_a_success_type_and_a_base_signature_for_recursion() {
   for (source, expected) in [
     ("fn a() { b()! } fn b() { a()! }", "recursive result"),

@@ -642,6 +642,7 @@ impl<'s> Parser<'s> {
         test,
         kernel,
         protocol,
+        transparent,
         python_defaults,
         python_method,
         python_raises,
@@ -649,6 +650,7 @@ impl<'s> Parser<'s> {
       } = self.attributes()?;
       if test
         || kernel.is_some()
+        || transparent.is_some()
         || python_defaults.is_some()
         || python_method.is_some()
         || python_raises.is_some()
@@ -697,6 +699,7 @@ impl<'s> Parser<'s> {
       test,
       kernel,
       protocol,
+      transparent,
       python_defaults,
       python_method,
       python_raises,
@@ -705,6 +708,11 @@ impl<'s> Parser<'s> {
     self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if let Some(span) = transparent
+      && self.text() != "enum"
+    {
+      return Err(span.error("`#[transparent]` requires an enum"));
+    }
     let python = python_defaults
       .map(|span| (span, "defaults"))
       .or_else(|| python_method.map(|span| (span, "method")))
@@ -994,7 +1002,14 @@ impl<'s> Parser<'s> {
         };
         Ok((variant, fields))
       })?;
-      (name, ItemKind::Enum(generics, variants))
+      (
+        name,
+        ItemKind::Enum {
+          params: generics,
+          variants,
+          transparent: transparent.is_some(),
+        },
+      )
     } else if self.eat("const") {
       let (name, ty) = self.param()?;
       self.expect("=")?;

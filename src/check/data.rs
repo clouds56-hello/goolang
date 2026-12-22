@@ -211,6 +211,25 @@ impl<'p> Builder<'p, '_> {
     }
     let (kind, slots) = self.env.expression_template(path, &kind)?;
     let (definition_args, mut bound) = self.constructor_types(path, &kind, slots, expected)?;
+    if self.env.transparent.get(&kind).is_some() {
+      let payload = if let [expr] = args {
+        let ty = substitute(&types[0], &definition_args, span)?
+          .ok_or_else(|| span.error("unresolved transparent variant field"))?;
+        self.constructor_value(
+          expr,
+          &ty,
+          &mut bound,
+          self.partial_types(&path.args),
+          None,
+          None,
+        )?
+      } else {
+        self.unit()
+      };
+      let target = constructed(path, &kind, &bound, span)?;
+      let repr = self.env.transparent.representation(&target, span)?.unwrap();
+      return self.transparent_value(payload, &target, &repr, span);
+    }
     if let Some(payload) = kind.present_type() {
       if let Some(target) = substitute(&kind, &bound, span)? {
         target.validate(false, span)?;

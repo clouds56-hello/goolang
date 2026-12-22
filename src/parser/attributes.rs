@@ -5,6 +5,7 @@ pub(super) struct Attributes {
   pub(super) test: bool,
   pub(super) kernel: Option<KernelOptions>,
   pub(super) protocol: Option<Ident>,
+  pub(super) transparent: Option<Span>,
   pub(super) python_defaults: Option<Span>,
   pub(super) python_method: Option<Span>,
   pub(super) python_raises: Option<Span>,
@@ -44,13 +45,14 @@ impl Parser<'_> {
       let name = self.path_name(PathUse::Type)?;
       match name.value.as_str() {
         "test" if !attrs.test => attrs.test = true,
+        "transparent" if attrs.transparent.is_none() => attrs.transparent = Some(name.span),
         "kernel" if attrs.kernel.is_none() => attrs.kernel = Some(self.kernel_options()?),
         "protocol" if attrs.protocol.is_none() => {
           self.expect("(")?;
           attrs.protocol = Some(self.ident()?);
           self.expect(")")?;
         }
-        "test" | "kernel" | "protocol" => {
+        "test" | "kernel" | "protocol" | "transparent" => {
           return Err(
             name
               .span

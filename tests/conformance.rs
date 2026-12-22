@@ -615,6 +615,8 @@ mod result_context;
 mod result_returns;
 #[path = "conformance/specialization.rs"]
 mod specialization;
+#[path = "conformance/transparent.rs"]
+mod transparent;
 
 #[path = "conformance/text.rs"]
 mod text;

@@ -437,7 +437,21 @@ impl Ty {
           write!(f, "{name}<{}>", format_named_types(args, ", ", names))
         }
       }
-      Self::Union(members) => write!(f, "{}", format_named_types(members, " | ", names)),
+      Self::Union(members) => {
+        // At a Python boundary a transparent enum can be one member
+        // of another union. Its converter has a distinct nested layout.
+        for (index, ty) in members.iter().enumerate() {
+          if index > 0 {
+            f.write_str(" | ")?;
+          }
+          if matches!(ty, Ty::Union(_)) {
+            write!(f, "({})", ty.named(names))?;
+          } else {
+            write!(f, "{}", ty.named(names))?;
+          }
+        }
+        Ok(())
+      }
       Self::Function(params, ret) => write!(
         f,
         "({}) => {}",

@@ -255,7 +255,11 @@ pub enum ItemKind {
   Interface(TypeParameters, Vec<InterfaceMethod>),
   PythonView(PythonView),
   Struct(TypeParameters, Vec<(Ident, Type)>),
-  Enum(TypeParameters, Vec<(Ident, Vec<Type>)>),
+  Enum {
+    params: TypeParameters,
+    variants: Vec<(Ident, Vec<Type>)>,
+    transparent: bool,
+  },
   Const(Type, Expr),
   Macro(MacroDefinition),
 }

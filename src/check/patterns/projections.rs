@@ -54,6 +54,7 @@ impl Builder<'_, '_> {
           return Row::Item(self.collect_window(rows.clone(), start, end));
         }
         Step::Field(_)
+        | Step::Transparent(_)
         | Step::Absent
         | Step::Present(_)
         | Step::Unpack(..)
@@ -99,6 +100,7 @@ impl Builder<'_, '_> {
     path.iter().fold(root, |base, &i| {
       *fields.entry((base, i)).or_insert_with(|| match i {
         Step::Field(index) => self.op(Op::Field(base, index)),
+        Step::Transparent(index) => self.transparent_payload(base, index),
         Step::Absent => self.op(Op::Unit),
         Step::Present(slot) => self.option_payload(base, &Ty::Param(slot)),
         Step::Unpack(width, _) => self.op(Op::Python(Box::new(PythonOp::Unpack(base, width)))),

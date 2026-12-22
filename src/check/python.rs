@@ -362,7 +362,12 @@ impl Builder<'_, '_> {
         let value = self.expr(source, Some(ty))?;
         PythonArg {
           reg: value.reg,
-          ty: value.ty.into_parameter_value(),
+          ty: self
+            .env
+            .transparent
+            .host_type(&value.ty, source.span)?
+            .into_owned()
+            .into_parameter_value(),
         }
       };
       if arg.ty == Ty::Never {
@@ -409,7 +414,7 @@ impl Builder<'_, '_> {
       Some((success, Ty::Str | Ty::PyObject)) => (success, true),
       _ => (result.as_ref(), false),
     };
-    if !checked_value(success) {
+    if !checked_value(self.env.transparent.host_type(success, expr.span)?.as_ref()) {
       return Err(
         expr
           .span
@@ -423,6 +428,8 @@ impl Builder<'_, '_> {
     let mut args = Vec::with_capacity(params.len());
     for (i, ty) in params.iter().enumerate() {
       let position = i + 1;
+      let host = self.env.transparent.host_type(ty, expr.span)?;
+      let ty = host.as_ref();
       if matches!(ty, Ty::PyObject | Ty::PythonDynamic) {
         args.push(position as Reg);
         continue;
@@ -460,7 +467,11 @@ impl Builder<'_, '_> {
       python_method: false,
       python_raises: raises,
       params: vec![Ty::PyObject; params.len()],
-      result: (**result).clone(),
+      result: self
+        .env
+        .transparent
+        .host_type(result, expr.span)?
+        .into_owned(),
       locals: body.next,
       body: body.code,
     };
@@ -552,11 +563,13 @@ impl Builder<'_, '_> {
     })?;
     let mut args = Vec::with_capacity(sig.params.len());
     for (index, ty) in sig.params.iter().enumerate() {
-      argument(ty, sig.patterns[index].span)?;
-      args.push(PythonArg {
-        reg: 1 + index as Reg,
-        ty: ty.clone(),
-      });
+      args.push(self.host_argument(
+        Value {
+          reg: 1 + index as Reg,
+          ty: ty.clone(),
+        },
+        sig.patterns[index].span,
+      )?);
     }
     let value = self.python_value(PythonOp::Call {
       function: function.reg,
@@ -566,20 +579,30 @@ impl Builder<'_, '_> {
     if sig.omitted_result() && *result == Ty::NoneType {
       return Ok(self.unit());
     }
-    if !checked_value(result) {
+    if !checked_value(
+      self
+        .env
+        .transparent
+        .host_type(result, target.span)?
+        .as_ref(),
+    ) {
       return Err(
         target.span.error(format!("unsupported Python binding result `{result}`"))
           .help("Return unit or a supported value. Scalars, bytearray and PyObject can nest in lists, tuples and dictionaries with str keys."),
       );
     }
-    Ok(self.python_return(value, result, &target.value))
+    self.python_return(value, result, &target.value, target.span)
   }
 
-  fn python_return(&mut self, value: Value, ty: &Ty, name: &str) -> Value {
-    match callables::result_op(value.reg, ty, name) {
+  fn python_return(&mut self, value: Value, ty: &Ty, name: &str, span: Span) -> Result<Value> {
+    let host = self.env.transparent.host_type(ty, span)?;
+    Ok(match callables::result_op(value.reg, &host, name) {
       Some(op) => self.value(ty.clone(), op),
-      None => value,
-    }
+      None => Value {
+        ty: ty.clone(),
+        ..value
+      },
+    })
   }
 
   pub(super) fn python_value(&mut self, op: PythonOp) -> Value {
@@ -602,14 +625,19 @@ impl Builder<'_, '_> {
     if let Ty::Function(params, result) = target {
       return self.python_callable(value.reg, params, result, span);
     }
-    if !checked_value(target) {
+    let host = self.env.transparent.host_type(target, span)?;
+    if !checked_value(&host) {
       return Err(span.error(format!("unsupported Python type check for `{target}`")));
     }
-    Ok(self.check_python_result(
+    let checked = self.check_python_result(
       value.reg,
-      target,
+      &host,
       format!("expected {target} at Python type ascription"),
-    ))
+    );
+    Ok(Value {
+      ty: target.clone(),
+      ..checked
+    })
   }
 
   // Capture the already selected Python callable. A Goo closure stores
@@ -621,10 +649,14 @@ impl Builder<'_, '_> {
     result: &Ty,
     span: Span,
   ) -> Result<Value> {
+    let ty = Ty::function(params.to_vec(), result.clone());
+    let host = self.env.transparent.host_type(&ty, span)?;
+    let Ty::Function(params, result) = host.as_ref() else {
+      unreachable!()
+    };
     callables::validate(params, result, span)?;
     let callable = self.python_value(PythonOp::RequireCallable(value));
     let adapter = callables::adapter(params, result, span);
-    let ty = Ty::function(params.to_vec(), result.clone());
     let index = self.generated.prelude_adapter(ty.clone(), adapter);
     let closure = Op::Closure(self.env.functions.len() + index, vec![callable.reg]);
     Ok(self.value(ty, closure))
@@ -657,11 +689,7 @@ impl Builder<'_, '_> {
         ..value
       });
     }
-    argument(&value.ty, span)?;
-    let arg = PythonArg {
-      reg: value.reg,
-      ty: value.ty,
-    };
+    let arg = self.host_argument(value, span)?;
     Ok(self.value(
       Ty::PythonDynamic,
       Op::Python(Box::new(PythonOp::BoxValue(arg))),
@@ -705,11 +733,16 @@ impl Builder<'_, '_> {
       }
       _ => self.expr(expr, None)?,
     };
-    argument(&value.ty, expr.span)?;
-    Ok(PythonArg {
-      reg: value.reg,
-      ty: value.ty,
-    })
+    self.host_argument(value, expr.span)
+  }
+
+  fn host_argument(&self, value: Value, span: Span) -> Result<PythonArg> {
+    let ty = match self.env.transparent.host_type(&value.ty, span)? {
+      std::borrow::Cow::Borrowed(_) => value.ty,
+      std::borrow::Cow::Owned(host) => host,
+    };
+    argument(&ty, span)?;
+    Ok(PythonArg { reg: value.reg, ty })
   }
 
   fn python_bound(&mut self, expr: Option<&Expr>) -> Result<PythonArg> {
@@ -807,7 +840,7 @@ impl Builder<'_, '_> {
       .map_err(explain)?;
     let key = self.python_actual(index, selected.inputs.first().copied(), explain)?;
     let value = self.python_index(base.reg, key);
-    Ok(self.signature_result(value, Some(selected)))
+    self.signature_result(value, Some(selected), span)
   }
 
   pub(super) fn python_index(&mut self, base: Reg, key: PythonArg) -> Value {
@@ -884,7 +917,7 @@ impl Builder<'_, '_> {
     let signature = signature.as_deref();
     if expanded(positional, named) {
       let value = self.expanded_call(function.reg, first, positional, named, span)?;
-      return Ok(self.signature_result(value, signature.map(Callable::expanded)));
+      return self.signature_result(value, signature.map(Callable::expanded), span);
     }
     let count = positional.len() + usize::from(first.is_some());
     let explain = |error| match signature {
@@ -913,11 +946,7 @@ impl Builder<'_, '_> {
       if value.ty == Ty::Never {
         return Ok(value);
       }
-      argument(&value.ty, span)?;
-      args.push(PythonArg {
-        reg: value.reg,
-        ty: value.ty,
-      });
+      args.push(self.host_argument(value, span)?);
     }
     for expr in positional.iter().chain(named.iter().map(|(_, expr)| expr)) {
       let arg = self.python_actual(expr, params.next(), explain)?;
@@ -932,7 +961,7 @@ impl Builder<'_, '_> {
       args,
       keywords,
     });
-    Ok(self.signature_result(value, selection))
+    self.signature_result(value, selection, span)
   }
 
   // Unions and iterable parameters can accept several representations.
@@ -1031,12 +1060,17 @@ impl Builder<'_, '_> {
     }
   }
 
-  fn signature_result(&mut self, value: Value, signature: Option<Selection<'_>>) -> Value {
+  fn signature_result(
+    &mut self,
+    value: Value,
+    signature: Option<Selection<'_>>,
+    span: Span,
+  ) -> Result<Value> {
     match signature {
-      None => value,
-      Some(_) if value.ty == Ty::Never => value,
-      Some(sig) if sig.discard => self.unit(),
-      Some(sig) => self.python_return(value, sig.result, sig.name),
+      None => Ok(value),
+      Some(_) if value.ty == Ty::Never => Ok(value),
+      Some(sig) if sig.discard => Ok(self.unit()),
+      Some(sig) => self.python_return(value, sig.result, sig.name, span),
     }
   }
 
@@ -1077,11 +1111,7 @@ impl Builder<'_, '_> {
       if first.ty == Ty::Never {
         return Ok(Value::never());
       }
-      argument(&first.ty, span)?;
-      let value = PythonArg {
-        reg: first.reg,
-        ty: first.ty,
-      };
+      let value = self.host_argument(first, span)?;
       self.op(Op::Python(Box::new(PythonOp::PushArgument {
         list,
         value,

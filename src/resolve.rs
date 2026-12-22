@@ -9,6 +9,7 @@ mod protocols;
 pub(crate) mod pyi;
 pub(crate) mod requirements;
 mod templates;
+mod transparent;
 
 pub(crate) use interfaces::InterfaceRole;
 pub(crate) use parameters::{Parameters, refutable};
@@ -151,6 +152,7 @@ pub struct Environment<'a> {
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
   pub(crate) interfaces: BTreeMap<String, Vec<interfaces::Requirement<'a>>>,
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
+  pub(crate) transparent: transparent::TransparentEnums,
   pub constants: BTreeMap<String, Constant>,
   pub public_constants: BTreeSet<&'a str>,
   formats: BTreeMap<&'a str, OnceLock<ParsedFormat>>,
@@ -388,7 +390,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       ItemKind::PythonView(_) => {
         type_arity.insert(name.clone(), 0);
       }
-      ItemKind::Enum(params, _) => {
+      ItemKind::Enum { params, .. } => {
         type_arity.insert(name.clone(), params.names.len());
         types.insert(
           name.clone(),
@@ -429,6 +431,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     type_defaults: BTreeMap::new(),
     structs: BTreeMap::from([("NoneError".into(), vec![])]),
     interfaces: BTreeMap::new(),
+    transparent: Default::default(),
     enums: BTreeMap::from([
       (
         "Option".into(),
@@ -461,14 +464,19 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
   // A function may unpack an enum or alias declared in a later module.
   for items in groups.values() {
     let item = items[0];
-    let ItemKind::Enum(params, variants) = &item.kind else {
+    let ItemKind::Enum {
+      params,
+      variants,
+      transparent,
+    } = &item.kind
+    else {
       continue;
     };
     if variants.is_empty() {
       return Err(item.name.span.error("an enum needs at least one variant"));
     }
     unique(variants.iter().map(|(n, _)| n), "variant")?;
-    let variants = variants
+    let resolved = variants
       .iter()
       .map(|(n, fields)| {
         let fields = fields
@@ -477,8 +485,11 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           .collect::<Result<_>>()?;
         Ok((n.value.clone(), fields))
       })
-      .collect::<Result<_>>()?;
-    env.enums.insert(item.name.value.clone(), variants);
+      .collect::<Result<Vec<_>>>()?;
+    if *transparent {
+      env.transparent.define(&item.name, variants, &resolved)?;
+    }
+    env.enums.insert(item.name.value.clone(), resolved);
   }
   let mut constants = BTreeMap::new();
   for ((associated, name), items) in groups {
@@ -700,7 +711,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           signatures.push(signature);
         }
         ItemKind::Macro(..) => return Err(item.name.span.error("unexpanded macro definition")),
-        ItemKind::Alias(..) | ItemKind::Enum(..) | ItemKind::PythonView(_) => (),
+        ItemKind::Alias(..) | ItemKind::Enum { .. } | ItemKind::PythonView(_) => (),
       }
     }
     signatures.sort_by(|a, b| a.params.cmp(&b.params));

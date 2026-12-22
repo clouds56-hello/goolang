@@ -5,6 +5,17 @@
 use super::*;
 
 impl Builder {
+  // Leave the outer tag and payload on the stack for the common join.
+  fn union_tags(&mut self, path: &[usize]) {
+    for (depth, &tag) in path.iter().enumerate().rev() {
+      self.int(tag as i64);
+      self.asm.op(Swap, 2);
+      if depth != 0 {
+        self.asm.op(BuildTuple, 2);
+      }
+    }
+  }
+
   pub(in crate::python) fn union_input(
     &mut self,
     value: Reg,
@@ -14,7 +25,9 @@ impl Builder {
   ) {
     let done = self.asm.label();
     let mut classes = Vec::new();
-    for (index, ty) in members.iter().enumerate() {
+    let choices = Ty::python_choices(members);
+    for (index, (path, ty)) in choices.iter().enumerate() {
+      let ty = *ty;
       if ty.is_python() {
         classes.push((index, ty));
         continue;
@@ -25,8 +38,7 @@ impl Builder {
       // Payload checks may raise. Keep the stack at the handler's
       // entry depth until they finish, then put the tag under the value.
       payload(self, ty);
-      self.int(index as i64);
-      self.asm.op(Swap, 2);
+      self.union_tags(path);
       self.asm.jump(JumpForward, done);
       self.asm.mark(next);
     }
@@ -34,8 +46,8 @@ impl Builder {
       [] => self.raise("$TypeError", message),
       [(index, ty)] => {
         inputs::require(self, ty, value, message);
-        self.int(*index as i64);
         self.load(value);
+        self.union_tags(&choices[*index].0);
       }
       _ => {
         // Instance checks can have side effects. Save the matching tag
@@ -44,7 +56,7 @@ impl Builder {
         self.code.locals += 1;
         self.int(-1);
         self.asm.op(StoreFast, tag);
-        for (index, ty) in classes {
+        for &(index, ty) in &classes {
           let next = self.asm.label();
           let first = self.asm.label();
           inputs::test(self, ty, value);
@@ -66,8 +78,25 @@ impl Builder {
         self.asm.jump(PopJumpIfFalse, found);
         self.raise("$TypeError", message);
         self.asm.mark(found);
-        self.load(tag);
-        self.load(value);
+        if choices.len() == members.len() {
+          self.load(tag);
+          self.load(value);
+        } else {
+          // More than one class may have an instance check. Select
+          // the path only after checking for ambiguity across all arms.
+          for (index, _) in classes {
+            let next = self.asm.label();
+            self.load(tag);
+            self.int(index as i64);
+            self.asm.op(CompareOp, EQ);
+            self.asm.jump(PopJumpIfFalse, next);
+            self.load(value);
+            self.union_tags(&choices[index].0);
+            self.asm.jump(JumpForward, done);
+            self.asm.mark(next);
+          }
+          self.raise("$TypeError", message);
+        }
       }
     }
     self.asm.mark(done);

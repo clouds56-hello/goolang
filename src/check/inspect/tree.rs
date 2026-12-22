@@ -207,8 +207,8 @@ impl Tree<'_> {
         };
         ("Is", Some(label))
       }
-      E::Try(..) => ("Try", None),
-      E::Safe(..) => ("SafeAccess", None),
+      E::Try(..) => ("Propagate", Some("!".into())),
+      E::Safe(..) => ("SafeAccess", Some("?.".into())),
     };
     let mut node = self.node(kind, expr.span, label);
     if let Some(info) = self.facts.expressions.get(&std::ptr::from_ref(expr)) {

@@ -517,7 +517,7 @@ impl Scopes {
             kind: match &item.kind {
               ItemKind::Struct(..)
               | ItemKind::Interface(..)
-              | ItemKind::Enum(..)
+              | ItemKind::Enum { .. }
               | ItemKind::Alias(..)
               | ItemKind::PythonView(_) => DefinitionKind::Type,
               ItemKind::Function { multi: true, .. } => DefinitionKind::Overloads,

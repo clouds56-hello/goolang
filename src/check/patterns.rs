@@ -18,6 +18,7 @@ use projections::{Projections, Subject};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Case {
   Tag(usize),
+  Transparent(usize, usize),
   Nullable(usize, usize),
   Bool(bool),
   Int(i32),
@@ -46,6 +47,7 @@ fn literal_case(value: &Constant) -> Case {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
   Field(u32),
+  Transparent(usize),
   Absent,
   Present(usize),
   // Width and binding site. A repeated input must be unpacked again
@@ -491,10 +493,18 @@ impl Builder<'_, '_> {
           unreachable!()
         };
         let choices = self.env.enums[key.as_str()].len();
+        let projection = self
+          .env
+          .transparent
+          .get(subject)
+          .map(|layout| layout.first + tag);
         if plan.conditional {
           plan.tests.push(Rc::new(Test {
             path: path.to_vec(),
-            case: Case::Tag(tag),
+            case: match projection {
+              Some(index) => Case::Transparent(tag, index),
+              None => Case::Tag(tag),
+            },
             choices,
           }));
         } else if choices != 1 {
@@ -504,7 +514,11 @@ impl Builder<'_, '_> {
         for (i, (param, field)) in params.iter().zip(&fields).enumerate() {
           let ty = substitute(field, &bound, param.span)?
             .ok_or_else(|| param.span.error("unresolved enum arguments"))?;
-          self.collect_pattern(plan, &child(path, i + 1), &ty, param)?;
+          let field_path = match projection {
+            Some(index) => extend(path, Step::Transparent(index)),
+            None => child(path, i + 1),
+          };
+          self.collect_pattern(plan, &field_path, &ty, param)?;
         }
         return Ok(());
       }
@@ -691,6 +705,7 @@ impl Builder<'_, '_> {
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
     let (a, b) = match case {
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
+      Case::Transparent(_, index) => return self.transparent_case(subject, index),
       Case::Nullable(slot, tag) => {
         let missing = self.option_missing(subject, &Ty::Param(slot));
         return if tag == 0 {

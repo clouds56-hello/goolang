@@ -81,7 +81,11 @@ impl Builder<'_, '_> {
       unreachable!()
     };
     let span = name.span;
-    callables::validate(params, result, span)?;
+    let host = self.env.transparent.host_type(signature, span)?;
+    let Ty::Function(inputs, output) = host.as_ref() else {
+      unreachable!()
+    };
+    callables::validate(inputs, output, span)?;
     let env = self.env;
     let declared = self.python_requirement_signature(receiver, name, role, signature)?;
     let accepts = |a: &str, b: &str| env.python.accepts(env.scopes, span, a, b);
@@ -122,10 +126,7 @@ impl Builder<'_, '_> {
           Some(sig) => sig.explain(error),
           None => error,
         })?;
-      args.push(PythonArg {
-        reg: arg.reg,
-        ty: arg.ty,
-      });
+      args.push(b.host_argument(arg, span)?);
     }
     // Python operators consult the class, even when an instance shadows
     // the special method. Invoke the operation itself on every call.
@@ -155,7 +156,7 @@ impl Builder<'_, '_> {
     let output = if **result == Ty::NoneType {
       b.unit()
     } else {
-      b.python_return(value, result, &name.value)
+      b.python_return(value, result, &name.value, span)?
     };
     let adapter = b.finish_requirement(
       receiver,

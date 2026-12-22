@@ -1472,6 +1472,33 @@ The first successful alternative supplies the bindings. If the guard fails, exec
 
 Only unguarded arms count toward exhaustive coverage. For a pair of booleans, `(true, _)` and `(_, false)` leave `(false, true)` unhandled. The checker shows a missing pattern and rejects an arm if earlier cases already cover all its inputs. For strings and other open sets of values, include a binding or `_` to cover the remaining inputs. Integer ranges can cover the entire domain.
 
+### Transparent enums
+
+Use `#[transparent]` when each payload type identifies a single variant. A function expecting that enum accepts the payload directly. The enum keeps its own name, methods and patterns.
+
+```rust
+#[transparent]
+enum User { Guest, Name(str), Id(int) }
+
+fn label(user: User) -> str {
+  match user {
+    User::Guest => "guest",
+    User::Name(name) => name,
+    User::Id(n) => "#" + str(n),
+  }
+}
+
+fn main() {
+  println(label(None), label("Lin"), label(7));
+}
+```
+
+This prints `guest Lin #7`. Writing `User::Id(7)` constructs the same value as passing `7` to `label`. Use a pattern to read the payload. A value of type `User` keeps that type even if another enum has the same variants.
+
+An empty variant represents `None`. For multiple fields, use one tuple payload such as `Point((i32, i32))`. Alternatives must stay disjoint after expanding aliases and unions. For example, `Name(str)` and `Title(str)` need an ordinary tagged enum. A type parameter alone can overlap any other alternative. `Many([T])` and `End` are disjoint for every `T`.
+
+One variant uses the payload directly. Several variants share the discriminator of the corresponding union. [RFC 0300](../rfcs/0300-transparent-enums.md) describes the layout and [Python conversions](python.md#handle-optional-and-union-values).
+
 ### Bindings in match guards
 
 After a pattern matches, use `if let` to test a second value and give the arm access to it. As with [condition chains](#condition-chains), `&&` runs each step only if the earlier steps succeeded.

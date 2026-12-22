@@ -80,9 +80,16 @@ pub(super) fn union_input(
   message: &str,
   mut convert: impl FnMut(&Ty) -> String,
 ) -> String {
+  let tagged = |path: &[usize], mut value: String| {
+    for tag in path.iter().rev() {
+      value = format!("py_tagged({tag}, {value})");
+    }
+    value
+  };
   let mut body = String::new();
   let mut classes = String::new();
-  for (tag, ty) in members.iter().enumerate() {
+  let choices = Ty::python_choices(members);
+  for (tag, (tags, ty)) in choices.iter().enumerate() {
     if let Some(path) = ty.python_class() {
       writeln!(
         classes,
@@ -99,9 +106,9 @@ pub(super) fn union_input(
     } else {
       writeln!(
         body,
-        "  if ({}) return py_tagged({tag}, {});",
+        "  if ({}) return {};",
         exact_input(ty),
-        convert(ty)
+        tagged(tags, convert(ty))
       )
       .unwrap();
     }
@@ -109,7 +116,20 @@ pub(super) fn union_input(
   if !classes.is_empty() {
     body.push_str("  int match = -1;\n");
     body.push_str(&classes);
-    body.push_str("  if (match >= 0) return py_tagged((W)match, py_hold(Py_NewRef(arg)));\n");
+    if choices.len() == members.len() {
+      body.push_str("  if (match >= 0) return py_tagged((W)match, py_hold(Py_NewRef(arg)));\n");
+    } else {
+      for (index, (path, ty)) in choices.iter().enumerate() {
+        if ty.python_class().is_some() {
+          writeln!(
+            body,
+            "  if (match == {index}) return {};",
+            tagged(path, "py_hold(Py_NewRef(arg))".into())
+          )
+          .unwrap();
+        }
+      }
+    }
   }
   writeln!(
     body,

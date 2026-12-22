@@ -27,34 +27,16 @@ fn artifacts(package: &Package, tests: &[&str]) -> Vec<Vec<u8>> {
   files
 }
 
-#[test]
-fn inferred_results_follow_qualified_calls_in_either_source_order() {
-  fn package(reversed: bool) -> Package {
+fn assert_module_order(modules: [(&str, Vec<&str>); 2]) {
+  let package = |reversed| {
     let mut package = Package::single("");
     package.sources.clear();
-    for (module, mut items) in [
-      (
-        "main",
-        vec![
-          "fn a(x: i32?) { values::require(x)! + 1 }",
-          "fn require(x: i32?) -> bool { false }",
-          "fn main() { println(a(2), a(None).is_err()); }",
-          "#[test] fn check() { assert(a(None).is_err()); }",
-        ],
-      ),
-      (
-        "values",
-        vec![
-          "pub fn require<T>(x: T?) { z(x)! }",
-          "fn z<T>(x: T?) { x! }",
-        ],
-      ),
-    ] {
+    for (name, mut items) in modules.clone() {
       if reversed {
         items.reverse();
       }
       package.sources.push(Source {
-        path: format!("src/{module}.goo").into(),
+        path: format!("src/{name}.goo").into(),
         text: items.join("\n"),
       });
     }
@@ -62,8 +44,53 @@ fn inferred_results_follow_qualified_calls_in_either_source_order() {
       package.sources.reverse();
     }
     package
-  }
+  };
   assert!(artifacts(&package(false), &["check"]) == artifacts(&package(true), &["check"]));
+}
+
+#[test]
+fn transparent_layouts_follow_the_imported_definition() {
+  assert_module_order([
+    (
+      "main",
+      vec![
+        "use events::{Message as Input, label};",
+        "enum Message { Text(str), Name(str) }",
+        "fn main() { let x: Input = true; println(x, label(x)); }",
+        r#"#[test] fn check() { assert(label("x") == "x"); }"#,
+      ],
+    ),
+    (
+      "events",
+      vec![
+        "#[transparent] pub enum Message { Flag(bool), Text(Label) }",
+        "type Label = str;",
+        "pub fn label(x: Message) -> str { match x { Message::Text(s) => s, Message::Flag(b) => str(b) } }",
+      ],
+    ),
+  ]);
+}
+
+#[test]
+fn inferred_results_follow_qualified_calls_in_either_source_order() {
+  assert_module_order([
+    (
+      "main",
+      vec![
+        "fn a(x: i32?) { values::require(x)! + 1 }",
+        "fn require(x: i32?) -> bool { false }",
+        "fn main() { println(a(2), a(None).is_err()); }",
+        "#[test] fn check() { assert(a(None).is_err()); }",
+      ],
+    ),
+    (
+      "values",
+      vec![
+        "pub fn require<T>(x: T?) { z(x)! }",
+        "fn z<T>(x: T?) { x! }",
+      ],
+    ),
+  ]);
 }
 
 #[test]

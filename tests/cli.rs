@@ -1064,6 +1064,7 @@ fn readme_and_language_guide_examples() {
     "4660 1 32768\n",
     "true true\nfalse true\n",
     "3 0 16\n",
+    "guest Lin #7\n",
     "2 tea\nunknown item\nempty order\nexpected code and quantity\n",
     "(3, 4) 25\n[6] 6\n[1, 2] 3\nother\n",
     "negative\ndigit 7\ntwo digits\nlarger\n",

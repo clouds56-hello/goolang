@@ -34,6 +34,26 @@ fn child(node: &Node) -> &Node {
 }
 
 #[test]
+fn transparent_enum_inputs_keep_source_identity_in_hir() {
+  let hir = inspect(
+    r#"
+    #[transparent]
+    enum Input { Text(str), Flag(bool) }
+    pub fn text(raw: str) -> Input { raw }
+    pub fn read(item: Input) -> str {
+      match item { Input::Text(s) => s, Input::Flag(b) => str(b) }
+    }
+    "#,
+  );
+  let text = function(&hir, "text");
+  let payload = child(&text.body);
+  assert_eq!(text.result, "Input");
+  assert_eq!(payload.ty.as_deref(), Some("str"));
+  assert_eq!(payload.coerced_to.as_deref(), Some("Input"));
+  assert_eq!(function(&hir, "read").params[0].ty, "Input");
+}
+
+#[test]
 fn inferred_results_expose_the_contract_and_only_lift_the_return_expression() {
   let hir = inspect(
     r#"
@@ -51,6 +71,9 @@ fn inferred_results_expose_the_contract_and_only_lift_the_return_expression() {
     assert_eq!(expr.coerced_to.as_deref(), Some(f.result.as_str()));
   }
   assert_eq!(function(&hir, "with_lambda").result, "None");
+  let propagate = child(&function(&hir, "later").body);
+  assert_eq!(propagate.kind, "Propagate");
+  assert_eq!(propagate.label.as_deref(), Some("!"));
 }
 
 #[test]

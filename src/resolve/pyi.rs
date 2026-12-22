@@ -625,7 +625,10 @@ impl Callable {
     let mut params = Vec::new();
     for p in &stub.params {
       let ty = env.ty(&p.ty, &[])?;
-      argument(&ty, p.ty.span)?;
+      argument(
+        env.transparent.host_type(&ty, p.ty.span)?.as_ref(),
+        p.ty.span,
+      )?;
       params.push(Parameter {
         name: p.name.value.clone(),
         ty: Input::Goo(ty),
@@ -638,7 +641,12 @@ impl Callable {
       });
     }
     let result = env.ty(&stub.result, &[])?;
-    if !checked_value(&result) {
+    if !checked_value(
+      env
+        .transparent
+        .host_type(&result, stub.result.span)?
+        .as_ref(),
+    ) {
       return Err(
         stub
           .result

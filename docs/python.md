@@ -1676,6 +1676,15 @@ must match. A missing or ambiguous match raises `TypeError`.
 container kind, such as `[int] | [str]`. If a Python annotation
 contains an unsupported member, that position stays dynamic.
 
+A [transparent enum](language.md#transparent-enums) uses the same
+boundary checks as its payload union. With
+`#[transparent] enum Input { Text(str), Data(bytes) }`, a Python caller
+passes a `str` or `bytes` directly. A parameter of type `Input?` also
+accepts Python `None`. The same conversions apply to checked bindings,
+`$Input` and callbacks. The alternatives must be distinguishable in
+Python. For example, a `Small(i32)` and a `Big(int)` have distinct
+Goo types but both use the same Python class.
+
 ### Choose a source of types
 
 | Situation | Write |

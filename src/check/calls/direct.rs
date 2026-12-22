@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::resolve::{Signature, unique};
-use crate::types::{accepts, covers, infer};
+use crate::types::infer;
 use std::borrow::Cow;
 
 struct Layout<'a> {
@@ -167,7 +167,16 @@ struct CheckedArguments<'e> {
 }
 
 impl Candidate<'_> {
-  fn better_than(&self, other: &Self) -> bool {
+  fn better_than(&self, other: &Self, env: &Environment<'_>, span: Span) -> bool {
+    let covers = |general: &[Ty], specific: &[Ty]| {
+      let mut bindings = Substitution::new();
+      general.iter().zip(specific).all(|(a, b)| {
+        env
+          .transparent
+          .accepts_argument(a, b, &mut bindings, span)
+          .unwrap_or(false)
+      })
+    };
     let a = &self.layout.formal;
     let b = &other.layout.formal;
     covers(b, a) && (!covers(a, b) || self.layout.omitted.len() < other.layout.omitted.len())
@@ -304,7 +313,12 @@ impl Builder<'_, '_> {
             self.infer_interface(param, a, &mut bound, span)?;
             continue;
           }
-          if a != &Ty::Never && !accepts(param, a, &mut bound) {
+          if a != &Ty::Never
+            && !self
+              .env
+              .transparent
+              .accepts_argument(param, a, &mut bound, span)?
+          {
             continue 'candidate;
           }
         }
@@ -400,6 +414,7 @@ impl Builder<'_, '_> {
           && ty != *a
           && !a.widens_python_to(&ty)
           && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
+          && self.env.transparent.injection(&ty, a, span)?.is_none()
         {
           continue 'candidate;
         }
@@ -412,9 +427,11 @@ impl Builder<'_, '_> {
         bound,
       });
     }
-    let mut best = viable
-      .iter()
-      .filter(|c| !viable.iter().any(|other| other.better_than(c)));
+    let mut best = viable.iter().filter(|c| {
+      !viable
+        .iter()
+        .any(|other| other.better_than(c, self.env, span))
+    });
     let Some(selected) = best.next() else {
       return Err(span.error(format!(
         "no matching overload of `{}` for ({})",
@@ -588,7 +605,10 @@ impl Builder<'_, '_> {
       if matches!(formal, Ty::Interface(..)) {
         self.infer_interface(formal, &value.ty, bound, arg.span)?;
       } else {
-        accepts(formal, &value.ty, bound);
+        self
+          .env
+          .transparent
+          .accepts_argument(formal, &value.ty, bound, arg.span)?;
       }
     }
     Ok(value)

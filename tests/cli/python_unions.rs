@@ -3,6 +3,94 @@ use super::*;
 const GUIDE: &str = include_str!("../../rfcs/0263-python-union-types.md");
 
 #[test]
+fn transparent_python_checks_reject_indistinguishable_payloads() {
+  for variants in [
+    "Small(i32), Big(int)",
+    "Items([str]), Scores([int])",
+    "Text(str), Other(PyObject)",
+  ] {
+    let source = format!(
+      "use python::PyObject; #[transparent] enum Choice {{ {variants} }}\nfn read(x: PyObject) -> Choice {{ x$Choice }}"
+    );
+    let package = goolang::Package::single(source);
+    let error = package.check().expect_err(variants);
+    assert!(
+      error.message.contains("unsupported Python type check"),
+      "{}",
+      package.render(&error)
+    );
+  }
+}
+
+#[test]
+fn transparent_enums_cross_python_as_plain_payloads() {
+  let source = r#"
+use python::{PyObject, copy};
+use python::pathlib::{PurePosixPath, PureWindowsPath};
+
+#[transparent]
+enum Atom { Number(int), Name(str) }
+#[transparent]
+enum Path { Windows(PureWindowsPath), Posix(PurePosixPath) }
+#[transparent]
+enum Token { Missing, Name(str) }
+#[transparent]
+enum Id { Value(int) }
+
+#[pyi]
+fn copy::copy(value: Atom?) -> Atom?;
+pub fn bound(x: Atom?) -> Atom? = copy::copy;
+pub fn declared(x: Atom?) -> Atom? { copy::copy(x) }
+pub fn identity(x: Atom?) -> Atom? { x }
+pub fn unboxed(x: Id) -> Id { x }
+pub fn check(x: PyObject) -> Atom? { x$(Atom?) }
+pub fn flat(x: PyObject) -> str | int | None { x$(str | int | None) }
+pub fn nested(x: [Atom?]) -> [Atom?] { x }
+pub fn token(x: Token) -> Token { x }
+pub fn classify(x: Atom?) -> str {
+  if x is None { return "missing"; }
+  match x { Atom::Number(n) => str(n + 1n), Atom::Name(s) => s.upper() }
+}
+pub fn path(x: Path?) -> Path? { x }
+pub fn path_check(x: PyObject) -> Path? { x$(Path?) }
+pub fn callback() -> PyObject { PyObject::callback(identity) }
+pub fn call(f: PyObject, x: Atom?) -> Atom? { f(x)$(Atom?) }
+pub fn saved(f: (Atom?) => Atom?, x: Atom?) -> Atom? { f(x) }
+"#;
+  let script = r#"
+import sys
+from pathlib import PurePosixPath, PureWindowsPath
+sys.path.insert(0, ".")
+import client
+
+callback = client.callback()
+for x in [None, "", 0, "text", 2 ** 70]:
+  for f in [client.bound, client.declared, client.identity, client.flat, client.check, callback]:
+    y = f(x)
+    assert type(y) is type(x) and y == x, (f, x, y)
+  assert client.call(lambda value: value, x) == x
+  assert client.saved(lambda value: value, x) == x
+assert client.nested(["hi", 0, None]) == ["hi", 0, None]
+assert [client.classify(x) for x in [None, 7, "hi"]] == ["missing", "8", "HI"]
+assert client.token(None) is None and client.token("test") == "test"
+assert client.unboxed(17) == 17
+for x in [None, PurePosixPath("/tmp"), PureWindowsPath("C:/tmp")]:
+  assert client.path(x) is x and client.path_check(x) is x
+for f in [client.identity, client.check, client.declared, client.bound, callback]:
+  for value in [False, (0, "x"), b"x"]:
+    try:
+      f(value)
+    except TypeError:
+      pass
+    else:
+      raise AssertionError((f, value))
+"#;
+  for host in hosts() {
+    python_client(host, "client", source, script);
+  }
+}
+
+#[test]
 fn nullable_objects_use_python_identity_at_every_boundary() {
   let temp = tempdir().unwrap();
   let root = temp.path();

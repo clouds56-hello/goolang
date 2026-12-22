@@ -11,19 +11,25 @@ impl Builder<'_, '_> {
         let definition = &self.env.structs[name.as_str()];
         let fields = generated::fields(args, definition.iter().map(|(_, ty)| ty), span)?;
         let label = name.rsplit("::").next().unwrap();
-        let text = self.display_fields(input, label, &fields, Some(definition), span)?;
+        let text = self.display_fields(input, label, &fields, Some(definition), None, span)?;
         self.emit(Inst::Return(text));
       }
       Ty::Enum(name, args) => {
-        let tag = self.op(Op::Field(input, 0));
+        let layout = self.env.transparent.get(ty);
+        let tag = layout.is_none().then(|| self.op(Op::Field(input, 0)));
         let label = name.rsplit("::").next().unwrap();
         for (i, (variant, fields)) in self.env.enums[name.as_str()].iter().enumerate() {
           let fields = generated::fields(args, fields, span)?;
           let case = format!("{label}::{variant}");
-          let index = self.op(Op::Int(i as i32));
-          let active = self.op(Op::Binary(Binary::Eq, tag, index));
+          let projection = layout.map(|l| l.first + i);
+          let active = if let Some(tag) = tag {
+            let index = self.op(Op::Int(i as i32));
+            self.op(Op::Binary(Binary::Eq, tag, index))
+          } else {
+            self.transparent_case(input, projection.unwrap())
+          };
           let (body, ()) = self.region(|b| {
-            let text = b.display_fields(input, &case, &fields, None, span)?;
+            let text = b.display_fields(input, &case, &fields, None, projection, span)?;
             b.emit(Inst::Return(text));
             Ok(())
           })?;
@@ -42,6 +48,7 @@ impl Builder<'_, '_> {
     label: &str,
     fields: &[Ty],
     record: Option<&[(String, Ty)]>,
+    projection: Option<usize>,
     span: Span,
   ) -> Result<Reg> {
     if fields.is_empty() {
@@ -72,8 +79,16 @@ impl Builder<'_, '_> {
       }
       let prefix = self.op(Op::Str(prefix));
       self.push_part(&parts, prefix);
-      let slot = i as u32 + u32::from(record.is_none());
-      let field = self.value(ty.clone(), Op::Field(input, slot));
+      let reg = if let Some(index) = projection {
+        self.transparent_payload(input, index)
+      } else {
+        let slot = i as u32 + u32::from(record.is_none());
+        self.op(Op::Field(input, slot))
+      };
+      let field = Value {
+        reg,
+        ty: ty.clone(),
+      };
       let text = self.render_value(field, true, span).map_err(|err| {
         let field = match record {
           Some(names) => names[i].0.clone(),

@@ -73,7 +73,7 @@ impl Environment<'_> {
           (&no_params, Some(&view.base))
         }
         ItemKind::Struct(params, _)
-        | ItemKind::Enum(params, _)
+        | ItemKind::Enum { params, .. }
         | ItemKind::Interface(params, _) => (params, None),
         _ => continue,
       };

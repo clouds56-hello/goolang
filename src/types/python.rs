@@ -150,6 +150,26 @@ impl Ty {
     }
   }
 
+  // A transparent enum may be nested in a nullable or another named
+  // enum. Test each Python type once and reconstruct the path of tags
+  // that leads to it. Ordinary source unions are already flat.
+  pub(crate) fn python_choices(members: &[Ty]) -> Vec<(Vec<usize>, &Ty)> {
+    fn collect<'a>(types: &'a [Ty], path: &mut Vec<usize>, out: &mut Vec<(Vec<usize>, &'a Ty)>) {
+      for (tag, member) in types.iter().enumerate() {
+        path.push(tag);
+        if let Ty::Union(inner) = member {
+          collect(inner, path, out);
+        } else {
+          out.push((path.clone(), member));
+        }
+        path.pop();
+      }
+    }
+    let mut choices = Vec::new();
+    collect(members, &mut Vec::new(), &mut choices);
+    choices
+  }
+
   pub(crate) fn checked_python_value(&self) -> bool {
     match self {
       Self::List(_) | Self::Tuple(_) => self.parts().all(Self::checked_python_value),
@@ -161,6 +181,14 @@ impl Ty {
       Self::PythonMapping(key, value) => key.valid_python_item() && value.valid_python_item(),
       ty if ty.is_python() => true,
       Self::Union(members) => {
+        if members.iter().any(|ty| matches!(ty, Self::Union(_))) {
+          // Keep duplicates for the ambiguity check below.
+          let leaves = Self::python_choices(members)
+            .into_iter()
+            .map(|(_, t)| t.clone())
+            .collect();
+          return Self::Union(leaves).checked_python_value();
+        }
         // A live dict reference and an ordinary dictionary snapshot can
         // both be the very same Python dict. Keys are never inspected.
         if members
