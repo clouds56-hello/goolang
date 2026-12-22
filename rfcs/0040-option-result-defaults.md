@@ -49,7 +49,7 @@ false true
 
 | Receiver | Operation | Result |
 | --- | --- | --- |
-| `Option<T>` | `is_some()` or `is_none()` | `bool` testing the indicated variant |
+| `Option<T>` or `PyObject` | `is_some()` or `is_none()` | `bool` testing presence or absence |
 | `Result<T, E>` | `is_ok()` or `is_err()` | `bool` testing the indicated variant |
 | Either | `unwrap_or(value)` | The success payload or the supplied `T` |
 | `Option<T>` | `unwrap_or_else(make)` | The payload or the result of `make()` of type `T` |
@@ -58,7 +58,7 @@ false true
 | `Result<T, E>` | `ok()` | `Option<T>` containing the success, if any |
 | `Result<T, E>` | `err()` | `Option<E>` containing the error, if any |
 
-- Only the two prelude enums and their transparent aliases support these operations. Use function or method syntax. Preserve package functions, local bindings, overloads and callable fields.
+- These operations apply to nullable values, tagged results and aliases of those types. The presence predicates also accept raw Python objects as specified in [RFC 0298](0298-nullable-values.md). Use function or method syntax. Preserve package functions, local bindings, overloads and callable fields.
 - Evaluate the input and then the argument once, in that order. A value argument is eager, even on success. For a callback argument, evaluating the expression that produces the function is also eager. Only invoke the function on the missing or error branch. An option callback takes no arguments. A result recovery callback takes one error. A callback has ordinary capture and return rules.
 - Read only the active payload. A missing option, an error and a success with a false or empty value stay distinct. `Option::Some(None)` is `None`. Both `None.is_none()` and `Some(false).is_some()` return `true`.
 - The success type supplies context to the fallback. For an incomplete constructor the expected return type or known fallback can supply the missing success type, as in `Option::None.unwrap_or(7)`. An expected `Result<T, E>` supplies context to both sides of `ok_or`. Use a type alias, annotation or explicit type arguments when a type is still unknown.

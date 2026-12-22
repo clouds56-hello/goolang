@@ -99,9 +99,24 @@ fn nullable_objects_use_python_identity_at_every_boundary() {
     "client.goo",
     r#"
 use python::{PyObject, builtins};
+use python::pathlib::PurePosixPath;
 fn wrap<T>(value: T) -> T? { value }
 fn hosted(n: int?) -> Option<int> = builtins::abs;
 pub fn present(value: PyObject?) -> bool { value.is_some() }
+pub fn raw(value: PyObject) -> bool { value.is_some() }
+pub fn absent(value) -> bool { value.is_none() }
+pub fn prelude(value) -> bool { is_none(value) }
+pub fn qualified(value) -> bool { value.std::core::is_some() }
+pub fn once(f) -> bool { f().is_none() }
+pub fn member(value: PurePosixPath) -> PyObject { value.is_none() }
+pub fn attribute(value) {
+  let check = value.is_none;
+  check()
+}
+pub fn indirect(value) -> bool {
+  let check: (PyObject) => bool = is_none;
+  check(value)
+}
 pub fn direct(value: PyObject) -> bool { Some(value).is_some() }
 pub fn generic(value: PyObject) -> bool { wrap(value).is_some() }
 pub fn checked(value: PyObject) -> bool { (value$(PyObject | None)).is_some() }
@@ -120,6 +135,7 @@ pub fn nested(value: [int?]) -> [Option<int>] { value }
       "client.goo",
       r#"
 import sys
+from pathlib import PurePosixPath
 sys.path.insert(0, ".")
 import client
 
@@ -128,13 +144,28 @@ class Guard:
     raise AssertionError("called equality")
   def __bool__(self):
     raise AssertionError("called truth conversion")
+  def __getattr__(self, name):
+    raise AssertionError("looked up " + name)
 
+class Custom(PurePosixPath):
+  def is_none(self):
+    return "method"
+
+assert client.member(Custom("file")) == "method"
+assert client.attribute(Custom("file")) == "method"
 callback = client.callback()
 for item in (None, False, 0, "", [], Guard()):
   for test in (client.present, client.direct, client.generic, client.checked, client.stored):
     assert test(item) is (item is not None), test
+  for test in (client.raw, client.qualified):
+    assert test(item) is (item is not None), test
+  for test in (client.absent, client.prelude, client.indirect):
+    assert test(item) is (item is None), test
   assert client.identity(item) is item
   assert callback(item) is item
+items = iter([None, False])
+assert client.once(lambda: next(items)) is True
+assert client.once(lambda: next(items)) is False
 assert client.absolute(-4) == 4
 assert client.nested([0, None, 4]) == [0, None, 4]
 try:

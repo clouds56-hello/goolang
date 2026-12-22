@@ -85,6 +85,9 @@ impl Builder<'_, '_> {
     };
     if method {
       if let Input::Value(base) = &input
+        // A raw Python object can itself be None. The two prelude
+        // predicates test identity without reading a Python attribute.
+        && !(args.is_empty() && Self::object_presence(&base.ty, &name.value))
         && let Some(result) = self.member_call(base, call, expected)?
       {
         return Ok(Input::Value(result));

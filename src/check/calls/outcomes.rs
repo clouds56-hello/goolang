@@ -20,6 +20,10 @@ impl Fallback {
 }
 
 impl Builder<'_, '_> {
+  pub(in crate::check) fn object_presence(ty: &Ty, name: &str) -> bool {
+    *ty == Ty::PyObject && matches!(name, "is_none" | "is_some")
+  }
+
   pub(in crate::check) fn outcome_arity(name: &str) -> Option<usize> {
     match name {
       "is_some" | "is_none" | "is_ok" | "is_err" | "ok" | "err" => Some(1),
@@ -38,6 +42,9 @@ impl Builder<'_, '_> {
     span: Span,
   ) -> Result<Value> {
     let (ty, source) = match input {
+      Input::Value(value) if Self::object_presence(&value.ty, name) => {
+        return Ok(self.python_presence(value.reg, name));
+      }
       Input::Value(value) => (value.ty, Some(value.reg)),
       Input::Rows(rows) => (Ty::list(rows.elem), None),
     };

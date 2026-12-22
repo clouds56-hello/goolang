@@ -885,6 +885,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       return text::result_type(method, &source);
     }
+    if rest.is_empty() && Builder::object_presence(&source, &name.value) {
+      return Some(Ty::Bool);
+    }
     if source.outcome().is_some() {
       return self.outcome_result(name, source, rest, locals);
     }
@@ -1108,6 +1111,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if env.scopes.python_imports.is_some() && types.is_empty() {
       let first = prefix.map(|base| self.expr(base, locals).unwrap_or(Ty::Never));
       let python = if let Some(receiver) = first.as_ref().filter(|ty| uniform && ty.is_python()) {
+        if args.is_empty()
+          && named.is_empty()
+          && local.is_none()
+          && env.overloads(name).is_none()
+          && Builder::object_presence(receiver, &self.builder.prelude_name(name).value)
+        {
+          return Some(Ty::Bool);
+        }
         let signature = match env.python.attribute(env.scopes, receiver, name) {
           Some(ty) if ty.is_python() => env.python.invoke(env.scopes, &ty, name.span),
           Some(_) => return None,

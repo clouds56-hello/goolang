@@ -206,6 +206,25 @@ fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
 }
 
 impl Builder<'_, '_> {
+  pub(super) fn python_presence(&mut self, left: Reg, name: &str) -> Value {
+    let none = self.literal(Constant::None);
+    let missing = self.identical(left, none);
+    let reg = if name == "is_some" {
+      self.op(Op::Unary(Unary::Not, missing))
+    } else {
+      missing
+    };
+    Value { reg, ty: Ty::Bool }
+  }
+
+  fn identical(&mut self, left: Reg, right: Value) -> Reg {
+    let right = PythonArg {
+      reg: right.reg,
+      ty: right.ty,
+    };
+    self.op(Op::Python(Box::new(PythonOp::Identical(left, right))))
+  }
+
   pub(super) fn python_identity(&mut self, left: Reg, target: &IsTarget) -> Result<Reg> {
     let (right, span) = match target {
       IsTarget::Bool(value) => (self.value(Ty::Bool, Op::Bool(value.value)), value.span),
@@ -237,11 +256,7 @@ impl Builder<'_, '_> {
         right.ty
       )));
     }
-    let right = PythonArg {
-      reg: right.reg,
-      ty: right.ty,
-    };
-    Ok(self.op(Op::Python(Box::new(PythonOp::Identical(left, right)))))
+    Ok(self.identical(left, right))
   }
 
   pub(super) fn python_contains(&mut self, source: Value, key: Value, span: Span) -> Result<Value> {

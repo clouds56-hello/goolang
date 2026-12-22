@@ -623,6 +623,12 @@ false true true
   reference name, an imported name like `torch::float64`, a
   Boolean or `None`. Use `is not` to invert the test.
   `value is true` excludes the Python integer `1`.
+- On a raw `PyObject` or an unannotated parameter, the prelude calls
+  `value.is_none()` and `value.is_some()` test `value is None` and
+  `value is not None`. Both return a Goo `bool` without looking up a
+  Python attribute. A receiver with a declared Python class keeps its
+  own methods. To call a same-named method on a dynamic object, read
+  the attribute first, as in `let check = value.is_none; check()`.
 - Parenthesize a [computed right reference](../rfcs/0242-python-identity-expressions.md).
   Use `tokens.weight is (head.weight)` to check weight sharing
   or `value is not (table[key])` to test a stored Python object.
