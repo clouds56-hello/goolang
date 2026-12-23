@@ -1,0 +1,16 @@
+fn descend(depth: i32, divisor: float) -> float {
+  let row = [float(depth), divisor];
+  if depth == 0 { return 1.0 / row[1]; }
+  let next = descend(depth - 1, row[1]);
+  row[0] + next
+}
+
+pub fn selective(depth: i32, divisor: float) -> float {
+  descend(depth, divisor).#try(ValueError).unwrap_or(-1.0)
+}
+
+pub fn recover(depth: i32, divisor: float) -> float {
+  let saved = [42.0];
+  let result = selective(depth, divisor).#try(ArithmeticError);
+  result.unwrap_or(saved[0])
+}

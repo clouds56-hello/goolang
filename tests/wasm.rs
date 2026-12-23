@@ -47,6 +47,26 @@ fn json_string_processing_is_import_free() {
 }
 
 #[test]
+fn exceptions_unwind_recursive_roots_and_float_export_frames() {
+  let bytes = binary(include_str!("fixtures/exception_frames.goo"));
+  let script = r#"
+    const assert = require("node:assert/strict");
+    const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"));
+    const api = new WebAssembly.Instance(mod).exports;
+    for (let i = 0; i < 16; i++) {
+      assert.equal(api.recover(64, 0), 42);
+      assert.throws(() => api.selective(64, 0), WebAssembly.RuntimeError);
+      assert.equal(api.recover(4, 2), 10.5);
+      api.goo_collect();
+      assert.equal(api.goo_live(), 0);
+    }
+  "#;
+  for runtime in ["bun", "node"] {
+    assert_eq!(host(bytes.clone(), runtime, script), "");
+  }
+}
+
+#[test]
 fn process_imports_are_independent_and_input_buffers_survive_host_collection() {
   let source = r#"
     use std::env::{args, var};

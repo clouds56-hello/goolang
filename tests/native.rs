@@ -143,7 +143,8 @@ fn native_library_and_host_roots() {
   let root = dir.path();
   fs::write(
     root.join("api.goo"),
-    r#"
+    concat!(
+      r#"
     pub const LIMIT: i32 = 42;
     pub fn add(a: i32, b: i32) -> i32 { a + b }
     pub fn twice(x: float) -> float { x * 2.0 }
@@ -157,6 +158,8 @@ fn native_library_and_host_roots() {
     }
     fn hidden() -> i32 { 0 }
   "#,
+      include_str!("fixtures/exception_frames.goo")
+    ),
   )
   .unwrap();
   goo(root, &["build", "-t", "native", "api.goo"]);
