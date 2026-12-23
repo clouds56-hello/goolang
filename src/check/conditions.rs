@@ -154,12 +154,22 @@ impl Builder<'_, '_> {
     if value.ty == Ty::NoneType && self.ty(ty).is_ok_and(|t| t == Ty::NoneType) {
       return Ok((self.op(Op::Bool(!negated)), Facts::default()));
     }
+    let types = match &value.ty {
+      Ty::Union(items) => items.as_slice(),
+      Ty::Exception(_) => &[],
+      _ => {
+        return Err(
+          expr
+            .span
+            .error("the left operand of `is` must be a union, an exception or a PyObject"),
+        );
+      }
+    };
     let member = self.ty(ty)?;
+    let index = types.iter().position(|t| t == &member);
     // A listed member still uses the union tag and narrows both branches.
     // For a parent or subclass, test the exception object itself.
-    if value.ty.widens_exception_to(&Ty::EXCEPTION)
-      && !matches!(&value.ty, Ty::Union(items) if items.contains(&member))
-    {
+    if index.is_none() && value.ty.widens_exception_to(&Ty::EXCEPTION) {
       let Ty::Exception(kind) = member else {
         return Err(ty.span.error("expected an exception type"));
       };
@@ -188,14 +198,7 @@ impl Builder<'_, '_> {
         facts,
       ));
     }
-    let Ty::Union(types) = &value.ty else {
-      return Err(
-        expr
-          .span
-          .error("the left operand of `is` must be a union or PyObject"),
-      );
-    };
-    let index = types.iter().position(|t| t == &member).ok_or_else(|| {
+    let index = index.ok_or_else(|| {
       ty.span
         .error(format!("{member} is not a member of {}", value.ty))
     })?;
@@ -209,7 +212,7 @@ impl Builder<'_, '_> {
     let test = self.op(Op::Binary(op, tag, expected));
     let mut facts = Facts::default();
     if let Some(name) = local {
-      let mut others = types.clone();
+      let mut others = types.to_vec();
       others.remove(index);
       let source = Rc::new(value);
       facts.yes.push(Projection {

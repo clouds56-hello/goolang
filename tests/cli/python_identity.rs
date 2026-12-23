@@ -94,7 +94,7 @@ fn union_members_and_python_identity_have_separate_requirements() {
       "let y: i32 | str = 1; if y is not str && let true = false {} else { y.len(); }",
       "len",
     ),
-    ("None is x;", "must be a union or PyObject"),
+    ("None is x;", "must be a union, an exception or a PyObject"),
   ] {
     write(
       dir.path(),
