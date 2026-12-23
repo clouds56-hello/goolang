@@ -414,6 +414,7 @@ impl Builder<'_, '_> {
           && ty != *a
           && !a.widens_exception_to(&ty)
           && !a.widens_python_to(&ty)
+          && !self.shares_dictionary_as(a, &ty, span)
           && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
           && self.env.transparent.injection(&ty, a, span)?.is_none()
         {

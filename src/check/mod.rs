@@ -436,6 +436,12 @@ impl<'p, 'a> Builder<'p, 'a> {
     if *target == Ty::PythonDynamic {
       return self.dynamic_python_value(value, span);
     }
+    if self.shares_dictionary_as(&value.ty, target, span) {
+      return Ok(Value {
+        ty: target.clone(),
+        ..self.dynamic_python_value(value, span)?
+      });
+    }
     if value.ty.widens_python_to(target) {
       return Ok(Value {
         ty: target.clone(),

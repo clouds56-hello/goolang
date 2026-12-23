@@ -333,3 +333,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0303](0303-ssa-mir.md) | Typed SSA control flow | Implemented |
 | [0304](0304-runtime-exceptions.md) | Capturing runtime exceptions | Implemented |
 | [0305](0305-shared-python-dictionaries.md) | Sharing Goo dictionaries with Python | Implemented |
+| [0306](0306-live-python-containers.md) | Live Python lists, dictionaries and sets | Implemented |

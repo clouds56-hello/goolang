@@ -120,7 +120,7 @@ fn typed_reads_distinguish_sequence_iterable_and_list() {
     ),
     (
       "fn f() { api::lengths([[\"s\"]]); }",
-      "expected [collections.abc.Sequence<int>]",
+      "expected PyList<collections.abc.Sequence<int>>",
     ),
     (
       "fn f(x: PyObject) { x$(Numbers | Sequence<str>); }",

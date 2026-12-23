@@ -12,7 +12,7 @@ multi fn kind(x: PyObject) -> str { "dynamic" }
 pub fn keep(row: Counts) -> Counts { api::mirror(row) }
 pub fn checked(row) -> Counts { api::mirror(row) }
 pub fn live(row) -> Counts { row$Counts }
-pub fn snapshot(row) -> dict<str, int> { api::snapshot(row) }
+pub fn snapshot(row) -> dict<str, int> { api::snapshot(row)$dict<str, int> }
 pub fn mutable(row, key: str) { api::mutable(row)[key] }
 pub fn names(row) -> [str] { [k.upper() for k in api::objects(row)] }
 pub fn accept_any() -> Mapping<str, PyObject> { api::objects({"n": 3, "m": 5}) }

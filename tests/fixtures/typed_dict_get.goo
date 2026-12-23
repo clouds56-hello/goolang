@@ -1,4 +1,4 @@
-use python::{api, PyObject};
+use python::{api, PyList, PyObject};
 use python::boxes::Token;
 use python::builtins::dict as Mapping;
 
@@ -60,8 +60,9 @@ pub fn multiple(row: Row, other: api::Common) -> PyObject {
   assert(kind(row.get("previous", other)) == "dynamic");
   row.get("previous", other)
 }
-pub fn mutable(row: Row) -> PyObject {
+pub fn mutable(row: Row) -> PyList<int>? {
   let codes = row.get("codes");
+  if codes is None { return None; };
   codes[0] = 7;
   codes
 }

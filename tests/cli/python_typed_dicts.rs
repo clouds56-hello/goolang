@@ -156,7 +156,10 @@ fn field_diagnostics_distinguish_absence_from_none_and_unknown_keys() {
       "expected int, found PyObject",
     ),
     (r#"let n: int = b.count"#, "expected int, found PyObject"),
-    (r#"let n: int = b["codes"]"#, "expected int, found PyObject"),
+    (
+      r#"let n: int = b["codes"]"#,
+      "expected int, found PyList<int>",
+    ),
     (r#"let n: int = b[0]"#, "expected int, found PyObject"),
     (
       r#"let n: int = b["count", 0]"#,
@@ -261,12 +264,13 @@ fn unknown(
   [
     both["x"], dup["x"], dup["y"], missing["value"], missing["extra"], cycle["x"],
     generic["y"], bad["y"], p["unknown"], p["union"], p["mixed"], p["mutable"],
-    p["nested"], p["malformed"], other["x"], f::Wrong()["x"], f::Dynamic()["x"],
+    p["malformed"], other["x"], f::Wrong()["x"], f::Dynamic()["x"],
     f::Spread()["x"], factory["x"]
   ]
 }
 fn known(both: f::Both, p: f::Partial, other: f::Ordinary) -> int {
-  both["value"] + both["extra"] + p["known"] + other.x
+  let (count, values) = p["nested"];
+  both["value"] + both["extra"] + p["known"] + other.x + count + values[0]
 }
 "#,
   );

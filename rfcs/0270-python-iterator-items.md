@@ -72,8 +72,9 @@ the loop requests that value.
 - Recognize Python `Iterator[T]` annotations in stubs and sources,
   including imported aliases, quoted annotations and inherited
   `Self`. For synchronous generators use only a supported iterator
-  result. Unsupported generators, decorators, asynchronous producers
-  and unknown or mutable item annotations stay dynamic. Never run
+  result. Items can be [live Python containers](0306-live-python-containers.md).
+  Unsupported generators, decorators, asynchronous producers
+  and unknown item annotations stay dynamic. Never run
   user code when checking.
 - A Python view or file-local `#[pyi] impl` can declare one
   `#[protocol(iter)]` signature. Require only `self` and a typed

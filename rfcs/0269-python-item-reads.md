@@ -64,8 +64,8 @@ indices and out-of-bounds exceptions.
   Python call. A method declaration alone describes an ordinary
   dot call. A dynamic receiver retains dynamic lookup.
 - Preserve identity for class results. Check scalar values, fixed
-  tuples and supported unions on read. Leave an inferred mutable
-  container dynamic. Reject an explicit result type that would
+  tuples and supported unions on read. Preserve [live Python containers](0306-live-python-containers.md)
+  for supported annotations. Reject an explicit result type that would
   silently copy the object. Use `PyObject` to carry a dynamic
   result. Unknown results and ambiguous overloads stay dynamic.
 - Evaluate the receiver once and the key once, in that order.

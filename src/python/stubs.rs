@@ -110,8 +110,8 @@ impl Names {
       Ty::Range => "range",
       Ty::MemoryView => "memoryview",
       Ty::Exception(kind) => kind.name(),
-      Ty::List(item) => return self.generic("builtins", "list", item),
-      Ty::Set(item, false) => return self.generic("builtins", "set", item),
+      Ty::List(item) | Ty::PythonList(item) => return self.generic("builtins", "list", item),
+      Ty::Set(item, false) | Ty::PythonSet(item) => return self.generic("builtins", "set", item),
       Ty::Set(item, true) => return self.generic("builtins", "frozenset", item),
       Ty::PythonIterable(item) => return self.generic("typing", "Iterable", item),
       Ty::PythonSequence(item) => return self.generic("typing", "Sequence", item),
@@ -120,8 +120,8 @@ impl Names {
         let base = self.qualified("builtins", "tuple");
         return Ok(format!("{base}[{}]", self.join(fields, ", ")?));
       }
-      Ty::Dict(key, value) | Ty::PythonMapping(key, value) => {
-        let base = if matches!(ty, Ty::Dict(..)) {
+      Ty::Dict(key, value) | Ty::PythonDict(key, value) | Ty::PythonMapping(key, value) => {
+        let base = if matches!(ty, Ty::Dict(..) | Ty::PythonDict(..)) {
           self.qualified("builtins", "dict")
         } else {
           self.qualified("typing", "Mapping")

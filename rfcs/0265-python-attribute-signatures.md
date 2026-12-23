@@ -51,7 +51,8 @@ layer uses its own call signature.
   distinguishable unions of these types. An explicit `PyObject`
   leaves a read dynamic. Reject a type that would snapshot mutable
   contents, such as `[int]` or `bytearray`, even inside a tuple or
-  optional. Use `PyObject` for a live mutable container.
+  optional. Use a [live Python container](0306-live-python-containers.md)
+  to check individual reads or `PyObject` for a dynamic value.
 - Look up the local declaration first, ahead of type sources.
   As for inferred fields, read the Python attribute once, validate
   the result and preserve object identity and exceptions. Check a

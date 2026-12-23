@@ -260,7 +260,10 @@ for bad in [lambda: client.maybe(Optional(value=False)), lambda: client.pair(Pai
   }
   for (expr, message) in [
     ("rows[false]", "expected int, found bool"),
-    ("let value: str = rows[0]", "expected str, found PyObject"),
+    (
+      "let value: str = rows[0]",
+      "expected str, found PyList<int>",
+    ),
     (
       "let value: str = pairs[0]",
       "expected str, found (boxes.Child, int)",

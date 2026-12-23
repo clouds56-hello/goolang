@@ -62,7 +62,12 @@ impl Scopes {
     }
     let name = match path.value.strip_prefix("python::") {
       Some(parent) => format!("{}.{}", parent.replace("::", "."), member.value),
-      None => member.value.clone(),
+      None => match member.value.as_str() {
+        "List" | "PyList" => "builtins.list".to_owned(),
+        "Dict" | "PyDict" => "builtins.dict".to_owned(),
+        "Set" | "PySet" => "builtins.set".to_owned(),
+        _ => member.value.clone(),
+      },
     };
     Ok(Target::Python(name))
   }

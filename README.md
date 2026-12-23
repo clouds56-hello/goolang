@@ -9,7 +9,10 @@ Start with [`fn add(a, b) { a + b }`](docs/python.md#start-without-annotations)
 to use Python operators, then add types where you want Goo to check a
 contract. For example, the [training loop](workloads/causal_epoch/README.md)
 accepts your PyTorch model, data loader and optimizer and checks the
-type of the gradient accumulation count.
+type of the gradient accumulation count. You can
+[read Python containers one item at a time](docs/python.md#read-live-python-containers)
+or [share a Goo dictionary with Python](docs/python.md#share-a-goo-dictionary-with-python)
+when both sides need to see updates.
 
 ## Try it
 

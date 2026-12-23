@@ -60,6 +60,10 @@ pub enum Ty {
   PythonMapping(Box<Ty>, Box<Ty>),
   /// Keep the original Python sequence and check individual reads.
   PythonSequence(Box<Ty>),
+  /// Concrete Python classes retain identity and check individual reads.
+  PythonList(Box<Ty>),
+  PythonDict(Box<Ty>, Box<Ty>),
+  PythonSet(Box<Ty>),
   /// A structural contract. Its arguments specialize the required methods.
   Interface(TypeName, Vec<Ty>),
   /// A caught runtime exception. Python hosts retain its original identity.
@@ -346,8 +350,12 @@ impl Ty {
       | Self::Set(t, _)
       | Self::PythonIterator(t)
       | Self::PythonIterable(t)
+      | Self::PythonList(t)
+      | Self::PythonSet(t)
       | Self::PythonSequence(t) => (&[], Some(t)),
-      Self::Dict(k, v) | Self::PythonMapping(k, v) => (std::slice::from_ref(k), Some(v)),
+      Self::Dict(k, v) | Self::PythonMapping(k, v) | Self::PythonDict(k, v) => {
+        (std::slice::from_ref(k), Some(v))
+      }
       _ => (&[], None),
     };
     parts.iter().chain(last)
@@ -384,12 +392,18 @@ impl Ty {
       {
         return Err(span.error("a union member must have a concrete type"));
       }
-      Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonSequence(item)
+      Self::PythonIterator(item)
+      | Self::PythonIterable(item)
+      | Self::PythonSequence(item)
+      | Self::PythonList(item)
+      | Self::PythonSet(item)
         if !(item.valid_python_item() || template && item.has_param()) =>
       {
         let kind = match self {
           Self::PythonIterator(_) => "iterator",
           Self::PythonSequence(_) => "sequence",
+          Self::PythonList(_) => "list",
+          Self::PythonSet(_) => "set",
           _ => "iterable",
         };
         return Err(
@@ -398,12 +412,17 @@ impl Ty {
             .help("Use a concrete live item type or `PyObject` for a dynamic item."),
         );
       }
-      Self::PythonMapping(key, value) => {
+      Self::PythonMapping(key, value) | Self::PythonDict(key, value) => {
+        let kind = if matches!(self, Self::PythonDict(..)) {
+          "dict"
+        } else {
+          "mapping"
+        };
         for (part, item) in [("key", key), ("value", value)] {
           if !(item.valid_python_item() || template && item.has_param()) {
             return Err(
               span
-                .error(format!("unsupported Python mapping {part} type `{item}`"))
+                .error(format!("unsupported Python {kind} {part} type `{item}`"))
                 .help("Use a concrete live type or `PyObject` for a dynamic item."),
             );
           }
@@ -474,6 +493,9 @@ impl Ty {
       Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{}>", item.named(names)),
       Self::PythonIterable(item) => write!(f, "collections.abc.Iterable<{}>", item.named(names)),
       Self::PythonSequence(item) => write!(f, "collections.abc.Sequence<{}>", item.named(names)),
+      Self::PythonList(item) => write!(f, "PyList<{}>", item.named(names)),
+      Self::PythonSet(item) => write!(f, "PySet<{}>", item.named(names)),
+      Self::PythonDict(k, v) => write!(f, "PyDict<{}, {}>", k.named(names), v.named(names)),
       Self::PythonMapping(k, v) => write!(
         f,
         "collections.abc.Mapping<{}, {}>",
@@ -612,6 +634,11 @@ fn replace_params(ty: &Ty, bindings: &Substitution) -> Option<Ty> {
     Ty::PythonIterator(item) => Ty::PythonIterator(Box::new(replace_params(item, bindings)?)),
     Ty::PythonIterable(item) => Ty::PythonIterable(Box::new(replace_params(item, bindings)?)),
     Ty::PythonSequence(item) => Ty::PythonSequence(Box::new(replace_params(item, bindings)?)),
+    Ty::PythonList(item) => Ty::PythonList(Box::new(replace_params(item, bindings)?)),
+    Ty::PythonSet(item) => Ty::PythonSet(Box::new(replace_params(item, bindings)?)),
+    Ty::PythonDict(k, v) => {
+      Ty::python_dict(replace_params(k, bindings)?, replace_params(v, bindings)?)
+    }
     Ty::PythonMapping(k, v) => {
       Ty::python_mapping(replace_params(k, bindings)?, replace_params(v, bindings)?)
     }
@@ -692,10 +719,12 @@ pub(crate) fn match_parts(
 ) -> bool {
   match (formal, actual) {
     (Ty::Set(f, frozen), Ty::Set(a, other)) => frozen == other && part(f, a),
-    (Ty::Dict(k, v), Ty::Dict(a, b)) | (Ty::PythonMapping(k, v), Ty::PythonMapping(a, b)) => {
-      part(k, a) && part(v, b)
-    }
+    (Ty::Dict(k, v), Ty::Dict(a, b))
+    | (Ty::PythonMapping(k, v), Ty::PythonMapping(a, b))
+    | (Ty::PythonDict(k, v), Ty::PythonDict(a, b)) => part(k, a) && part(v, b),
     (Ty::List(f), Ty::List(a))
+    | (Ty::PythonList(f), Ty::PythonList(a))
+    | (Ty::PythonSet(f), Ty::PythonSet(a))
     | (Ty::PythonIterator(f), Ty::PythonIterator(a))
     | (Ty::PythonSequence(f), Ty::PythonSequence(a))
     | (Ty::PythonIterable(f), Ty::PythonIterable(a)) => part(f, a),

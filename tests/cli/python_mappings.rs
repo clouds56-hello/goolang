@@ -109,7 +109,7 @@ fn mapping_contracts_distinguish_keys_values_and_snapshots() {
     ),
     (
       "fn f() { api::total([{\"steps\": \"many\"}]); }",
-      "expected [collections.abc.Mapping<str, int>]",
+      "expected PyList<collections.abc.Mapping<str, int>>",
     ),
     (
       "fn f(m: Counts) -> dict<str, int> { m }",

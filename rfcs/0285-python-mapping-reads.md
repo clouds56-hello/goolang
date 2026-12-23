@@ -104,8 +104,11 @@ fail late. An unused field is never checked.
 
 ## Compatibility
 
-Keep unparameterized imports, Goo `dict<str, T>` snapshots, Python
-`dict[str, T]` result conversion and literal `TypedDict` fields unchanged.
+Keep unparameterized imports and literal `TypedDict` fields unchanged.
+An annotated Python `dict[str, T]` now returns a
+[live `Dict<str, T>`](0306-live-python-containers.md). A Goo
+`dict<str, T>` can [share its table](0305-shared-python-dictionaries.md)
+when passed into Python.
 An annotation previously treated as dynamic can now reject a mismatched
 key or result. An unannotated parameter remains available for dynamic
 Python behavior. No new runtime class or package format is required.

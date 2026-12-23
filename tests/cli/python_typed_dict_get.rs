@@ -118,7 +118,7 @@ fn take(r: Row, other: dispatch::Other) -> (str, bool, bool, int | None, int | s
     (r#"r.get("count", *x)"#, "found PyObject"),
     (r#"r.get("count", default: 0)"#, "found PyObject"),
     (r#"r.get("count", 2, 3)"#, "found PyObject"),
-    (r#"r.get("codes", 0)"#, "found PyObject"),
+    (r#"r.get("codes", 0)"#, "found int | PyList<int>"),
     (r#"r.get("unknown", 0)"#, "found PyObject"),
     (r#"r.get(k, 0)"#, "found PyObject"),
     (r#"r.get("co" + "unt")"#, "found PyObject"),

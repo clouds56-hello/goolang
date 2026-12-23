@@ -63,9 +63,9 @@ used directly as a condition.
   member. Honor a file-local `#[pyi]` method for that name.
   Leave module attributes and reads from `PyObject` dynamic.
 - Infer scalars, Python class references and fixed tuples made
-  of these types. Leave mutable containers dynamic. A Goo list,
-  dictionary or byte array would copy a Python object that callers
-  can update through the attribute.
+  of these types. Preserve [live Python containers](0306-live-python-containers.md)
+  for supported annotations. Leave results that would require a
+  mutable snapshot dynamic so callers can update the original object.
 - Obtain the attribute exactly once per read. Preserve Python
   descriptor execution and exceptions. Check the resulting value
   using the existing Python boundary. For a call through an

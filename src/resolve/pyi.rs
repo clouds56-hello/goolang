@@ -246,7 +246,7 @@ impl Interfaces {
       Some(Member::Attribute(_)) => return None,
       None => {}
     }
-    if let Ty::PythonMapping(key, value) = ty {
+    if let Ty::PythonMapping(key, value) | Ty::PythonDict(key, value) = ty {
       let item = match member.value.as_str() {
         "get" => {
           let (_, default) = get_args()?;
@@ -316,15 +316,19 @@ impl Interfaces {
   ) -> Option<Arc<Callable>> {
     if matches!(
       ty,
-      Ty::PythonMapping(..) | Ty::PythonTypedDict(_) | Ty::PythonSequence(_)
+      Ty::PythonMapping(..)
+        | Ty::PythonDict(..)
+        | Ty::PythonTypedDict(_)
+        | Ty::PythonSequence(_)
+        | Ty::PythonList(_)
     ) && let Some(sig) = self.members(ty, span).find_map(|m| m.item(literal_key))
     {
       return Some(sig.value.clone());
     }
-    if let Ty::PythonMapping(key, value) = ty {
+    if let Ty::PythonMapping(key, value) | Ty::PythonDict(key, value) = ty {
       return Callable::collection_read(ty, key, value, None);
     }
-    if let Ty::PythonSequence(item) = ty {
+    if let Ty::PythonSequence(item) | Ty::PythonList(item) = ty {
       // A Python key can itself be a slice. Its result need not be
       // an item even if the receiver is a known sequence.
       if dynamic_key() {

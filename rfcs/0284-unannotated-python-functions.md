@@ -78,9 +78,10 @@ fully typed function for portable arithmetic.
   accepts arbitrary Python values in the omitted positions.
 - At an omitted input or result, keep live Python references unchanged,
   including Python containers, subclasses and tensors. Pass supported
-  Goo scalars and tuples in their Python representation. Snapshot Goo
-  mutable collections at this boundary so mutations cannot violate a
-  Goo value's declared element types. Preserve live Python objects
+  Goo scalars and tuples in their Python representation. Keep a
+  [directly boxed shareable dictionary](0305-shared-python-dictionaries.md)
+  live. Snapshot other mutable Goo collections at this boundary.
+  Preserve live Python objects
   inside them. A Goo unit value becomes `None`. Reject types without
   a Python representation. Keep Python exceptions and reflected
   operator dispatch intact.

@@ -182,7 +182,8 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 | `memoryview` | `memoryview(b"goo")[1..]` | View sharing storage with a byte buffer |
 | `bytes` | `b"goo\x00"`, `bytes([0, 255])` | Immutable sequence of octets |
 | `str` | `"海🌙"` | Unicode string |
-| `dict<K, V>` | `{"red": 3, "blue": 5}` | Dictionary preserving key insertion order |
+| `dict<K, V>` | `{"red": 3, "blue": 5}` | Dictionary preserving key insertion order. [Share a dictionary with Python](python.md#share-a-goo-dictionary-with-python) |
+| `List<T>`, `Dict<K, V>`, `Set<T>` | `rows$List<(str, float)>` | [Live containers imported from `python`](python.md#read-live-python-containers) with checked reads |
 | `set<T>` | `{2, 3, 5}` | Distinct elements in ascending iteration order |
 | `frozenset<T>` | `frozenset([2, 3, 5])` | Set with a native Python `frozenset` interface |
 | `[T]` or `list<T>` | `[2, 3, 5]` | Immutable list of one element type |

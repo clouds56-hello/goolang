@@ -133,7 +133,7 @@ fn iterable_diagnostics_keep_the_iterator_contract_and_check_known_items() {
     ),
     (
       "fn bad() { api::combined([[false]], {\"key\": [\"ok\"]}); }",
-      "expected [collections.abc.Iterable<int>]",
+      "expected PyList<collections.abc.Iterable<int>>",
     ),
   ] {
     write(
@@ -213,7 +213,7 @@ pub fn optional(b: Box) -> [str] {
   [name.upper() for name in ns]
 }
 pub fn keep(xs: Iterable<producer::Hidden>) -> PyObject { producer::keep(xs) }
-pub fn chars() -> [str] { producer::convert("abc") }
+pub fn chars() -> [str] { producer::convert("abc")$[str] }
 pub fn plain(xs: Numbers) -> Iterable { xs }
 pub fn update(xs: Iterable<PyObject>) -> PyObject {
   for row in xs {

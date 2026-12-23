@@ -337,10 +337,11 @@ class Model:
     root,
     "main.goo",
     r#"
-use python::{PyObject, api};
+use python::{PyList, PyObject, api};
 fn unknown(m: api::Model) -> [PyObject] {
-  [api::missing(), api::dynamic(), api::same_kind(), api::nested(), m.values]
+  [api::missing(), api::dynamic(), api::same_kind(), api::nested()]
 }
+fn optional_values(m: api::Model) -> PyList<int>? { m.values }
 fn known(m: api::Model, input: int | str) -> (str | None, int | str | None, None | int) {
   (m.x, api::flattened(), api::narrow(input))
 }

@@ -1,15 +1,19 @@
-use python::{numpy as np, polars as pl};
+use python::{List, numpy as np, polars as pl};
+use python::collections::abc::Iterator;
 
 fn main() {
   println("model batches median_tokens_per_second");
-  for (model, count, median) in throughput(batches()).iter_rows() {
-    println(str(model), int(count), float(median));
+  let rates = throughput(batches()).iter_rows()$Iterator<(str, int, float)>;
+  for (model, count, median) in rates {
+    println(model, count, median);
   }
 
   println("name distance");
   let query = np::array([1.0, 1.0]);
-  for (name, distance) in rank_by_distance(points(), query).head(3).iter_rows() {
-    println(str(name), float(distance));
+  let ranked = rank_by_distance(points(), query);
+  let rows = ranked.head(3).rows()$List<(str, float)>;
+  for (name, distance) in rows {
+    println(name, distance);
   }
 }
 
@@ -72,8 +76,10 @@ fn no_timed_batches() {
 #[test]
 fn equal_distances_break_ties_by_name() {
   let ranked = rank_by_distance(points(), np::array([1.0, 1.0]));
-  let rows = ranked.head(3).rows()$[(str, float)];
-  assert(rows == [("ash", 2.0), ("willow", 2.0), ("oak", 5.0)]);
+  let rows = ranked.head(3).rows()$List<(str, float)>;
+  assert(rows[0] == ("ash", 2.0));
+  assert(rows[1] == ("willow", 2.0));
+  assert(rows[2] == ("oak", 5.0));
 }
 
 #[test]

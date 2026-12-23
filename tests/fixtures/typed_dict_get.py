@@ -55,6 +55,7 @@ assert client.saved(row)("count") is one
 assert client.unknown(row) is two
 assert client.multiple(row, {}) is parent
 codes = [1, 2]
+assert client.mutable({}) is None
 assert client.mutable({"codes": codes}) is codes and codes == [7, 2]
 
 events = []

@@ -93,14 +93,14 @@ impl related::Preview<'_, '_, '_> {
       let (key, rest) = positional.split_first()?;
       let name = match &key.value {
         ExprKind::Str(key) => Some(key.as_str()),
-        _ if matches!(receiver, Ty::PythonMapping(..)) => None,
+        _ if matches!(receiver, Ty::PythonMapping(..) | Ty::PythonDict(..)) => None,
         _ => return None,
       };
       let default = match rest {
         [] => Ty::NoneType,
         [value] => match self.expr(value, locals).filter(related::usable_hint) {
           Some(ty) => ty,
-          None if matches!(receiver, Ty::PythonMapping(..)) => Ty::PyObject,
+          None if matches!(receiver, Ty::PythonMapping(..) | Ty::PythonDict(..)) => Ty::PyObject,
           None => return None,
         },
         _ => return None,
@@ -697,6 +697,19 @@ impl Builder<'_, '_> {
     self.python_actual(expr, None, |error| error)
   }
 
+  // Only a dictionary with checked Python storage can become a live
+  // reference without a copy. Keep TypedDict's named contracts separate.
+  pub(super) fn shares_dictionary_as(&self, actual: &Ty, target: &Ty, span: Span) -> bool {
+    if !target.is_python_dict() || !actual.shared_dictionary() {
+      return false;
+    }
+    matches!(target, Ty::PythonClass(_))
+      || matches!(target, Ty::PythonDict(..))
+        && supplies_collection(actual, target, &|a, b| {
+          self.env.python.accepts(self.env.scopes, span, a, b)
+        })
+  }
+
   pub(super) fn dynamic_python_value(&mut self, value: Value, span: Span) -> Result<Value> {
     if value.ty.is_python() {
       return Ok(Value {
@@ -726,14 +739,17 @@ impl Builder<'_, '_> {
           Some(ty)
         } else if matches!(&expr.value, ExprKind::List(items) if items.is_empty())
           && let Some(item) = context::unique(Some(ty), |t| match t {
-            Ty::List(item) | Ty::PythonIterable(item) | Ty::PythonSequence(item) => Some(item),
+            Ty::List(item)
+            | Ty::PythonList(item)
+            | Ty::PythonIterable(item)
+            | Ty::PythonSequence(item) => Some(item),
             _ => None,
           })
         {
           Some(&Ty::List(item.clone()))
         } else if self.empty_dictionary(expr)
           && let Some((key, value)) = context::unique(Some(ty), |t| match t {
-            Ty::Dict(k, v) | Ty::PythonMapping(k, v) => Some((k, v)),
+            Ty::Dict(k, v) | Ty::PythonMapping(k, v) | Ty::PythonDict(k, v) => Some((k, v)),
             _ => None,
           })
         {
@@ -1016,10 +1032,18 @@ impl Builder<'_, '_> {
       // establish that two conflicting item annotations agree.
       if ty.python_class().is_none()
         || !members.iter().any(|member| {
-          matches!(member, Ty::PythonIterable(_) | Ty::PythonSequence(_))
-            && ty.python_item().is_none()
-            || matches!(member, Ty::PythonMapping(..)) && !matches!(ty, Ty::PythonMapping(..))
-            || ty.python_subclass_of(member, accepts)
+          let unknown = match member {
+            Ty::PythonIterable(_)
+            | Ty::PythonSequence(_)
+            | Ty::PythonList(_)
+            | Ty::PythonSet(_) => ty.python_item().is_none(),
+            Ty::PythonDict(..) if matches!(ty, Ty::PythonList(_) | Ty::PythonSet(_)) => false,
+            Ty::PythonMapping(..) | Ty::PythonDict(..) => {
+              !matches!(ty, Ty::PythonMapping(..) | Ty::PythonDict(..))
+            }
+            _ => false,
+          };
+          unknown || ty.python_subclass_of(member, accepts)
         })
       {
         return self.coerce(value, Some(target), span);

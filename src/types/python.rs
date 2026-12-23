@@ -8,6 +8,8 @@ static ITERABLE: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Iterable
 static SEQUENCE: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Sequence".into());
 static MAPPING: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Mapping".into());
 static DICT: LazyLock<TypeName> = LazyLock::new(|| "builtins.dict".into());
+static LIST: LazyLock<TypeName> = LazyLock::new(|| "builtins.list".into());
+static SET: LazyLock<TypeName> = LazyLock::new(|| "builtins.set".into());
 
 impl Ty {
   // Only use Python storage when both hosts can read an entry back with
@@ -30,19 +32,25 @@ impl Ty {
     Self::PythonMapping(Box::new(key), Box::new(value))
   }
 
-  pub(crate) fn is_python_mapping_path(path: &str) -> bool {
-    matches!(path, "collections.abc.Mapping" | "typing.Mapping")
+  pub(crate) fn python_dict(key: Self, value: Self) -> Self {
+    Self::PythonDict(Box::new(key), Box::new(value))
   }
 
-  pub(crate) fn is_python_sequence_path(path: &str) -> bool {
-    matches!(path, "collections.abc.Sequence" | "typing.Sequence")
+  pub(crate) fn is_python_dict_path(path: &str) -> bool {
+    matches!(path, "dict" | "builtins.dict" | "typing.Dict")
+  }
+
+  pub(crate) fn is_python_mapping_path(path: &str) -> bool {
+    matches!(path, "collections.abc.Mapping" | "typing.Mapping")
   }
 
   pub(crate) fn python_iteration_type(path: &str) -> Option<fn(Box<Ty>) -> Self> {
     match path {
       "collections.abc.Iterator" | "typing.Iterator" => Some(Self::PythonIterator),
       "collections.abc.Iterable" | "typing.Iterable" => Some(Self::PythonIterable),
-      path if Self::is_python_sequence_path(path) => Some(Self::PythonSequence),
+      "list" | "builtins.list" | "typing.List" => Some(Self::PythonList),
+      "set" | "builtins.set" | "typing.Set" => Some(Self::PythonSet),
+      "collections.abc.Sequence" | "typing.Sequence" => Some(Self::PythonSequence),
       _ => None,
     }
   }
@@ -52,6 +60,9 @@ impl Ty {
       Self::PythonIterator(item)
       | Self::PythonIterable(item)
       | Self::PythonMapping(item, _)
+      | Self::PythonList(item)
+      | Self::PythonSet(item)
+      | Self::PythonDict(item, _)
       | Self::PythonSequence(item) => Some(item),
       _ => None,
     }
@@ -61,7 +72,12 @@ impl Ty {
   // in another argument, such as a list of batches.
   pub(crate) fn has_collection_input(&self) -> bool {
     match self {
-      Self::PythonIterable(_) | Self::PythonMapping(..) | Self::PythonSequence(_) => true,
+      Self::PythonIterable(_)
+      | Self::PythonMapping(..)
+      | Self::PythonSequence(_)
+      | Self::PythonList(_)
+      | Self::PythonSet(_)
+      | Self::PythonDict(..) => true,
       Self::List(_) | Self::Tuple(_) | Self::Dict(..) | Self::Union(_) => {
         self.parts().any(Self::has_collection_input)
       }
@@ -96,7 +112,9 @@ impl Ty {
       Self::PythonIterable(_) => Some(&ITERABLE),
       Self::PythonSequence(_) => Some(&SEQUENCE),
       Self::PythonMapping(..) => Some(&MAPPING),
-      Self::PythonTypedDict(_) => Some(&DICT),
+      Self::PythonList(_) => Some(&LIST),
+      Self::PythonSet(_) => Some(&SET),
+      Self::PythonTypedDict(_) | Self::PythonDict(..) => Some(&DICT),
       _ => None,
     }
   }
@@ -151,9 +169,9 @@ impl Ty {
       Self::Function(inputs, result) => matches!(self, Self::Function(params, output)
         if output == result && Self::callback_inputs(params, inputs)),
       Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
-      Self::PythonIterable(item) => {
-        matches!(self, Self::PythonIterator(t) | Self::PythonMapping(t, _) | Self::PythonSequence(t) if t == item)
-      }
+      Self::PythonSequence(item) => matches!(self, Self::PythonList(t) if t == item),
+      Self::PythonMapping(k, v) => matches!(self, Self::PythonDict(a, b) if k == a && v == b),
+      Self::PythonIterable(item) => self != target && self.python_item() == Some(item),
       _ => false,
     }
   }
@@ -197,10 +215,14 @@ impl Ty {
       Self::List(_) | Self::Tuple(_) => self.parts().all(Self::checked_python_value),
       Self::Dict(key, value) => **key == Self::Str && value.checked_python_value(),
       Self::ByteArray => true,
-      Self::PythonIterator(item) | Self::PythonIterable(item) | Self::PythonSequence(item) => {
-        item.valid_python_item()
+      Self::PythonIterator(item)
+      | Self::PythonIterable(item)
+      | Self::PythonSequence(item)
+      | Self::PythonList(item)
+      | Self::PythonSet(item) => item.valid_python_item(),
+      Self::PythonMapping(key, value) | Self::PythonDict(key, value) => {
+        key.valid_python_item() && value.valid_python_item()
       }
-      Self::PythonMapping(key, value) => key.valid_python_item() && value.valid_python_item(),
       ty if ty.python_reference() => true,
       Self::Union(members) => {
         if members.iter().any(|ty| matches!(ty, Self::Union(_))) {
@@ -217,6 +239,11 @@ impl Ty {
           .iter()
           .any(|ty| ty.is_python_dict() || matches!(ty, Self::PythonMapping(..)))
           && members.iter().any(|ty| matches!(ty, Self::Dict(..)))
+        {
+          return false;
+        }
+        if members.iter().any(|ty| ty.python_class() == Some(&*LIST))
+          && members.iter().any(|ty| matches!(ty, Self::List(_)))
         {
           return false;
         }

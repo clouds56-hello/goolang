@@ -547,15 +547,14 @@ impl Annotations<'_> {
           item => std::slice::from_ref(item),
         };
         if let (Some(kind), [item]) = (Ty::python_iteration_type(&path), fields) {
-          let item = if Ty::is_python_sequence_path(&path) {
-            self.live_part(item, depth)?
-          } else {
-            self.ty(item, depth).filter(Ty::valid_python_item)?
-          };
-          return Some(kind(Box::new(item)));
+          return Some(kind(Box::new(self.live_part(item, depth)?)));
         }
         match (path.as_str(), fields) {
           (path, [key, value]) if Ty::is_python_mapping_path(path) => Some(Ty::python_mapping(
+            self.live_part(key, depth)?,
+            self.live_part(value, depth)?,
+          )),
+          (path, [key, value]) if Ty::is_python_dict_path(path) => Some(Ty::python_dict(
             self.live_part(key, depth)?,
             self.live_part(value, depth)?,
           )),
@@ -568,14 +567,6 @@ impl Annotations<'_> {
               .map(|field| self.ty(field, depth))
               .collect::<Option<_>>()?;
             Some(Ty::union(arms))
-          }
-          ("list" | "builtins.list" | "typing.List", [element]) => {
-            Some(Ty::list(self.ty(element, depth)?))
-          }
-          ("dict" | "builtins.dict" | "typing.Dict", [key, value])
-            if self.ty(key, depth)? == Ty::Str =>
-          {
-            Some(Ty::dict(Ty::Str, self.ty(value, depth)?))
           }
           ("tuple" | "builtins.tuple" | "typing.Tuple", [_, ..]) => {
             let fields = fields

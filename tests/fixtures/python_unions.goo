@@ -34,7 +34,7 @@ pub fn scalar(x: i32 | None) -> str {
 pub fn numbers(x: Numeric) -> Numeric { x }
 pub fn choose(x: int | None) -> int { api::choose(x) + 2n }
 
-pub fn nested(rows: [Row]) -> dict<str, Maybe> { api::pairs(rows) }
+pub fn nested(rows: [Row]) -> dict<str, Maybe> { api::pairs(rows)$dict<str, Maybe> }
 pub fn checked(x: PyObject) -> [Maybe] | None { x$([Maybe] | None) }
 pub fn buffer(x: PyObject) -> bytearray | None { x$(bytearray | None) }
 

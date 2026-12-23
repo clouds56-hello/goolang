@@ -102,8 +102,9 @@ for calling the instance.
   ambiguous overloads and unsupported decorators. Never assume
   an identifier names a class from its capitalization.
 - Recognize quoted annotations, Python built-in scalars, `None`,
-  `bytearray`, lists, fixed tuples, dictionaries with string keys
-  and resolvable classes. Leave unknown annotations, `Any` and
+  `bytearray`, fixed tuples, resolvable classes and
+  [live lists, dictionaries and sets](0306-live-python-containers.md).
+  Leave unknown annotations, `Any` and
   unsupported unions dynamic. An unknown argument accepts any
   value that can cross the Python boundary. An unknown result
   stays a `PyObject`. Unsupported container shapes stay dynamic

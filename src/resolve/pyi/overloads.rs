@@ -137,7 +137,7 @@ enum Fit {
 // decide between overloads could run user code and consume that item.
 fn sequence_items(actual: &Ty, fits: impl Fn(&Ty) -> Fit) -> Fit {
   match actual {
-    Ty::PythonSequence(ty) => fits(ty),
+    Ty::PythonSequence(ty) | Ty::PythonList(ty) => fits(ty),
     Ty::Tuple(fields) => fields.iter().map(fits).min().unwrap_or(Fit::Full),
     ty if ty.is_python() => Fit::Partial,
     ty => ty.sequence_element().map_or(Fit::No, fits),
@@ -198,6 +198,13 @@ fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool)
   if actual == expected {
     return Full;
   }
+  let item_fit = |a: &Ty, b: &Ty| {
+    if *b == Ty::PyObject {
+      Full
+    } else {
+      compatible(a, b, accepts)
+    }
+  };
   match (actual, expected) {
     (Ty::PyObject | Ty::Never, _) | (Ty::I32, Ty::Int) => Full,
     (Ty::Union(items), _) => {
@@ -219,32 +226,35 @@ fn compatible(actual: &Ty, expected: &Ty, accepts: &impl Fn(&str, &str) -> bool)
       Ty::PythonIterator(ty)
       | Ty::PythonIterable(ty)
       | Ty::PythonMapping(ty, _)
+      | Ty::PythonDict(ty, _)
+      | Ty::PythonSet(ty)
       | Ty::Dict(ty, _)
-      | Ty::Set(ty, _) => compatible(ty, item, accepts),
-      _ => sequence_items(actual, |ty| compatible(ty, item, accepts)),
+      | Ty::Set(ty, _) => item_fit(ty, item),
+      _ => sequence_items(actual, |ty| item_fit(ty, item)),
     },
-    (_, Ty::PythonSequence(item)) => sequence_items(actual, |ty| {
-      if **item == Ty::PyObject {
-        Full
-      } else {
-        compatible(ty, item, accepts)
-      }
-    }),
+    (_, Ty::PythonSequence(item)) => sequence_items(actual, |ty| item_fit(ty, item)),
+    (Ty::List(a) | Ty::PythonList(a), Ty::PythonList(b))
+    | (Ty::Set(a, false) | Ty::PythonSet(a), Ty::PythonSet(b)) => item_fit(a, b),
     (Ty::List(a), Ty::List(b)) => compatible(a, b, accepts),
     (Ty::Dict(ak, av), Ty::Dict(bk, bv)) => {
       compatible(ak, bk, accepts).min(compatible(av, bv, accepts))
     }
-    (Ty::Dict(ak, av) | Ty::PythonMapping(ak, av), Ty::PythonMapping(bk, bv)) => {
-      let part = |a: &Ty, b: &Ty| {
-        if *b == Ty::PyObject {
-          Full
-        } else {
-          compatible(a, b, accepts)
-        }
-      };
-      part(ak, bk).min(part(av, bv))
+    (Ty::Dict(ak, av) | Ty::PythonDict(ak, av), Ty::PythonDict(bk, bv))
+    | (
+      Ty::Dict(ak, av) | Ty::PythonDict(ak, av) | Ty::PythonMapping(ak, av),
+      Ty::PythonMapping(bk, bv),
+    ) => item_fit(ak, bk).min(item_fit(av, bv)),
+    // Known concrete containers distinguish overloads without probing
+    // a single element. An arbitrary Python class still needs a check.
+    (
+      Ty::PythonDict(..) | Ty::PythonList(_) | Ty::PythonSet(_),
+      Ty::PythonDict(..) | Ty::PythonList(_) | Ty::PythonSet(_),
+    ) => No,
+    (ty, Ty::PythonMapping(..) | Ty::PythonDict(..) | Ty::PythonList(_) | Ty::PythonSet(_))
+      if ty.is_python() =>
+    {
+      Partial
     }
-    (ty, Ty::PythonMapping(..)) if ty.is_python() => Partial,
     (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => a
       .iter()
       .zip(b)

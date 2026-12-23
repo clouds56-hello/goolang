@@ -1,0 +1,96 @@
+use python::{List, Dict, Set, PyList, PyDict, PySet, PyObject};
+use python::{live_containers as api, builtins as py};
+use python::collections::abc::{Mapping, Sequence, Iterable};
+
+type Groups<T> = Dict<str, List<T>>;
+type State = dict<str, int>;
+
+pub fn lists(xs: List<int>) -> PyList<int> { xs }
+pub fn dictionaries(xs: PyDict<str, int>) -> Dict<str, int> { xs }
+pub fn sets(xs: Set<str>) -> PySet<str> { xs }
+
+pub fn as_list(xs) -> List<int> { xs$PyList<int> }
+pub fn as_dict(row) -> Dict<str, int> { row$Dict<str, int> }
+pub fn as_set(tags) -> Set<str> { tags$Set<str> }
+pub fn snapshot(xs) -> [int] { xs$[int] }
+
+pub fn sequence(xs: PyList<int>) -> Sequence<int> { xs }
+pub fn mapping(xs: Dict<str, int>) -> Mapping<str, int> { xs }
+pub fn iterable(xs: PySet<str>) -> Iterable<str> { xs }
+pub fn back(xs: Sequence<int>) -> List<int> { xs$List<int> }
+
+pub fn cell(matrix: List<List<int>>) -> int { matrix[0][1] + 1 }
+pub fn inferred(source) -> int { api::matrix(source)[0][1] + 1 }
+pub fn row(rows: List<(str, float)>, index: int) -> (str, float) { rows[index] }
+pub fn narrow(ids: List<i32>) -> i32 { ids[0] }
+pub fn first(xs: List<int>) -> int {
+  for x in xs { return x; }
+  -1n
+}
+pub fn later(xs: List<int>, change) -> (int, int) {
+  let a = xs[0];
+  change();
+  (a, xs[0])
+}
+pub fn fill(xs: List<int>, n: int) -> int {
+  xs[0] = n;
+  xs[0]
+}
+
+pub fn value(d: Dict<str, int>, key: str) -> int { d[key] }
+pub fn optional(d: Dict<str, int>, key: str) -> int? { d.get(key) }
+pub fn fallback(d: Dict<str, int>, key: str) -> int { d.get(key, 5) }
+pub fn keys(d: Dict<str, int>) -> [str] { [key for key in d] }
+pub fn values(d: Dict<str, int>) -> [int] { [v for v in d.values()] }
+pub fn items(d: Dict<str, int>) -> [(str, int)] { [pair for pair in d.items()] }
+pub fn groups(xs: Groups<int>) -> Groups<int> { api::mirror(xs) }
+pub fn live_ids(xs: Groups<int>) -> List<int> { api::mirror(xs)["ids"] }
+pub fn dynamic(xs) -> PyObject { api::dynamic(xs)[7][0] }
+pub fn stream(xs: List<int>, tags: Set<str>) -> (PyObject, PyObject, PyObject) {
+  (py::next(api::stream(xs)), py::next(api::stream(tags)), py::next(api::stream([3n])))
+}
+pub fn write(d: Dict<str, int>, n: int) -> int {
+  d["n"] = n;
+  d["n"]
+}
+pub fn labels(tags: Set<str>) -> [str] { [tag.upper() for tag in api::tags(tags)] }
+pub fn pop(tags: Set<str>) -> str { py::next(py::iter(tags)) }
+pub fn classes(xs: py::list<int>, tags: py::set<str>) -> (int, str) {
+  (api::choose(xs), api::choose(tags))
+}
+
+fn bump(d: Dict<str, int>) {
+  d["n"] = d["n"] + 1;
+}
+
+pub fn shared(save) -> int {
+  let state: State = {"n": 1};
+  let live: Dict<str, int> = state;
+  bump(state);
+  let alias = api::counters(state);
+  assert(alias is live);
+  save(live, state);
+  api::step(state);
+  state["n"]
+}
+
+pub fn inputs() -> (int, int, int) {
+  (api::count([1, 2]), api::count([]), api::count([1n, 2n, 3n]))
+}
+
+multi fn origin(xs: State) -> str { "goo" }
+multi fn origin(xs: Dict<str, int>) -> str { "python" }
+
+pub fn overloads() -> (str, str) {
+  let xs: State = {"n": 0};
+  let view: Dict<str, int> = xs;
+  (origin(xs), origin(view))
+}
+
+pub fn nested(xs: List<int>, change) -> bool {
+  let state: dict<str, List<int>> = {"ids": xs};
+  let view: Groups<int> = state;
+  assert(state["ids"] is xs);
+  change(view, xs);
+  state["ids"][0].#try(TypeError).is_err()
+}

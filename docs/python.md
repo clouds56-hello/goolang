@@ -60,7 +60,7 @@ available. Only load modules you trust. Portable programs keep `-I -S`.
 ## Use NumPy and Polars
 
 The [NumPy and Polars example](../examples/numpy_polars.goo) imports
-both libraries with `use python::{numpy as np, polars as pl};`. It
+NumPy as `np` and Polars as `pl`. It
 passes tuples like `("tiny", 128, 0.5)` to `pl::DataFrame`. With
 `orient: "row"` and a list of column names, Polars infers a separate
 type for each column.
@@ -98,6 +98,20 @@ so their median is 176.
 Subtracting the query `[1.0, 1.0]` from each row and calling
 `np::linalg.norm(..., axis: 1)` gives one distance per point. Polars
 sorts by distance and then by name, putting `ash` before `willow`.
+
+The first report uses `.iter_rows()$Iterator<(str, int, float)>`.
+For the second report, Polars builds a Python list of three rows.
+Goo checks each tuple when the loop reaches it.
+
+```rust
+let rows = ranked.head(3).rows()$List<(str, float)>;
+for (name, distance) in rows {
+  println(name, distance);
+}
+```
+
+The loop already has a `str` and a `float`. The [live list](#read-live-python-containers)
+keeps the Python object returned by `rows()`.
 
 Both functions accept and return `pl::DataFrame` objects. The query
 is a one-dimensional `np::ndarray` with two coordinates. These types
@@ -200,9 +214,10 @@ Python lists, dictionaries, tensors and other objects keep their
 identity when passed through these parameters. For example,
 `fn record(d, key, value) { d[key] = value; }` updates the caller's
 Python dictionary. At an omitted parameter or result, both hosts
-copy mutable Goo collections, including nested ones, and keep any live
-Python objects inside. This prevents a Python write from breaking a
-Goo element type. A written `PyObject` still requires a Python reference
+keep a directly passed [shared Goo dictionary](#share-a-goo-dictionary-with-python)
+live. They copy other mutable Goo collections, including their nested
+Goo containers, and keep any Python objects inside.
+A written `PyObject` still requires a Python reference
 from a Goo caller. To spell that type, import `python::PyObject`.
 
 Saving `let op = add;` preserves the omitted input types, so `op(1, 2)`
@@ -228,6 +243,7 @@ with `goo check -t wasm`. See [RFC 0284](../rfcs/0284-unannotated-python-functio
 | `use python::math::{sin, cos};` | Import two members into lexical scope |
 | `use python::torch::Tensor;` | Import a Python value and use it as a [checked instance type](#use-an-imported-class) |
 | `use python::PyObject as Object;` | Give the opaque object type a local spelling |
+| `use python::{List, Dict, Set};` | Import [live Python container types](#read-live-python-containers) |
 | `m::sqrt(9)` | Read a member of the imported object and call it |
 | `obj.field`, `obj[key]` | Perform Python attribute and subscript lookup |
 | `"loss": float;` | [Declare a literal key in a Goo view](#declare-python-keys-in-goo) |
@@ -466,8 +482,9 @@ an `__int__` method. Write `value.as::<int>()` to request conversion,
 including Python's conversion hooks. `$i32` checks the signed 32-bit
 range. `.as::<i32>()` wraps the converted integer to that width.
 
-Use `obj.read()$[str][0].upper()` to check and copy a list before
-continuing with Goo operations. The call runs once. The same
+Use `obj.read()$[str][0].upper()` to check and copy the whole list.
+With `use python::List;`, `obj.read()$List<str>[0].upper()` checks the
+list class and the first item. The call runs once. The same
 [container and scalar rules](#check-list-and-tuple-results) apply as
 for typed bindings. `$PyObject` retains the reference. Catch a failed
 check with `PyObject::attempt(() => obj.read()$[str])`.
@@ -522,9 +539,11 @@ See [RFC 0213](../rfcs/0213-python-call-expansion.md).
 
 Passing a Python dictionary to an unannotated parameter or to
 `PyObject` keeps the original dictionary. A
-[`Mapping<str, T>`](#read-a-live-python-mapping) checks individual
-reads on that object. A Goo [`dict<str, T>`](#check-string-dictionaries)
-checks all entries and can require a copy.
+[`Dict<str, T>`](#read-live-python-containers) checks individual reads
+on that object. Use [`Mapping<str, T>`](#read-a-live-python-mapping)
+for other mappings. Passing a plain dictionary to a Goo
+[`dict<str, T>`](#check-string-dictionaries) checks all entries and
+can require a copy.
 
 `model(**batch)` passes the values as keyword arguments. The model can
 change its own keyword collection without adding or removing keys in
@@ -800,8 +819,8 @@ value keeps the original object.
   operation, and negative keys and exceptions keep Python behavior.
 - Without a declaration, Goo can use annotations on `__getitem__`,
   including [overloads](#use-overloaded-functions). Unknown results
-  and mutable containers stay dynamic so `rows[i][j] = x` can update
-  the original row. Declare a mutable item as `PyObject`.
+  stay dynamic. A result annotated `list[int]` keeps the original row
+  live, so `rows[i][j] = x` updates it.
 - A tuple in `table[(row, name)]` is one key. Slices, comma-separated
   axes and writes use their usual Python rules. An item signature
   does not constrain the setter or the element type of a `for` loop.
@@ -875,6 +894,52 @@ when read. Python exceptions keep their original identity.
 Use [a live Python sequence](#read-a-live-python-sequence) when the
 Python API itself requires `collections.abc.Sequence`. Both names
 can appear in a file with `use python::collections::abc::Sequence as PythonSequence;`.
+
+## Read live Python containers
+
+Use `List<T>`, `Dict<K, V>` and `Set<T>` when the container belongs
+to Python. Import them from `python`. The spellings `PyList`, `PyDict`
+and `PySet` are equivalent and can avoid a local name conflict.
+
+```rust
+use python::{Dict, List};
+
+pub fn next_token(batch: Dict<str, List<int>>) -> int {
+  let ids = batch["ids"];
+  ids[0] + 1
+}
+```
+
+Calling `next_token({"ids": [7, "pending"]})` from Python returns `8`.
+Goo checks the dictionary class on entry, the list class on lookup,
+and the integer at index zero. It leaves the second item alone.
+Reading that item with `ids[1]` would raise `TypeError`. Use
+`ids[1].#try(TypeError)` to handle the failed check.
+
+| Type in Goo | What Goo checks | Identity |
+| --- | --- | --- |
+| `List<int>` | Python `list` on entry and one `int` per read | Original list |
+| `Dict<str, int>` | Python `dict` on entry and the keys or values read | Original dictionary |
+| `Set<str>` | Python `set` on entry and each visited `str` | Original set |
+| `[int]` or `list<int>` | Every item in a checked Python result | Goo snapshot |
+| `dict<str, int>` | All entries of a plain Python result | [Checked Goo dictionary](#share-a-goo-dictionary-with-python) |
+
+Python subclasses work. Indexing and iteration call the object's
+Python methods. Repeated reads see changes through other aliases.
+The type arguments describe checked reads. Python still controls
+writes to its own containers. Use `PyObject` for a dynamic element
+such as `Dict<str, PyObject>`.
+
+For `matrix: List<List<int>>`, `matrix[0][1]` checks the first row
+and then the requested integer. A `List<(str, float)>` checks the
+tuple length and both fields each time a row is read. Use
+`value$[(str, float)]` for an eager copy of every row.
+
+Python annotations such as `list[int]`, `dict[str, list[int]]` and
+`set[str]` give these live types. Generated stubs use Python's own
+spellings. For more general inputs, use [`Sequence`](#read-a-live-python-sequence)
+or [`Mapping`](#read-a-live-python-mapping). The [RFC 0306 guide](../rfcs/0306-live-python-containers.md#guide)
+shows a Python repair and a second Goo read through the same handle.
 
 ## Read a live Python sequence
 
@@ -1073,8 +1138,8 @@ If another reference replaces a value, the next read sees the change.
   as a value. Use [a guard on the value](#handle-optional-and-union-values)
   when that matters.
 - A computed key, an unknown key or a field with an unsupported
-  annotation gives `PyObject`. Mutable list and ordinary dictionary
-  contents stay live through that reference. A local
+  annotation gives `PyObject`. A known `list[int]` field gives a
+  live `PyList<int>`. A local
   `#[protocol(getitem)]` on the Python `dict` class takes priority.
 - Typed dictionaries share the same runtime class. Goo can check
   `Batch | None` at a Python boundary. To distinguish two different
@@ -1304,8 +1369,8 @@ assert model.layers[0].linear1.weight.grad is not None
   [subscript](#read-python-items-by-key) returns values.
 - Use a scalar, a class, a view, a [TypedDict](#read-a-python-typeddict),
   a fixed tuple or a supported union for the item type. Choose
-  `PyObject` for a mutable list, untyped dictionary or byte array to
-  keep it live. Unknown item types and asynchronous producers do
+  [`List`, `Dict` or `Set`](#read-live-python-containers) for live
+  containers, or `PyObject` for an untyped value. Unknown item types and asynchronous producers do
   not provide a typed loop. Python consumers that advance the
   iterator themselves control those reads.
 
@@ -1564,11 +1629,11 @@ the getter on every read and handles writes, including setters.
 If a field contains a callable class instance, its `__call__`
 can supply the signature for `model.layer(x)`.
 
-Goo checks scalars, class references and fixed tuples of those
-values on read. Mutable Python containers stay dynamic so
-`model.history[0] = x;` updates the original list. A `ClassVar`,
-a custom descriptor without a usable annotation or a read from
-a `PyObject` also remains dynamic.
+Goo checks scalars, class references and fixed tuples on read.
+An attribute annotated `list[int]` gives a [live list](#read-live-python-containers).
+`model.history[0] = x;` updates the original list and a later read
+checks the current integer. A `ClassVar`, a custom descriptor without
+a usable annotation or a read from a `PyObject` remains dynamic.
 
 ### Read a live tensor gradient
 
@@ -1788,7 +1853,7 @@ takes priority for that operation in its file.
   An optional class parameter applies that check to the object
   and accepts `None` directly.
 - Results can be scalars, `None`, `bytearray`, class references,
-  lists, fixed tuples, dictionaries with `str` keys,
+  fixed tuples, [live lists, dictionaries and sets](#read-live-python-containers),
   [Python `TypedDict` references](#read-a-python-typeddict), [iterators](#keep-python-iterator-items-typed)
   and supported unions. Goo validates a known result at runtime.
   An outdated annotation can fail there.
@@ -1850,8 +1915,8 @@ runs hooks on the module call.
 - [`weight: Tensor;`](../rfcs/0265-python-attribute-signatures.md)
   checks each read of `layer.weight`. It follows replacements and
   preserves the live tensor and its gradient history. Assignments
-  still go to Python. Use `PyObject` for mutable containers such
-  as lists, because converting them would copy the contents.
+  still go to Python. Declare `history: List<float>;` to keep
+  a live Python list and check the individual entries as you read them.
 - Add `fn new(in_features: int, out_features: int, bias: bool = ...) -> Self;`
   to check the constructor arguments. Without `new` the constructor
   still has its class result. Goo can read the parameters from
@@ -2068,10 +2133,13 @@ carry no attributes.
 | `bytearray` | Exact built-in, copied into a snapshot |
 | `[T]`, tuple | [Built-in list or fixed-length tuple with checked elements](#check-list-and-tuple-results) |
 | `dict<str, T>` | [String dictionary with checked values](#check-string-dictionaries) |
+| `List<T>`, `Dict<K, V>`, `Set<T>` | [Python class on entry and each item on read](#read-live-python-containers) |
 | `A \| B` | [A value matching a supported union member](#handle-optional-and-union-values) |
 
-The built-in scalar and container checks reject subclasses and never invoke a conversion method on
-a mismatched value. Python `True` is a valid `bool` and fails both
+The scalar and snapshot checks require exact built-ins. A matching
+[shared Goo dictionary](#share-a-goo-dictionary-with-python) also
+passes the dictionary check. Live Python containers accept subclasses.
+Python `True` is a valid `bool` and fails both
 integer signatures. Excessive integer magnitudes, UTF-8 lengths or
 binary lengths raise `OverflowError` at the [scalar limits](../rfcs/0012-scalar-expansion.md).
 Text must be encodable as UTF-8. Python exceptions propagate through
@@ -2161,6 +2229,12 @@ The object is a `dict` subclass. Libraries that require
 independent table. `state.insert("steps", 2)` also returns a new table
 and leaves the previous one alone.
 
+Within a process, all aliases see Python writes. Sending a batch from
+a [PyTorch worker](../workloads/byte_predictor/README.md#consume-a-pytorch-dataloader)
+uses pickle. The receiver gets a plain Python dictionary and can
+read it without importing the generated Goo class. Repeated references
+in the message still refer to one table on the receiving side.
+
 All Goo dictionary keys work. Values can be scalars, Python references,
 byte arrays, tuples, lists or further shareable dictionaries. A typed
 Goo list or byte array is copied and checked as a field. A Python
@@ -2208,9 +2282,10 @@ for a snapshot of dynamic fields.
   Validation requires no user iteration, equality or conversion hooks.
 - Checked binding results and [callbacks](#receive-a-batch-and-report-a-bad-row)
   apply the same [field checks](#check-list-and-tuple-results) and
-  4,194,304 entry limit per input dictionary. Typed dictionaries,
-  lists and byte arrays become independent snapshots. `PyObject`
-  values remain references to the original Python objects.
+  4,194,304 entry limit per input dictionary. Plain Python dictionaries,
+  lists and byte arrays become independent snapshots at a checked Goo
+  boundary. A matching shared dictionary can pass through unchanged.
+  Live Python types and `PyObject` keep their original objects.
 - Ordinary exports use [parameter conversions](#check-list-and-tuple-inputs),
   including `i32` wrapping. In a package using Python, a plain Python
   dictionary becomes a checked Goo table on both hosts. A matching
@@ -2704,9 +2779,10 @@ else:
 `int` keeps all bits. `i32` wraps at 32 bits even in a nested field.
 The bytecode wrapper keeps existing list and tuple objects when
 nothing changes. It copies only the containers along a path where an
-integer needs wrapping. An extension takes snapshots of typed
-containers. Use a [live sequence](#read-a-live-python-sequence) or
-`PyObject` when a caller needs to keep object identity in both modules.
+integer needs wrapping. An extension takes snapshots of Goo lists
+and tuples. Use a [live Python list](#read-live-python-containers),
+[sequence](#read-a-live-python-sequence) or `PyObject` when a caller
+needs to keep object identity in both modules.
 
 Each call can scan the full sequence. Send a whole batch once when
 possible. For large numeric arrays that should stay in existing
@@ -3038,12 +3114,16 @@ NVIDIA GPUs.
 | `None`, `()` | `None` |
 | `[T]`, tuple | Built-in list or tuple with recursively checked contents |
 | `dict<str, T>` | Built-in dictionary with exact string keys and recursively checked values |
+| `List<T>`, `Dict<K, V>`, `Set<T>` | [Original Python object, including subclasses](#read-live-python-containers) |
 | `(A, B) => R` as a direct parameter | A [Python callable](#accept-a-python-callback) taking two positional arguments |
 | `PyObject` | Any object, preserving identity |
 
 Results also support dictionaries, sets, frozen sets, ranges and
-memory views. A unit result becomes `None`. Typed Goo containers are
-snapshots. Pass `PyObject` to retain Python identity and side effects.
+memory views. A unit result becomes `None`. An extension takes
+snapshots of plain Python inputs to Goo collection types. A matching
+[shared Goo dictionary](#share-a-goo-dictionary-with-python) keeps its
+identity in the same module. Live Python types and `PyObject` also
+preserve Python identity and side effects.
 Expose a wrapper for any unsupported type. Check the export surface
 before building with `goo check -t extension`.
 

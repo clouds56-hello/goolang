@@ -111,8 +111,9 @@ receiving the original sequence can still choose to copy it.
 
 ## Compatibility
 
-Keep Goo `[T]` snapshots and Python `list[T]` result conversion
-unchanged. A newly understood sequence annotation can reveal a
+Keep Goo `[T]` snapshots. Python `list[T]` results now keep the
+[original list](0306-live-python-containers.md). A newly understood
+sequence annotation can reveal a
 mismatch in an argument or result that previously stayed dynamic.
 Unparameterized classes keep their current meaning.
 

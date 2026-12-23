@@ -216,6 +216,8 @@ impl TypeResolver<'_> {
             (&kind(Box::new(Ty::Param(0))), 1, None)
           } else if !params.is_empty() && Ty::is_python_mapping_path(&path) {
             (&Ty::python_mapping(Ty::Param(0), Ty::Param(1)), 2, None)
+          } else if !params.is_empty() && Ty::is_python_dict_path(&path) {
+            (&Ty::python_dict(Ty::Param(0), Ty::Param(1)), 2, None)
           } else {
             (
               &self

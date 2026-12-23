@@ -121,7 +121,7 @@ pub fn run(m: Network, fetch: PyObject) -> (str, int, int) {
 pub fn mutate(m: Network) {
   m.history[0] = 3;
   m.data[1] = 65;
-  m.row[0]["x"] = 19;
+  m.row.0["x"] = 19;
   assert(kind(m.flags) == "unknown");
 }
 
@@ -181,7 +181,7 @@ fn check_field_invocations_and_leave_shadowed_types_dynamic() {
   for (expr, error) in [
     ("m.inner_layer(false)", "expected int, found bool"),
     ("m.count()", "cannot call Python attribute `count`"),
-    ("m.history", "expected int, found PyObject"),
+    ("m.history", "expected int, found PyList<int>"),
   ] {
     write(
       root,
