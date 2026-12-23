@@ -72,6 +72,13 @@ def check_child_results(model, batch):
         handle.remove()
 
 
+def exact_tensors(actual, expected):
+  # Goo's tensor dictionaries are dict subclasses with checked writes.
+  assert isinstance(actual, dict) and list(actual) == list(expected)
+  for key in expected:
+    exact(actual[key], expected[key])
+
+
 def check_binding(model, pack):
   assert isinstance(model, nn.Module)
   assert model.forward.__self__ is model
@@ -81,7 +88,7 @@ def check_binding(model, pack):
   ref.load_state_dict(model.state_dict())
   rows = [torch.tensor([0, 1, 255]), torch.tensor([2, 0])]
   batch = pack(rows)
-  exact(batch, collate(rows))
+  exact_tensors(batch, collate(rows))
   assert batch["attention_mask"].tolist() == [[True] * 3, [True, True, False]]
   events = []
 
@@ -93,7 +100,7 @@ def check_binding(model, pack):
   handles = [layer.register_forward_hook(observe) for layer in (*model.children(), model)]
   scale = ref.embedding.register_forward_hook(lambda layer, args, output: output * 0.5)
   try:
-    exact(model(**batch), ref(**batch))
+    exact_tensors(model(**batch), ref(**batch))
     assert events == [*model.children(), model]
   finally:
     scale.remove()
@@ -101,22 +108,22 @@ def check_binding(model, pack):
       handle.remove()
 
   check_child_results(model, batch)
-  exact(model(**batch), ref(**batch))
-  exact(goo.forward(model, **batch), ref(**batch))
+  exact_tensors(model(**batch), ref(**batch))
+  exact_tensors(goo.forward(model, **batch), ref(**batch))
   copy = deepcopy(model)
   copy.output = nn.Linear(64, 256)
   with torch.no_grad():
     copy.output.weight.zero_()
     copy.output.bias.fill_(3.0)
     assert (copy(**batch)["logits"] == 3.0).all()
-    exact(model(batch["input_ids"], batch["attention_mask"]), ref(**batch))
+    exact_tensors(model(batch["input_ids"], batch["attention_mask"]), ref(**batch))
   copy.load_state_dict(model.state_dict())
-  exact(copy(**batch), ref(**batch))
+  exact_tensors(copy(**batch), ref(**batch))
   # A compatible replacement can lack a top-level weight. Forward
   # uses only the call, so it must never read that attribute.
   copy.output = nn.Sequential(copy.output)
   assert not hasattr(copy.output, "weight")
-  exact(copy(**batch), ref(**batch))
+  exact_tensors(copy(**batch), ref(**batch))
   reference = weakref.ref(copy)
   del copy
   gc.collect()
@@ -143,9 +150,10 @@ def check_training(path, dtype, make_model, pack):
   exact(model.state_dict(), ref.state_dict())
   original = list(loader(path, False))
   migrated = list(loader(path, False, pack))
-  exact(migrated, original)
+  for batch, expected in zip(migrated, original, strict=True):
+    exact_tensors(batch, expected)
   assert len(migrated) == 5 and migrated[-1]["input_ids"].shape == (1, 13)
-  exact(model(**migrated[-1]), ref(**original[-1]))
+  exact_tensors(model(**migrated[-1]), ref(**original[-1]))
   expected = []
 
   def train(net, batches, reference):

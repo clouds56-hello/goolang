@@ -281,7 +281,10 @@ pub fn visit_mixed(model: BytePredictor, loader: Iterable<MixedBatch>, report: R
 
 Rebuild the client. Run this script beside `batches.py`. Each
 minibatch here comes from a single file. An attention mask marks
-padding so real zero bytes keep their labels.
+padding so real zero bytes keep their labels. `client.prepare` returns
+a [tensor-only dictionary](../../docs/python.md#share-a-goo-dictionary-with-python).
+Build a mixed record with the same tensors and a string field for
+the source file.
 
 ```python
 import torch
@@ -293,8 +296,8 @@ rows = [("train.txt", [0, 7, 4]), ("train.txt", [8, 9]), ("predict.txt", [1, 0])
 
 def prepare(group):
   source = group[0][0]
-  batch = client.prepare([torch.tensor(row) for _, row in group])
-  batch["source"] = source
+  tensors = client.prepare([torch.tensor(row) for _, row in group])
+  batch = {**tensors, "source": source}
   if source == "train.txt":
     batch["labels"] = batch["input_ids"].masked_fill(~batch["attention_mask"], -100)
   return batch

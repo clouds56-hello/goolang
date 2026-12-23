@@ -3,6 +3,7 @@
 import ctypes
 import gc
 import operator
+import pickle
 import sys
 import weakref
 
@@ -66,6 +67,13 @@ exported = goo.exported()
 fails(TypeError, exported.update, n=False)
 assert goo.use_state(exported, change_both) == 2 and exported["n"] == 2
 assert goo.use_state({"n": 1}, change_both) == 2
+
+# A spawned worker can send a batch without exporting its generated class.
+for protocol in (0, pickle.HIGHEST_PROTOCOL):
+  a, b = pickle.loads(pickle.dumps((exported, exported), protocol))
+  assert type(a) is dict and a is b and a == exported
+  a["n"] = "new process"
+  assert exported["n"] == 2
 
 
 def echo(state):
@@ -140,6 +148,9 @@ def lifetime():
     state["n"] = i
     assert read() == (i, token)
   assert refs["token"] is token
+  refs["self"] = refs
+  restored = pickle.loads(pickle.dumps(refs))
+  assert restored["self"] is restored
   token.read = read
   return weakref.ref(token)
 

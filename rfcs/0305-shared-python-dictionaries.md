@@ -62,6 +62,11 @@ in the helper raises `TypeError`. Supply an integer instead.
   not fail an unrelated lookup.
 - Goo's functional updates still produce a new value. A Python reference
   to the old dictionary continues to name the old value.
+- Serialize as a plain Python dictionary. For example, a PyTorch
+  DataLoader worker sends its batch to a separate process. The
+  receiver can reconstruct the entries without importing the worker's
+  generated class. Pickle preserves repeated references and cycles
+  within one message. The new table has ordinary Python write behavior.
 - A plain Python dictionary entering Goo through a checked
   `dict<str, T>` boundary becomes a fresh, validated Goo dictionary.
   This includes ordinary exported parameters in packages using Python.

@@ -138,6 +138,22 @@ impl Builder {
     merge.asm.op(ReturnValue, 0);
     self.define("$dict_merge", merge.finish()?);
 
+    // A receiving process may have no Goo module or generated class.
+    // Supply the item iterator separately so pickle can memoize the
+    // empty dictionary before serializing aliases and cycles.
+    self.require_import("builtins.iter");
+    let mut reduce = Self::new(self.asm.version, "__reduce__", 1, 1, false);
+    reduce.global("$dict", false);
+    reduce.asm.op(BuildTuple, 0);
+    reduce.literal(Literal::None);
+    reduce.literal(Literal::None);
+    reduce.global("$python.builtins.iter", true);
+    reduce.dictionary_items(0);
+    reduce.asm.op(Call, 1);
+    reduce.asm.op(BuildTuple, 5);
+    reduce.asm.op(ReturnValue, 0);
+    self.define("$dict_reduce", reduce.finish()?);
+
     for ty in types {
       let Ty::Dict(key, value) = ty else {
         unreachable!()
@@ -184,6 +200,8 @@ impl Builder {
       self.load_name(&format!("{name}.__getitem__"));
       self.text("__ior__");
       self.load_name("$dict_merge");
+      self.text("__reduce__");
+      self.load_name("$dict_reduce");
       for (name, method) in [
         ("__init__", "update"),
         ("update", "update"),
@@ -193,7 +211,7 @@ impl Builder {
         self.load_name(&format!("$python.{MUTABLE}"));
         self.attr(method);
       }
-      self.asm.op(BuildMap, 7);
+      self.asm.op(BuildMap, 8);
       self.asm.op(Call, 3);
       self.store_name(&name);
     }
