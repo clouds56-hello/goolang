@@ -67,6 +67,43 @@ fn common_operations_cross_calls_and_keep_their_normal_success_type() {
 }
 
 #[test]
+fn selective_filters_distinguish_invalid_values_from_overflow() {
+  expect(
+    r#"
+    fn main() {
+      let inf = float("inf");
+      let nan = float("nan");
+      assert(int(inf).#try(OverflowError).is_err());
+      assert(int(nan).#try(ValueError).is_err());
+      assert(i32(-inf).#try(OverflowError).is_err());
+      assert(round(inf).#try(OverflowError).is_err());
+      assert(round(nan).#try(ValueError).is_err());
+      assert(inf.as_integer_ratio().#try(OverflowError).is_err());
+      assert(nan.as_integer_ratio().#try(ValueError).is_err());
+      assert(256.to_bytes(1).#try(OverflowError).is_err());
+      assert((-1).to_bytes(2).#try(OverflowError).is_err());
+      assert(1.to_bytes(-1).#try(ValueError).is_err());
+      assert(1.to_bytes(0).#try(OverflowError).is_err());
+      assert(1.to_bytes(2, "bad").#try(ValueError).is_err());
+      assert(range(-2147483648, 1).#try(OverflowError).is_err());
+      assert(range(0, 3, 0).#try(ValueError).is_err());
+      assert(ord("xy").#try(TypeError).is_err());
+      assert(chr(-1).#try(ValueError).is_err());
+      assert(b"\xff".decode().#try(UnicodeDecodeError).is_err());
+      assert(float::fromhex("0x1p+1024").#try(OverflowError).is_err());
+      assert(float(2n ** 1030).#try(OverflowError).is_err());
+      assert(#try(-2147483648 / -1, OverflowError).is_err());
+      assert(#try(-2147483648 % -1).is_ok());
+      assert("a".index("b").#try(ValueError).is_err());
+      assert([1].index(2).#try(ValueError).is_err());
+      assert(i32("4294967296").#try(OverflowError).is_err());
+    }
+    "#,
+    "",
+  );
+}
+
+#[test]
 fn typed_and_qualified_filters_cover_subclasses_and_rethrow_unmatched_errors() {
   expect(
     r#"

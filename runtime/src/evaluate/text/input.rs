@@ -223,17 +223,10 @@ pub(in crate::evaluate) fn parse_digits(
     TextSource::Bytes
   };
   let input = Input::host(ptr, source)?;
-  let mut reader = crate::scalar::radix::Reader::new(base, kind).ok()?;
-  input.blocks(|block| {
-    reader
-      .push(block, unicode)
-      .inspect_err(|reason| *error = crate::evaluate::scalar_error(reason))
-      .ok()
-  })?;
-  reader
-    .finish()
-    .inspect_err(|reason| *error = crate::evaluate::scalar_error(reason))
-    .ok()
+  use crate::evaluate::checked;
+  let mut reader = checked(crate::scalar::radix::Reader::new(base, kind), error)?;
+  input.blocks(|block| checked(reader.push(block, unicode), error))?;
+  checked(reader.finish(), error)
 }
 
 pub(in crate::evaluate) fn parse_integer(

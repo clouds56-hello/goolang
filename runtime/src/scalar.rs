@@ -3,6 +3,8 @@
 
 mod convert;
 pub use convert::text_escapes;
+pub(crate) mod errors;
+pub(crate) use errors::{TOO_LARGE, ZERO};
 mod format;
 pub use format::FieldFormat;
 #[cfg(compiler_host)]
@@ -21,8 +23,6 @@ use num_bigint::BigInt;
 use std::cmp::Ordering;
 
 type Result<T> = std::result::Result<T, &'static str>;
-pub(crate) const TOO_LARGE: &str = "scalar value exceeds the resource limit";
-const ZERO: &str = "division by zero";
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 macro_rules! opcodes {

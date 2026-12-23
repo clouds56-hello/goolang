@@ -1,6 +1,6 @@
 //! Numeric operations shared by the constant evaluator and Wasm.
 
-use super::{BigInt, MAX_BYTES, Operation as Op, Ordering, Result, S, TOO_LARGE, ZERO};
+use super::{BigInt, MAX_BYTES, Operation as Op, Ordering, Result, S, TOO_LARGE, ZERO, errors};
 use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
@@ -14,7 +14,7 @@ pub(super) fn fixed(a: i32, op: Op, b: i32) -> Result<S> {
     Sub => a.wrapping_sub(b),
     Mul => a.wrapping_mul(b),
     Div | Rem if b == 0 => return Err(ZERO),
-    Div => a.checked_div(b).ok_or("division overflow")?,
+    Div => a.checked_div(b).ok_or(errors::DIV_OVERFLOW)?,
     Rem => a.wrapping_rem(b),
     Shl => a.wrapping_shl(b as u32),
     Shr => a.wrapping_shr(b as u32),
@@ -40,7 +40,7 @@ pub(super) fn integer(a: BigInt, op: Op, b: BigInt) -> Result<S> {
       let n = BigRational::new_raw(a, b)
         .to_f64()
         .filter(|f| f.is_finite())
-        .ok_or("integer division result is too large for float")?;
+        .ok_or(errors::DIV_FLOAT)?;
       return Ok(S::float(n));
     }
     FloorDiv => a.div_floor(&b),

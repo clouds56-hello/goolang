@@ -2,10 +2,8 @@
 //! values. The linear memory representation of a boxed int is independent
 //! of the byte order and width selected by a Goolang program.
 
-use super::{BigInt, MAX_BYTES, Result, S, TOO_LARGE};
+use super::{BigInt, MAX_BYTES, Result, S, TOO_LARGE, errors::BYTE_WIDTH};
 use num_bigint::Sign;
-
-const OUT_OF_RANGE: &str = "integer does not fit the requested byte representation";
 
 #[derive(Clone, Copy, Debug)]
 pub struct IntegerFormat {
@@ -42,7 +40,7 @@ impl IntegerFormat {
     }
     let negative = n.sign() == Sign::Minus;
     if n.bits() > 8 * width as u64 || (negative && !self.signed) {
-      return Err(OUT_OF_RANGE);
+      return Err(BYTE_WIDTH);
     }
     let mut bytes = if self.signed {
       n.to_signed_bytes_le()
@@ -50,7 +48,7 @@ impl IntegerFormat {
       n.magnitude().to_bytes_le()
     };
     if bytes.len() > width {
-      return Err(OUT_OF_RANGE);
+      return Err(BYTE_WIDTH);
     }
     bytes.resize(width, self.extension(*bytes.last().unwrap()));
     if !self.little {

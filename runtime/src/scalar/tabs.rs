@@ -48,7 +48,7 @@ impl S {
     data.extend_from_slice(&raw[start..]);
     if text.is_some() {
       Ok(S::Str(
-        String::from_utf8(data).map_err(|_| "invalid UTF-8")?,
+        String::from_utf8(data).map_err(|_| super::errors::UTF8)?,
       ))
     } else {
       Ok(S::Bytes(data))

@@ -1,4 +1,4 @@
-use super::{BigInt, MAX_BYTES, Op, Result, S, TOO_LARGE};
+use super::{BigInt, MAX_BYTES, Op, Result, S, TOO_LARGE, errors};
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
 use std::fmt::Write;
 
@@ -25,16 +25,12 @@ impl S {
         let (r, i) = (f64::from_bits(r), f64::from_bits(i));
         let magnitude = r.hypot(i);
         if magnitude.is_infinite() && r.is_finite() && i.is_finite() {
-          return Err("complex magnitude outside the float range");
+          return Err(errors::MAGNITUDE);
         }
         S::float(magnitude)
       }
       (Abs, v) => S::Int(v.into_int()?.abs()),
-      (ToI32, v) => S::I32(
-        v.into_int()?
-          .to_i32()
-          .ok_or("integer outside the i32 range")?,
-      ),
+      (ToI32, v) => S::I32(v.into_int()?.to_i32().ok_or(errors::I32_RANGE)?),
       (ToInt | Numerator, v) => S::Int(v.into_int()?),
       (Denominator, _) => S::Int(1.into()),
       (ToFloat, v) => S::float(v.as_float()?),
@@ -89,13 +85,13 @@ impl S {
       (Ord, S::Str(s)) => {
         let mut chars = s.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else {
-          return Err("ord requires exactly one Unicode scalar");
+          return Err(errors::ORD_TEXT);
         };
         S::I32(c as i32)
       }
       (Ord, S::Bytes(bytes)) => {
         let [byte] = bytes.as_slice() else {
-          return Err("ord requires exactly one byte");
+          return Err(errors::ORD_BYTES);
         };
         S::I32(i32::from(*byte))
       }
@@ -111,7 +107,7 @@ impl S {
         S::Str(c.to_string())
       }
       (Encode, S::Str(s)) => S::Bytes(s.into_bytes()),
-      (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| "invalid UTF-8")?),
+      (Decode, S::Bytes(b)) => S::Str(String::from_utf8(b).map_err(|_| errors::UTF8)?),
       (IsUtf8, S::Bytes(b)) => S::Bool(std::str::from_utf8(&b).is_ok()),
       (Hex, S::Float(bits)) => S::Str(crate::hex::float::encode(bits)),
       (FloatFromHex, S::Str(s)) => S::Float(crate::hex::float::parse(s.bytes())?),
@@ -130,7 +126,16 @@ impl S {
       S::Int(v) => v,
       S::I32(v) => v.into(),
       S::Bool(v) => u8::from(v).into(),
-      S::Float(v) => BigInt::from_f64(f64::from_bits(v)).ok_or(INVALID_NUMBER)?,
+      S::Float(v) => {
+        let x = f64::from_bits(v);
+        BigInt::from_f64(x).ok_or_else(|| {
+          if x.is_infinite() {
+            errors::INFINITE_INT
+          } else {
+            INVALID_NUMBER
+          }
+        })?
+      }
       _ => return Err(INVALID_NUMBER),
     })
   }
@@ -141,7 +146,7 @@ impl S {
       S::Int(v) => v
         .to_f64()
         .filter(|n| n.is_finite())
-        .ok_or("integer too large for float")?,
+        .ok_or(errors::INT_TO_FLOAT)?,
       S::I32(v) => f64::from(*v),
       S::Bool(v) => f64::from(*v),
       S::Str(s) => parse_real(s)?,

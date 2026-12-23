@@ -51,7 +51,7 @@ fn float(bits: u64, digits: i32) -> Result<S> {
   let value = rounded
     .to_f64()
     .filter(|v| v.is_finite())
-    .ok_or("rounded value outside the float range")?;
+    .ok_or(super::errors::ROUND_RANGE)?;
   Ok(S::float(value.copysign(x)))
 }
 
@@ -60,9 +60,18 @@ impl S {
     let digits = match precision {
       None | Some(S::None) => {
         return match self {
-          S::Float(bits) => BigInt::from_f64(f64::from_bits(bits).round_ties_even())
-            .map(S::Int)
-            .ok_or("cannot round a nonfinite float to int"),
+          S::Float(bits) => {
+            let x = f64::from_bits(bits);
+            BigInt::from_f64(x.round_ties_even())
+              .map(S::Int)
+              .ok_or_else(|| {
+                if x.is_infinite() {
+                  super::errors::INFINITE_ROUND
+                } else {
+                  "cannot round a nonfinite float to int"
+                }
+              })
+          }
           value => value.into_int().map(S::Int),
         };
       }

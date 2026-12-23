@@ -1,13 +1,14 @@
 //! Parse signed integers in blocks. A leading zero may still introduce
 //! a prefix at the start of the following block.
 
-use super::{BigInt, Kind, MAX_BYTES, Op, Result, S, TOO_LARGE, convert::decimal_char};
+use super::{
+  BigInt, Kind, MAX_BYTES, Op, Result, S, TOO_LARGE, convert::decimal_char, errors::I32_RANGE,
+};
 use num_bigint::{BigUint, Sign};
 use num_traits::{Signed, ToPrimitive};
 
 const INVALID: &str = "invalid integer for the given base";
 const BASE: &str = "integer base must be 0 or between 2 and 36";
-const OUTSIDE: &str = "integer outside the i32 range";
 
 impl Op {
   pub fn bits_per_digit(self) -> Option<u32> {
@@ -160,7 +161,7 @@ impl Reader {
     };
     if self.digits.len() * self.base.ilog2() as usize >= limit {
       return Err(if self.result == Kind::I32 {
-        OUTSIDE
+        I32_RANGE
       } else {
         TOO_LARGE
       });
@@ -188,7 +189,7 @@ impl Reader {
       grouped(&self.digits, self.base, sign).ok_or(INVALID)?
     };
     if self.result == Kind::I32 {
-      Ok(S::I32(value.to_i32().ok_or(OUTSIDE)?))
+      Ok(S::I32(value.to_i32().ok_or(I32_RANGE)?))
     } else {
       Ok(S::Int(value))
     }

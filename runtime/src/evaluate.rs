@@ -75,7 +75,14 @@ fn read(ty: Kind, word: u32) -> Option<S> {
   })
 }
 
-fn integer_bytes(op: crate::IntegerBytes, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
+fn integer_bytes(
+  op: crate::IntegerBytes,
+  a: u32,
+  b: u32,
+  c: u32,
+  d: i32,
+  error: &mut Error,
+) -> Option<u32> {
   use crate::IntegerBytes::*;
 
   let reading = matches!(op, Read | ReadView);
@@ -90,23 +97,15 @@ fn integer_bytes(op: crate::IntegerBytes, a: u32, b: u32, c: u32, d: i32) -> Opt
   } else {
     let kind = if op == WriteInt { Kind::Int } else { Kind::I32 };
     let value = read(kind, a)?;
-    let result = format.encode(&value, b as i32).ok()?;
+    let result = checked(format.encode(&value, b as i32), error)?;
     Some(heap::buffer(&result))
   }
 }
 
-fn scalar_error(reason: &str) -> Error {
-  match reason {
-    "division by zero" => Error::ZeroDivisionError,
-    "invalid UTF-8" => Error::UnicodeDecodeError,
-    "integer outside the i32 range"
-    | "division overflow"
-    | "integer division result is too large for float"
-    | "complex magnitude outside the float range"
-    | crate::scalar::TOO_LARGE => Error::OverflowError,
-    "ord requires exactly one Unicode scalar" | "ord requires exactly one byte" => Error::TypeError,
-    _ => Error::ValueError,
-  }
+fn checked<T>(result: Result<T, &str>, error: &mut Error) -> Option<T> {
+  result
+    .inspect_err(|reason| *error = crate::scalar::errors::exception(reason))
+    .ok()
 }
 
 fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -> Option<u32> {
@@ -114,13 +113,18 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -
     return table::sort(kind, a, b, c != 0);
   }
   if let Some(seq) = Sequence::from_code(operation) {
-    if matches!(
-      seq,
-      Sequence::RangeIndex | Sequence::ViewIndex | Sequence::Replace | Sequence::ReplaceList
-    ) {
-      *error = Error::IndexError;
-    }
-    return sequence::evaluate(seq, a, b, c, d as u32);
+    return sequence::evaluate(seq, a, b, c, d as u32).or_else(|| {
+      *error = match seq {
+        Sequence::Range if c != 0 => Error::OverflowError,
+        Sequence::FloatRatio if f64::from_bits(words(a)).is_infinite() => Error::OverflowError,
+        Sequence::Replace if b < goo_read_word(a) => Error::ValueError,
+        Sequence::RangeIndex | Sequence::ViewIndex | Sequence::Replace | Sequence::ReplaceList => {
+          Error::IndexError
+        }
+        _ => Error::ValueError,
+      };
+      None
+    });
   }
   if let Some(op) = crate::Text::from_code(operation) {
     return text::evaluate(op, a, b, c, d);
@@ -138,13 +142,10 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -
     return text::hex(hex, a, b, c as i32);
   }
   if let Some(op) = crate::IntegerBytes::from_code(operation) {
-    return integer_bytes(op, a, b, c, d);
+    return integer_bytes(op, a, b, c, d, error);
   }
   if let Some(op) = crate::Divmod::from_code(operation) {
-    let pair = read(op.lhs, a)?
-      .divmod(read(op.rhs, b)?)
-      .inspect_err(|reason| *error = scalar_error(reason))
-      .ok()?;
+    let pair = checked(read(op.lhs, a)?.divmod(read(op.rhs, b)?), error)?;
     return Some(match pair {
       (S::Int(q), S::Int(r)) => {
         heap::buffer_tuple([&q.to_signed_bytes_le(), &r.to_signed_bytes_le()])
@@ -157,14 +158,14 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -
     let base = read(op.base, a)?;
     let exponent = read(op.exponent, b)?;
     let modulus = read(op.modulus, c)?;
-    return store(base.modular_power(exponent, modulus).ok()?);
+    return store(checked(base.modular_power(exponent, modulus), error)?);
   }
   if let Some(format) = crate::FieldFormat::decode([operation, b, c, d as u32]) {
     let value = match (format.kind, format.precision) {
       (Kind::Str, Some(n)) if goo_read_word(a) > n => text::field_prefix(a, n as usize)?,
       _ => read(format.kind, a)?,
     };
-    return store(format.render(value).ok()?);
+    return store(checked(format.render(value), error)?);
   }
   let primitive = Primitive::decode(operation)?;
   if primitive.parses_integer() {
@@ -185,7 +186,7 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -
     // Read directly from linear memory, even for a long host string.
     let start = a.checked_add(4)?;
     let end = start.checked_add(goo_read_word(a))?;
-    let bits = crate::hex::float::parse((start..end).map(byte)).ok()?;
+    let bits = checked(crate::hex::float::parse((start..end).map(byte)), error)?;
     return store(S::Float(bits));
   }
   let lhs = read(primitive.lhs, a)?;
@@ -193,12 +194,7 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -
     Some(ty) => Some(read(ty, b)?),
     None => None,
   };
-  store(
-    lhs
-      .apply(primitive.op, rhs)
-      .inspect_err(|reason| *error = scalar_error(reason))
-      .ok()?,
-  )
+  store(checked(lhs.apply(primitive.op, rhs), error)?)
 }
 
 fn store(value: S) -> Option<u32> {

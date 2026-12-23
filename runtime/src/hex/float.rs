@@ -2,10 +2,10 @@
 //! digit is dropped, then round at the final exponent exactly once.
 
 use super::{Result, digit, space};
+use crate::scalar::errors::HEX_FLOAT;
 use std::iter::Peekable;
 
 const INVALID: &str = "invalid hexadecimal float";
-const OVERFLOW: &str = "hexadecimal float outside the finite range";
 const SIGN: u64 = 1 << 63;
 const INF: u64 = f64::INFINITY.to_bits();
 
@@ -101,7 +101,7 @@ fn rounded(value: u64, offset: i64, sticky: bool) -> Result<u64> {
   }
   let top = offset.saturating_add(i64::from(value.bit_width()) - 1);
   if top > 1023 {
-    return Err(OVERFLOW);
+    return Err(HEX_FLOAT);
   }
   if top < -1075 {
     return Ok(0);
@@ -122,7 +122,7 @@ fn rounded(value: u64, offset: i64, sticky: bool) -> Result<u64> {
   // The implicit leading one and a possible rounding carry both add
   // directly to the exponent field. Subnormals start with a zero field.
   let bits = (((unit + 1074) as u64) << 52) + significand;
-  (bits < INF).then_some(bits).ok_or(OVERFLOW)
+  (bits < INF).then_some(bits).ok_or(HEX_FLOAT)
 }
 
 #[cfg(test)]
@@ -172,7 +172,7 @@ mod tests {
       assert_eq!(parse(s.bytes()), Ok(bits), "{s}");
     }
     for s in ["1p1024", "1.fffffffffffff8p1023", "-1p99999999999999999999"] {
-      assert_eq!(parse(s.bytes()), Err(OVERFLOW));
+      assert_eq!(parse(s.bytes()), Err(HEX_FLOAT));
     }
   }
 
