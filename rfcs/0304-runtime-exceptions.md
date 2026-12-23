@@ -95,6 +95,12 @@ and the outer `!` propagates a captured exception as a checked failure.
 An immediate `!` can use a direct edge to the enclosing failure
 destination. A saved result may instead be examined, passed or stored.
 
+For example, if `E` is `str | ValueError` and `F` is `ValueError`,
+`.flatten()` returns `Result<T, str | ValueError>`. A generic helper
+can use the same error parameter for both layers. Forming a union of
+two independent error parameters still requires
+[concrete alternatives](../docs/language.md#generic-aliases).
+
 ### Target behavior
 
 CPython matches real exception classes. The private transfer used for

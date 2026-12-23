@@ -250,6 +250,34 @@ fn the_same_class_in_a_checked_union_and_a_filter_keeps_its_origin() {
 }
 
 #[test]
+fn capture_leaves_nullable_propagation_and_later_callbacks_outside_its_handler() {
+  expect(
+    r#"
+    fn maybe(n: i32?) -> i32? {
+      #try(1 / n!).unwrap_or(42)
+    }
+    fn checked(n: i32?) -> Result<i32, NoneError | Exception> {
+      #try(1 / n!)!
+    }
+    fn label(n: i32?) -> str {
+      match checked(n) {
+        Result::Ok(v) => str(v),
+        Result::Err(e: NoneError) => e.message,
+        Result::Err(e: Exception) => e.name,
+      }
+    }
+    fn main() {
+      println(maybe(None), maybe(0), maybe(1));
+      println(label(None), label(0), label(1));
+      let r = #try(#try(0).map(n => 1 / n), ZeroDivisionError);
+      assert(r.is_err());
+    }
+    "#,
+    "None 42 1\nn is None ZeroDivisionError 1\n",
+  );
+}
+
+#[test]
 fn capture_is_inline_and_evaluates_the_protected_receiver_once() {
   expect(
     r#"

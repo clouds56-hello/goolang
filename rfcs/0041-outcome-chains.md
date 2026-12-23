@@ -72,7 +72,11 @@ Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. 
 - For `Result<Result<T, E>, F>`, `flatten()` reads the receiver once
   and returns `Result<T, E | F>`. Forward an inner success, an inner
   failure or the outer failure, widening only the active payload.
-  Merge duplicate error types and retain deeper nesting. The
+  Merge duplicate error types and retain deeper nesting. A generic
+  function can flatten `Result<Result<T, E>, E>` with a shared error
+  parameter. Merging different errors follows the
+  [ordinary union rules](../docs/language.md#generic-aliases) and
+  requires concrete alternatives. The
   [iterable operation](0129-flatten.md) keeps its module and behavior.
 
 ## Alternatives and costs
