@@ -173,7 +173,7 @@ impl Builder<'_, '_> {
       let Ty::Exception(kind) = member else {
         return Err(ty.span.error("expected an exception type"));
       };
-      let error = self.coerce(value.clone(), Some(&Ty::EXCEPTION), expr.span)?;
+      let error = self.widen_exception(&value, &Ty::EXCEPTION);
       let test = self.op(Op::ExceptionIs(error.reg, kind));
       let mut facts = Facts::default();
       if let Some(name) = local {

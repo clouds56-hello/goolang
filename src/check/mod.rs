@@ -428,15 +428,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       return Ok(value);
     }
     if value.ty.widens_exception_to(target) {
-      let reg = if matches!(value.ty, Ty::Union(_)) {
-        self.op(Op::Field(value.reg, 1))
-      } else {
-        value.reg
-      };
-      return Ok(Value {
-        ty: target.clone(),
-        reg,
-      });
+      return Ok(self.widen_exception(&value, target));
     }
     if matches!(target, Ty::Interface(..)) {
       return self.interface_value(value, target, span);

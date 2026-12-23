@@ -104,7 +104,10 @@ impl Builder<'_, '_> {
 
   pub(super) fn render_value(&mut self, v: Value, nested: bool, span: Span) -> Result<Value> {
     Ok(match &v.ty {
-      Ty::Exception(_) => self.value(Ty::Str, Op::ExceptionMessage(v.reg)),
+      ty if ty.widens_exception_to(&Ty::EXCEPTION) => {
+        let error = self.widen_exception(&v, &Ty::EXCEPTION);
+        self.value(Ty::Str, Op::ExceptionMessage(error.reg))
+      }
       ty if ty.is_python() && nested => {
         self.value(Ty::Str, Op::Python(Box::new(PythonOp::Repr(v.reg))))
       }

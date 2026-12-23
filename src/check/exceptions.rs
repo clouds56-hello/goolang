@@ -4,6 +4,20 @@
 use super::*;
 
 impl Builder<'_, '_> {
+  // A union of exceptions shares the same payload representation. Reading
+  // a common property needs only the exception, never its union tag.
+  pub(super) fn widen_exception(&mut self, value: &Value, target: &Ty) -> Value {
+    debug_assert!(value.ty.widens_exception_to(target));
+    if matches!(value.ty, Ty::Union(_)) {
+      self.value(target.clone(), Op::Field(value.reg, 1))
+    } else {
+      Value {
+        ty: target.clone(),
+        reg: value.reg,
+      }
+    }
+  }
+
   pub(super) fn exception_filter(&self, filter: Option<&Type>) -> Result<Ty> {
     let Some(filter) = filter else {
       return Ok(Ty::EXCEPTION);

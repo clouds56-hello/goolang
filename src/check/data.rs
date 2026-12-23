@@ -562,7 +562,7 @@ impl<'p> Builder<'p, '_> {
       Selection::Interface(slot, ty) => return self.bound_requirement(value, slot, ty, name.span),
       Selection::Field(i, ty) => (Op::Field(value.reg, i), ty),
       Selection::Exception(property) => {
-        let error = self.coerce(value, Some(&Ty::EXCEPTION), name.span)?;
+        let error = self.widen_exception(&value, &Ty::EXCEPTION);
         (property(error.reg), Ty::Str)
       }
       Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),

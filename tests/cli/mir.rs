@@ -315,6 +315,20 @@ fn cleanup_paths_and_python_success_inputs_are_explicit() {
 }
 
 #[test]
+fn exception_properties_use_the_typed_payload_without_testing_the_union_tag() {
+  let text = inspect(
+    "pub fn info(e: KeyError | ValueError) -> (str, str, str) { (e.name, e.message, str(e)) }",
+  )
+  .to_string();
+  assert!(text.contains(": Exception = field[1]"));
+  assert!(!text.contains("word = field[1]"));
+  assert!(!text.contains("field[0]"));
+  assert!(!text.contains("branch "));
+  assert_eq!(text.matches("exception_name").count(), 1);
+  assert_eq!(text.matches("exception_message").count(), 2);
+}
+
+#[test]
 fn mutable_function_aliases_resolve_by_definition_and_stop_at_a_merge() {
   let source = r#"
     type R = Result<i32, str>;
