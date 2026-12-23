@@ -5,7 +5,7 @@ use crate::{
   ir::{PythonArg, PythonOp},
   syntax::{Binary, Unary},
 };
-use goo_runtime::Kind;
+use goo_runtime::{Access, Collection, Kind, Sequence, Table};
 use ops::escape;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -195,11 +195,12 @@ pub(super) fn snapshot(
   mut convert: impl FnMut(&Ty, &str) -> String,
 ) -> String {
   match ty {
-    Ty::List(_) | Ty::Dict(..) => {
+    Ty::List(_) | Ty::Dict(..) | Ty::Set(..) => {
       // A native dictionary is an ordered list of key/value pairs.
       // PyDict_Items makes that list without looking up any key.
       let (snapshot, kind, item) = match ty {
         Ty::List(item) => ("PyList_AsTuple", "PyTuple", (**item).clone()),
+        Ty::Set(item, _) => ("PySequence_Tuple", "PyTuple", (**item).clone()),
         Ty::Dict(..) => (
           "PyDict_Items",
           "PyList",
@@ -208,10 +209,25 @@ pub(super) fn snapshot(
         _ => unreachable!(),
       };
       let field = convert(&item, &format!("{kind}_GET_ITEM(items, i)"));
-      let result = if pending {
-        "pending_dictionary(result)"
+      let result = if let Ty::Set(key, frozen) = ty {
+        // Goo set membership searches sorted keys. Rebuild the usual
+        // portable table while the checked Python items are rooted.
+        let table = Table {
+          form: if *frozen {
+            Collection::FrozenSet
+          } else {
+            Collection::Set
+          },
+          key: key.scalar().expect("concrete set key"),
+        };
+        format!(
+          "eval({}u, root[0], 0, 0, INT32_MAX)",
+          table.encode(Access::Collect)
+        )
+      } else if pending {
+        "pending_dictionary(root[0])".to_owned()
       } else {
-        "result"
+        "root[0]".to_owned()
       };
       format!(
         "  PyObject *items = checked({snapshot}(arg));
@@ -220,9 +236,9 @@ pub(super) fn snapshot(
   root[0] = new_list(n);
   for (W i = 0; i < n; i++) push(root[0], {field});
   drop(items);
-  W result = root[0];
+  W result = {result};
   gc_leave();
-  return {result};\n"
+  return result;\n"
       )
     }
     Ty::Tuple(fields) => {
@@ -504,8 +520,10 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     if !self.checked_results {
       writeln!(
         self.definitions,
-        "#define GOO_RESULT_LIMIT {}",
-        goo_runtime::MAX_SCALAR_BYTES
+        "#define GOO_RESULT_LIMIT {}\n#define GOO_RESULT_RANGE {}u\n#define GOO_RESULT_VIEW {}u",
+        goo_runtime::MAX_SCALAR_BYTES,
+        Sequence::Range.encode(),
+        Sequence::View.encode()
       )
       .unwrap();
       self.definitions.push_str(include_str!("results.c"));
@@ -526,6 +544,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     let size = match ty {
       Ty::List(_) => "  result_limit(PyList_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
       Ty::Dict(..) => "  result_limit(PyDict_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
+      Ty::Set(..) => "  result_limit(PySet_GET_SIZE(arg), GOO_RESULT_LIMIT / sizeof(W));".into(),
       Ty::Tuple(fields) => format!(
         "  if (PyTuple_GET_SIZE(arg) != {0}) {{
     PyErr_SetString(PyExc_TypeError, \"expected tuple of length {0}\");
@@ -580,11 +599,13 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
         let function = self.result_union(ty, members);
         return format!("{function}({value}, {})", escape(message.as_bytes()));
       }
-      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Set(..) => {
         sequence = self.result_sequence(ty);
         let class = match ty {
           Ty::List(_) => "&PyList_Type",
           Ty::Dict(..) => "&PyDict_Type",
+          Ty::Set(_, false) => "&PySet_Type",
+          Ty::Set(_, true) => "&PyFrozenSet_Type",
           _ => "&PyTuple_Type",
         };
         (class, sequence.as_str())
@@ -598,6 +619,8 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       Ty::Str => ("&PyUnicode_Type", "result_text"),
       Ty::Bytes => ("&PyBytes_Type", "result_bytes"),
       Ty::ByteArray => ("&PyByteArray_Type", "result_bytes"),
+      Ty::Range => ("&PyRange_Type", "result_range"),
+      Ty::MemoryView => ("&PyMemoryView_Type", "result_view"),
       _ => unreachable!("checked Python binding result"),
     };
     let message = escape(message.as_bytes());

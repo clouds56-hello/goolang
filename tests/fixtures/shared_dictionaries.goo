@@ -195,3 +195,39 @@ pub fn lists(change) -> (int, int) {
   assert(d.values().#try(TypeError).is_err());
   (ids[0], rows[0][0])
 }
+
+pub fn sets(change) {
+  let ids = one("ids", set([7, 3]));
+  let frozen = {"tags": frozenset(["file"])};
+  let weights = {"weights": set([1.5])};
+  let before = ids["ids"];
+  change(ids, frozen, weights, ids, frozen, weights);
+  assert(7 in before && 7 not in ids["ids"]);
+  assert(9 in ids["ids"] && 3 in ids["ids"]);
+  assert("seen" in frozen["tags"]);
+  assert(2.5 in weights["weights"]);
+  assert(ids["bad"].#try(TypeError).is_err());
+  assert(weights["bad"].#try(ValueError).is_err());
+}
+
+pub fn ranges(change) {
+  let steps = {"xs": range(1, 11, 3)};
+  change(steps, steps);
+  let xs = steps["xs"];
+  assert(xs.len() == 3 && xs[0] == 7 && xs[2] == 3);
+  assert(steps["bad"].#try(OverflowError).is_err());
+}
+
+pub fn views(change) {
+  let bytes: bytearray = b"abcd";
+  let views = {"x": bytes.memoryview()[1..]};
+  let before = views["x"];
+  change(views, views);
+  assert(before.tobytes() == b"bcd" && !before.readonly);
+  let x = views["x"];
+  assert(!x.readonly && x.tobytes() == b"XY");
+  let y = views["y"];
+  assert(y.readonly && y.tobytes() == b"eca");
+  assert(views["bad"].#try(TypeError).is_err());
+  assert(views["released"].#try(ValueError).is_err());
+}

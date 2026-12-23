@@ -21,7 +21,8 @@ impl Ty {
         Ty::Tuple(fields) => fields.iter().all(field),
         Ty::List(item) => field(item),
         Ty::Union(_) => ty.checked_python_value() && ty.parts().all(field),
-        Ty::ByteArray => true,
+        Ty::Set(key, _) => key.scalar().is_some(),
+        Ty::ByteArray | Ty::Range | Ty::MemoryView => true,
         _ => ty.python_reference() || ty.scalar().is_some(),
       }
     }

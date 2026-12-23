@@ -361,6 +361,7 @@ fn wrapper(
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Transfer {
   FromPython,
+  Key,
   ToPython,
   Argument,
 }

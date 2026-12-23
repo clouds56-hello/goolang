@@ -49,3 +49,34 @@ static W result_bytes(PyObject *value) {
   const char *raw = immutable ? PyBytes_AS_STRING(value) : PyByteArray_AS_STRING(value);
   return buffer(raw, (W)length);
 }
+
+static W result_range(PyObject *value) {
+  const char *fields[] = {"start", "stop", "step"};
+  W args[3];
+  for (int i = 0; i < 3; i++) {
+    PyObject *item = checked(PyObject_GetAttrString(value, fields[i]));
+    args[i] = result_i32(item);
+    drop(item);
+  }
+  return eval(GOO_RESULT_RANGE, args[0], args[1], args[2], INT32_MAX);
+}
+
+static W result_view(PyObject *value) {
+  // Ask Python to reject a released view before inspecting its buffer.
+  if (PyObject_Length(value) < 0) py_error();
+  Py_buffer *view = PyMemoryView_GET_BUFFER(value);
+  if (view->ndim != 1 || !view->format || strcmp(view->format, "B") != 0) {
+    PyErr_SetString(PyExc_TypeError, "expected a one-dimensional unsigned byte view");
+    py_error();
+  }
+  result_limit(view->len, GOO_RESULT_LIMIT);
+  W readonly = view->readonly;
+  // Gather strided views in logical order, preserving writability.
+  PyObject *octets = checked(PyObject_Bytes(value));
+  W *root = gc_enter(1);
+  root[0] = result_bytes(octets);
+  drop(octets);
+  W result = eval(GOO_RESULT_VIEW, root[0], readonly, 0, INT32_MAX);
+  gc_leave();
+  return result;
+}

@@ -565,10 +565,12 @@ impl Builder {
 
   fn python_payload(&mut self, value: Reg, ty: &Ty) {
     match ty {
-      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) | Ty::Set(..) => {
         self.convert_sequence(value, ty, Transfer::FromPython);
         return;
       }
+      Ty::Range => self.check_range_field(value),
+      Ty::MemoryView => return self.checked_view_field(value),
       Ty::I32 => self.check_i32(value),
       Ty::Int => self.check_magnitude(value),
       Ty::Str => self.check_text_length(value),

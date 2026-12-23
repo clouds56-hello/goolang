@@ -2236,16 +2236,26 @@ read it without importing the generated Goo class. Repeated references
 in the message still refer to one table on the receiving side.
 
 All Goo dictionary keys work. Values can be scalars, Python references,
-byte arrays, tuples, lists, further shareable dictionaries or checked
-unions of these types. A `dict<str, int?>` stores plain Python integers
-and `None`. A `dict<str, int | str>` can store both a count and a file
-name. Passing a `dict<str, int>?` keeps the same table when present.
+containers, ranges, memory views and supported unions. A `dict<str, int?>`
+stores plain Python integers and `None`. A `dict<str, int | str>` can
+store both a count and a file name. Passing a `dict<str, int>?` keeps
+the same table when present.
 
-A typed Goo list or byte array is copied and checked as a field. A
-Python reference stays live. Dictionaries of Goo sets cross through
-snapshot conversion. Use a [Python `Set<T>`](#read-live-python-containers)
-field to keep a Python set and its enclosing dictionary live. See
-[RFC 0305](../rfcs/0305-shared-python-dictionaries.md).
+The dictionary stays shared. The field type determines what happens
+when you store or read a value.
+
+| Field type | What a typed Goo read returns |
+| --- | --- |
+| `dict<str, int>` | The nested shared dictionary |
+| `[int]`, `set<int>`, `frozenset<int>`, `bytearray` | A checked snapshot of the current contents |
+| `range` | A range whose endpoints, step and length fit in `i32` |
+| `memoryview` | The visible bytes of a one-dimensional `B` view, in order, with its read-only flag |
+| [`List<int>`, `Set<int>`, `Dict<str, int>`](#read-live-python-containers) | The original Python object |
+
+For example, a Python helper can add a tag to `state["tags"]`. If
+the field has type `set<str>`, a previous Goo read keeps its old
+contents. If it has type `Set<str>`, the earlier reference sees the
+addition too. See [RFC 0305](../rfcs/0305-shared-python-dictionaries.md).
 
 ## Check string dictionaries
 

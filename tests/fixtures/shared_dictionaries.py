@@ -199,6 +199,56 @@ assert goo.floats(floats) == "same"
 assert goo.letters(lambda d: d.update({98: "B"})) == "ABc"
 assert goo.lists(lambda d: operator.setitem(d["ids"], 0, "bad")) == (1, 1)
 
+
+def sets(ids, frozen, weights, first, second, third):
+  assert ids is first and frozen is second and weights is third
+  fails(TypeError, ids.update, ids=frozenset([4]))
+  fails(TypeError, ids.update, ids={True})
+  fails(OverflowError, ids.update, ids={2**31})
+  fails(TypeError, frozen.update, tags={"seen"})
+  fails(TypeError, frozen.update, tags=frozenset([2]))
+  fails(ValueError, weights.update, weights={float("nan")})
+  ids["ids"].remove(7)
+  ids["ids"].add(9)
+  frozen["tags"] = frozenset(["seen"])
+  weights["weights"] = {2.5, 1.5, -0.0}
+  ids["bad"] = {1}
+  ids["bad"].add("bad")
+  weights["bad"] = {1.5}
+  weights["bad"].add(float("nan"))
+
+
+def ranges(steps, alias):
+  assert steps is alias and steps["xs"] == range(1, 11, 3)
+  fails(TypeError, steps.update, xs=[1])
+  fails(OverflowError, steps.update, xs=range(2**35, 2**35 + 1))
+  wide = range(-2**31, 2**31 - 1)
+  fails(OverflowError, steps.update, xs=wide)
+  steps["xs"] = range(7, 1, -2)
+  dict.__setitem__(steps, "bad", wide)
+
+
+def views(views, alias):
+  assert views is alias and views["x"].tobytes() == b"bcd"
+  views["x"][0] = 1
+  raw = bytearray(b"1X2Y")
+  views["x"] = memoryview(raw)[1::2]
+  raw[1] = 0
+  views["y"] = memoryview(b"abcde")[::-2]
+  multi = memoryview(b"abcd").cast("B", shape=[2, 2])
+  fails(TypeError, views.update, x=multi)
+  fails(TypeError, views.update, x=memoryview(b"abcd").cast("I"))
+  fails(TypeError, views.update, x=b"ab")
+  dict.__setitem__(views, "bad", multi)
+  views["released"] = memoryview(b"")
+  views["released"].release()
+
+
+goo.sets(sets)
+goo.ranges(ranges)
+goo.views(views)
+
+
 # These two entry points bypass a Python subclass's assignment hook.
 set_item = ctypes.pythonapi.PyDict_SetItem
 set_item.argtypes = [ctypes.py_object] * 3

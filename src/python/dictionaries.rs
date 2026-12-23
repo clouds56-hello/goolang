@@ -73,10 +73,14 @@ pub(crate) fn runtime(version: Version, types: &BTreeSet<Ty>) -> Result<Vec<u8>>
     "float",
     "bytes",
     "bytearray",
+    "memoryview",
+    "range",
     "complex",
     "dict",
     "list",
     "tuple",
+    "set",
+    "frozenset",
     "len",
     "map",
     "issubclass",
@@ -288,7 +292,7 @@ impl Builder {
     self.asm.op(Call, count);
   }
 
-  fn check_entry(&mut self, slot: u32, ty: &Ty, field: &str) {
+  pub(super) fn check_entry(&mut self, slot: u32, ty: &Ty, field: &str) {
     let message = format!("expected {ty} for dictionary {field}");
     self.python_result(slot, ty, &message);
     self.asm.op(StoreFast, slot);

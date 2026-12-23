@@ -46,11 +46,9 @@ in the helper raises `TypeError`. Supply an integer instead.
 - In packages using Python, share dictionaries with any valid scalar
   key and a value that both hosts can check on the way back. Values
   can be scalars, Python references, byte arrays, lists, tuples,
-  further shareable dictionaries and checked unions of these values.
-  For a generic constructor, select
-  the contract when the dictionary reaches Python with concrete types.
-  Keep snapshot conversion for other supported shapes such as a
-  dictionary of Goo sets.
+  dictionaries, sets, frozen sets, ranges, memory views and supported
+  unions. For a generic constructor, select the contract when the
+  dictionary reaches Python with concrete types.
 - Store a union's Python payload in the table. Rebuild its Goo tag
   on a typed read. For example, Python can replace `None` with `7`
   in a `dict<str, int?>`. A `dict<str, int | str>` can hold a count
@@ -80,10 +78,15 @@ in the helper raises `TypeError`. Supply an integer instead.
   unchanged. Continue taking snapshots of typed callback returns and
   dynamically boxed aggregates. A directly boxed dictionary stays live,
   including when its type is nullable.
-- Lists and byte arrays stored as Goo values use checked snapshots on
-  insertion and on typed reads. Python can still mutate the stored
-  object. A later Goo read checks that object's current contents.
-  A field typed as a Python reference keeps its identity.
+- Lists, sets, frozen sets, byte arrays and memory views stored as
+  Goo values use checked snapshots on insertion and on typed reads.
+  Check set items as keys, including the exclusion of NaN. A range
+  requires `i32` endpoints, step and length. A memory view requires
+  one dimension and format `B`. Preserve its visible bytes in logical
+  order and its read-only flag. Python can still edit a stored mutable
+  object. A later Goo read checks its current contents. A field typed
+  as a [live Python container](0306-live-python-containers.md) keeps
+  its identity.
 - Keep the portable dictionary implementation for standalone native
   and WebAssembly programs. A Python class is a runtime representation
   for sharing data on a Python host. It adds no inheritance syntax to
@@ -134,5 +137,7 @@ exercise both hosts with the same [Python client](../tests/fixtures/shared_dicti
 including direct writes through `PyDict_SetItem` and retained callbacks.
 On CPython 3.12–3.14 the tests also cover bidirectional nullable values,
 mixed fields and a generic nested dictionary accessed through Python's
-raw `values()` view. The [worker test](../tests/fixtures/predictor_workers.py)
+raw `values()` view. The same tests cover mutable and frozen sets,
+out-of-range endpoints and lengths, and strided or released views.
+The [worker test](../tests/fixtures/predictor_workers.py)
 uses two spawned PyTorch workers to send batches to their parent.

@@ -1,4 +1,4 @@
-//! Snapshot containers at Python boundaries.
+//! Check, share or snapshot containers at Python boundaries.
 //! Only the field types that occur in linked code need converters.
 use super::*;
 
@@ -6,6 +6,7 @@ impl Transfer {
   pub(in crate::python) fn converter(self, ty: &Ty) -> String {
     match self {
       Self::FromPython => format!("$result.{ty}"),
+      Self::Key => format!("$key.{ty}"),
       Self::ToPython => format!("$snapshot.{ty}"),
       Self::Argument => format!("$argument.{ty}"),
     }
@@ -14,6 +15,7 @@ impl Transfer {
   fn needs_conversion(self, ty: &Ty) -> bool {
     match self {
       Self::FromPython => *ty != Ty::PyObject,
+      Self::Key => true,
       Self::Argument => match ty {
         Ty::List(_) | Ty::Tuple(_) => ty.parts().any(|part| self.needs_conversion(part)),
         Ty::Dict(..) => true,
@@ -42,6 +44,10 @@ impl Builder {
       match way {
         Transfer::FromPython => {
           f.python_result(0, ty, &format!("expected {ty} in Python container"));
+        }
+        Transfer::Key => {
+          f.check_entry(0, ty, "key");
+          f.load(0);
         }
         Transfer::ToPython => f.snapshot(0, ty),
         Transfer::Argument => f.shared_argument(0, ty),
@@ -169,6 +175,45 @@ impl Builder {
     }
   }
 
+  pub(super) fn check_range_field(&mut self, value: Reg) {
+    let field = self.code.locals;
+    self.code.locals += 1;
+    for name in ["start", "stop", "step"] {
+      self.load(value);
+      self.attr(name);
+      self.asm.op(StoreFast, field);
+      self.check_i32(field);
+    }
+    self.global("$len", true);
+    self.load(value);
+    self.asm.op(Call, 1);
+    self.at_most(i32::MAX.into());
+  }
+
+  // Preserve the visible octets and the read-only flag. A multidimensional
+  // view or a different element format has no matching Goo representation.
+  pub(super) fn checked_view_field(&mut self, value: Reg) {
+    for name in ["ndim", "format"] {
+      self.load(value);
+      self.attr(name);
+      if name == "ndim" {
+        self.int(1);
+      } else {
+        self.text("B");
+      }
+      self.asm.op(CompareOp, EQ);
+      let valid = self.asm.label();
+      self.asm.jump(PopJumpIfTrue, valid);
+      self.raise(
+        "$TypeError",
+        "expected a one-dimensional unsigned byte view",
+      );
+      self.asm.mark(valid);
+    }
+    self.check_byte_length(value);
+    self.snapshot(value, &Ty::MemoryView);
+  }
+
   // The caller checked the exact built-in type on input. A Goo
   // result already has the declared shape and needs only a copy.
   pub(super) fn convert_sequence(&mut self, value: Reg, ty: &Ty, way: Transfer) {
@@ -177,7 +222,7 @@ impl Builder {
       self.load(value);
       self.asm.op(Call, 1);
       match ty {
-        Ty::List(_) | Ty::Dict(..) => {
+        Ty::List(_) | Ty::Dict(..) | Ty::Set(..) => {
           self.at_most((goo_runtime::MAX_SCALAR_BYTES / size_of::<u32>()) as i64)
         }
         Ty::Tuple(fields) => {
@@ -195,10 +240,15 @@ impl Builder {
       }
     }
     match ty {
-      Ty::List(_) | Ty::Dict(..) => {
-        let (constructor, item) = match ty {
-          Ty::List(item) => ("$list", (**item).clone()),
-          Ty::Dict(..) => ("$dict", Ty::tuple(ty.parts().cloned().collect())),
+      Ty::List(_) | Ty::Dict(..) | Ty::Set(..) => {
+        let (constructor, item, way) = match ty {
+          Ty::List(item) => ("$list", (**item).clone(), way),
+          Ty::Dict(..) => ("$dict", Ty::tuple(ty.parts().cloned().collect()), way),
+          Ty::Set(key, frozen) => (
+            if *frozen { "$frozenset" } else { "$set" },
+            (**key).clone(),
+            Transfer::Key,
+          ),
           _ => unreachable!(),
         };
         if way == Transfer::FromPython && self.dictionaries.contains(ty) {
