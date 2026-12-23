@@ -859,6 +859,7 @@ An expected type applies to the output expression. For example, `let blocks: [by
 ## Macros and attributes
 
 Write `macro square($x) { $x * $x }` to define an expression macro.
+Use `(x + 1).#square()` as a chained spelling of `#square(x + 1)`.
 `#square(2 + 3)` evaluates to `25`. Each `$x` inserts the entire
 argument. Bind a local in the template to evaluate it once.
 
@@ -2802,6 +2803,12 @@ can keep its fields separate until then. See
 `None.is_none()` is `true`. The test checks presence. Values such as `false`, `0` and `""` survive an `unwrap_or` call. See [RFC 0040](../rfcs/0040-option-result-defaults.md) for a complete example.
 
 ### Mapping and chaining
+
+Use `nested.flatten()` to turn `Result<Result<T, E>, F>` into
+`Result<T, E | F>`. An outer error and a returned inner error both
+become a single `Err`. Equal error types collapse. Each call removes
+one level, so keep the nested value if you need to tell which operation
+failed. The same `std::iter::flatten` also [collects nested iterables](#flattening-one-level).
 
 Use `map` to transform a successful value. It preserves an absent item or an error. On a result, `map_err` transforms just the error. If the next operation can itself fail, use `and_then` to return that next option or result directly.
 

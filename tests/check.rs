@@ -8959,6 +8959,10 @@ fn unzip_builds_each_output_column_in_a_single_loop() {
 #[test]
 fn flatten_requires_an_iterable_at_both_levels() {
   for (statement, message) in [
+    (
+      "Result::<i32, str>::Ok(2).flatten();",
+      "flatten requires a nested Result",
+    ),
     ("flatten();", "expected 1 argument, found 0"),
     ("[[1]].flatten(1);", "expected 1 argument, found 2"),
     ("flatten(42);", "expected a sequence, found i32"),

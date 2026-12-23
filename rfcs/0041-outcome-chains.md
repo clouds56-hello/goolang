@@ -69,6 +69,11 @@ Use `row.first().map(n => n + 1)` when the callback returns an ordinary number. 
 - A compatible expected type gives context to a lambda's output. The receiver normally supplies the callback parameter type. For `None`, `()` and `Option::None` a callback annotation or named function can supply the missing type. For example, `None.map((n: i32) => n + 1)` yields `None` and `None.or_else(() => Some(7))` yields `7`.
 - An explicit `return` or postfix `!` exits the lambda. A callback with no declared or contextual result that uses `!` infers a `Result` under [RFC 0299](0299-failure-propagation.md).
 - Use free calls or methods. Keep existing package functions, overloads, local variables and callable fields. For iterable inputs, `map` and `filter` retain their list operations.
+- For `Result<Result<T, E>, F>`, `flatten()` reads the receiver once
+  and returns `Result<T, E | F>`. Forward an inner success, an inner
+  failure or the outer failure, widening only the active payload.
+  Merge duplicate error types and retain deeper nesting. The
+  [iterable operation](0129-flatten.md) keeps its module and behavior.
 
 ## Alternatives and costs
 
@@ -83,6 +88,10 @@ There are no new keywords or host types. Both targets reuse ordinary enum tags, 
 Run the guide and the decimal package on both targets. Check all variants against equivalent matches, including false predicates, empty payloads, changing error types, nested options and failed callbacks on inactive branches. Trace receiver, callback factory and callback effects. Exercise contextual literals, union members, named functions, generics, aliases and imports. Check wrong receiver, arity and return types. Compare retained native values, package permutations and clean and optimized builds.
 
 ## Decision and evidence
+
+Explicit flattening lets a caller retain the source of a failure until
+it chooses to merge the two layers. The [result tests](../tests/conformance/result_returns.rs)
+cover overlapping unions, repeated types and generic helpers.
 
 Keep the two kinds of transformation explicit. `map` can produce a nested result. `and_then` forwards an already wrapped value. The [execution tests](../tests/conformance/outcomes.rs) compare chains with handwritten matches over 1,001 inputs and cover expression order, conditional invocation, callback propagation and literal types through call chains. The [checker tests](../tests/check.rs) reject incompatible errors, successes, predicates and callback arities.
 

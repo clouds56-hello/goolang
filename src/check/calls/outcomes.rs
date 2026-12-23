@@ -85,6 +85,7 @@ impl Builder<'_, '_> {
     let (success, error) = (&outcome.success, outcome.error);
     let tag = self.failure_test(source, &outcome);
     match name {
+      "flatten" => self.flatten_result(&ty, source, tag, span),
       "is_some" | "is_none" | "is_ok" | "is_err" => {
         let failed = matches!(name, "is_none" | "is_err");
         let wanted = self.op(Op::Int(i32::from(failed)));
@@ -130,6 +131,40 @@ impl Builder<'_, '_> {
       }
       _ => unreachable!(),
     }
+  }
+
+  // Read only the active payload. An inner error union can require
+  // different tags after its members are merged with the outer error.
+  fn flatten_result(&mut self, ty: &Ty, source: Reg, tag: Reg, span: Span) -> Result<Value> {
+    let target = ty
+      .flattened_result()
+      .ok_or_else(|| span.error(format!("flatten requires a nested Result, found {ty}")))?;
+    target.validate(false, span)?;
+    let (inner, outer_error) = ty.result_parts().unwrap();
+    let (_, error) = target.result_parts().unwrap();
+    let dest = self.new_reg();
+    let (ok, ()) = self.region(|b| {
+      let value = b.value(inner.clone(), Op::Field(source, 1));
+      let value = b.finish_value(value, Hint::Returning(&target), span)?;
+      b.emit(Inst::Set(dest, Op::Copy(value.reg)));
+      Ok(())
+    })?;
+    let (err, ()) = self.region(|b| {
+      let op = if outer_error == error {
+        Op::Copy(source)
+      } else {
+        let payload = b.value(outer_error.clone(), Op::Field(source, 1));
+        let payload = b.coerce(payload, Some(error), span)?;
+        Op::Pack(vec![tag, payload.reg])
+      };
+      b.emit(Inst::Set(dest, op));
+      Ok(())
+    })?;
+    self.emit(Inst::If(tag, err, ok));
+    Ok(Value {
+      ty: target,
+      reg: dest,
+    })
   }
 
   fn invoke_payload(&mut self, function: Reg, input: Option<Reg>) -> Reg {

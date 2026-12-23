@@ -54,6 +54,7 @@ impl Preview<'_, '_, '_> {
         self.callback_result(args.first()?, None, locals?)?,
       ),
       "filter" => input,
+      "flatten" if args.is_empty() => input.flattened_result()?,
       "map" => outcome.with_success(self.callback_result(args.first()?, Some(success), locals?)?),
       "map_err" => Ty::result(
         success.clone(),

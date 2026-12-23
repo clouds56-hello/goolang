@@ -7,6 +7,48 @@ fn propagation_guide() {
 }
 
 #[test]
+fn flatten_joins_one_pair_of_results_and_retags_only_the_active_error() {
+  expect(
+    r#"
+    type Inner = Result<i32, bool | str>;
+    type Nested = Result<Inner, i32 | str>;
+    type Triple = Result<Result<Inner, str>, str>;
+    type Flat = Result<i32, bool | str | i32>;
+    fn read(n: i32) -> Nested {
+      print("read ");
+      match n {
+        0 => Nested::Ok(Inner::Ok(7)),
+        1 => Nested::Ok(Inner::Err(false)),
+        2 => Nested::Ok(Inner::Err("inside")),
+        3 => Nested::Err("outside"),
+        _ => Nested::Err(n),
+      }
+    }
+    fn combine<T, E>(r: Result<Result<T, E>, E>) -> Result<T, E> { r.flatten() }
+    fn show(x: Flat) -> str {
+      match x {
+        Result::Ok(i) => f"ok {i}",
+        Result::Err(b: bool) => str(b),
+        Result::Err(s: str) => s,
+        Result::Err(i: i32) => f"error {i}",
+      }
+    }
+    fn main() {
+      let reduce: (Nested) => Flat = flatten;
+      for i in 0..5 { println(show(read(i).flatten())); }
+      println(show(reduce(read(2))), show(std::iter::flatten(read(4))));
+      let r = Triple::Ok(Result::Ok(Inner::Err("twice")));
+      println(combine(r).is_ok(), r.flatten().flatten().is_err());
+    }
+    "#,
+    concat!(
+      "read ok 7\nread false\nread inside\nread outside\nread error 4\n",
+      "read read inside error 4\ntrue true\n"
+    ),
+  );
+}
+
+#[test]
 fn omitted_results_collect_return_and_propagation_paths_in_dependency_order() {
   expect(
     r#"

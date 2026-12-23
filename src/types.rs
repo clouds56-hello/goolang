@@ -161,6 +161,15 @@ impl Ty {
     }
   }
 
+  pub(crate) fn flattened_result(&self) -> Option<Self> {
+    let (inner, outer_error) = self.result_parts()?;
+    let (success, inner_error) = inner.result_parts()?;
+    Some(Self::result(
+      success.clone(),
+      Self::union(vec![inner_error.clone(), outer_error.clone()]),
+    ))
+  }
+
   /// A context manager observes a unit success or the complete error.
   pub(crate) fn status_error(&self) -> Option<&Ty> {
     let (success, error) = self.result_parts()?;

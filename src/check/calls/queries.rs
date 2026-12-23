@@ -104,6 +104,7 @@ impl Builder<'_, '_> {
     let name = name.value.as_str();
     let outcome_method = match name {
       "map" | "filter" => matches!(&input, Input::Value(base) if base.ty.outcome().is_some()),
+      "flatten" => matches!(&input, Input::Value(base) if base.ty.result_parts().is_some()),
       _ => Self::outcome_arity(name).is_some(),
     };
     if outcome_method {
