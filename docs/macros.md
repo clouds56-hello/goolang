@@ -1,6 +1,6 @@
 # Writing macros
 
-Write `#name(...)` where you want an expression. Put `#[name]` or
+Write `#name(value)` or `value.#name()` where you want an expression. Put `#[name]` or
 `#[name(...)]` above a function to wrap its body. In both cases the
 compiler expands a Goo template before checking the resulting program.
 The generated code runs on Wasm, CPython and native targets.
@@ -32,7 +32,7 @@ macro choose($ready, $yes, $no) {
 
 #[trace(label: "step")]
 fn score(x: i32) -> i32 {
-  #choose(x > 0, #observe(x + 1) * 2, 0)
+  (x > 0).#choose((x + 1).#observe() * 2, 0)
 }
 
 fn main() {
@@ -50,11 +50,17 @@ step score
 ```
 
 `score(0)` still logs its entry. The false branch of `choose` skips
-`#observe(x + 1)` entirely. Ordinary functions evaluate their arguments
+`(x + 1).#observe()` entirely. Ordinary functions evaluate their arguments
 before the call. A template gives you control over where evaluation
 happens.
 
 ## Expression arguments
+
+`value.#name(args)` supplies `value` as the first expression of
+`#name(value, args)`. Macro names follow the same lexical scope in
+both forms. Try `items.len().#std::logging::debug()` to inspect the
+length without importing `debug`. Parenthesize a whole calculation
+before the dot. In `a + b.#debug()` only `b` reaches the macro.
 
 `$input` stands for one parsed expression. Writing `$input: Expr` in
 the parameter list makes that explicit. An expression keeps its

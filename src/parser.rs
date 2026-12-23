@@ -1744,6 +1744,9 @@ impl<'s> Parser<'s> {
   }
 
   fn field(&mut self, lhs: Expr, start: Span) -> Result<ExprKind> {
+    if self.text() == "#" {
+      return self.macro_invocation(Some(lhs));
+    }
     // A specialization such as `x.f::<T>()` still uses ordinary lookup.
     if self.text() == "::"
       || (valid_identifier(self.text())
@@ -2080,7 +2083,7 @@ impl<'s> Parser<'s> {
       Token::Text("@") => {
         return Err(start.error("use `#name(...)` to invoke an expression macro"));
       }
-      Token::Text("#") => self.macro_invocation()?,
+      Token::Text("#") => self.macro_invocation(None)?,
       Token::Text("$") => self.macro_capture()?,
       Token::Int(n) => {
         self.pos += 1;

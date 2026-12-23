@@ -11,15 +11,19 @@ pub(super) struct Template {
 }
 
 impl Parser<'_> {
-  pub(super) fn macro_invocation(&mut self) -> Result<ExprKind> {
+  pub(super) fn macro_invocation(&mut self, receiver: Option<Expr>) -> Result<ExprKind> {
     self.macro_calls = true;
     self.pos += 1;
     let name = self.path_name(PathUse::Type)?;
     let types = self.type_arguments()?;
     self.expect("(")?;
-    Ok(ExprKind::Macro(Box::new(
-      self.macro_arguments(name, types)?,
-    )))
+    let mut call = self.macro_arguments(name, types)?;
+    // Splice the syntax before expansion. The template decides whether
+    // and where to evaluate the first argument, just as in a prefix call.
+    if let Some(expr) = receiver {
+      call.positional.insert(0, expr);
+    }
+    Ok(ExprKind::Macro(Box::new(call)))
   }
 
   pub(super) fn macro_arguments(&mut self, name: Ident, types: Vec<Type>) -> Result<MacroCall> {

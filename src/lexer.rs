@@ -200,7 +200,7 @@ fn permits_leading_dot(previous: Option<&Token<'_>>) -> bool {
 // imaginary suffix. Keep ranges and method calls such as 1.e2() separate.
 fn decimal_point(after: &str) -> bool {
   if !after.starts_with(is_ident_start) {
-    return !after.starts_with('.');
+    return !after.starts_with(['.', '#']);
   }
   let suffix = if let Some(exponent) = after.strip_prefix(['e', 'E']) {
     let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);

@@ -51,6 +51,15 @@ fn invalid_macros_are_rejected_before_runtime() {
     ),
     ("macro _() {}", "macro needs a name"),
     ("fn f() { #m(); }", "unknown macro `m`"),
+    ("fn f() { 1.#m(); }", "unknown macro `m`"),
+    (
+      "macro m($x) { $x } fn f() { 1.#m(x: 2); }",
+      "duplicate macro argument",
+    ),
+    (
+      "macro m($f: FunctionDecl) { $f.body } fn f() { 1.#m(); }",
+      "is a declaration macro",
+    ),
     ("#m fn f() {}", "expected `[` after `#`"),
     ("@m fn f() {}", "expected an attribute"),
     ("macro m() { 1 } fn f() { @m(); }", "use `#name(...)`"),

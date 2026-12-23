@@ -68,6 +68,12 @@ Expose it to a dependent package with `pub macro`.
   using `name: expr`. All parameters must be provided exactly once.
   A syntactic capture can represent a literal, a block, a closure or
   any other expression. There is no token pasting or tuple spread.
+- Expand `value.#name(args)` as `#name(value, args)`. Insert the
+  receiver syntax as the first positional argument before binding.
+  The template can skip, repeat or protect its evaluation. Keep lexical
+  lookup, qualified names and explicit type arguments in both forms.
+  A method with the same name cannot intercept a macro. The dot binds
+  like a field access, including in `1.#debug()`.
 - Apply `#[name]` or `#[name(args)]` to a function, including a method,
   test or kernel. The first argument is the annotated declaration.
   `$fn.name` expands to the written function name as a `str` and
@@ -158,7 +164,10 @@ The design discussion selected `#name(...)` for explicit invocations,
 template system makes the implicit declaration argument the visible
 distinction between the two forms.
 
-The [parser](../src/parser/macros.rs) validates captures. The
+The [parser](../src/parser/macros.rs) validates captures and passes
+the receiver syntax through the same argument list as a prefix call.
+This lets authors compose expression macros in a chain while retaining
+control over evaluation. The
 [expander](../src/macros.rs) runs after package binding and marks local
 names with their expansion context. Keeping the expression and loop
 nodes compact lets deep inputs retain the ordinary source nesting

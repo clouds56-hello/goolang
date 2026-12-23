@@ -6,6 +6,32 @@ fn macro_guide() {
 }
 
 #[test]
+fn chained_macros_receive_syntax_in_the_callers_scope() {
+  expect(
+    r#"
+    use std::logging::debug as inspect;
+    macro choose($value, $ready, $fallback) {
+      if $ready { $value } else { $fallback }
+    }
+    macro twice($expr) { $expr + $expr }
+    macro convert<$T>($expr) { $expr.as::<$T>() }
+    macro double($x) { $x.#twice() }
+    const START: i32 = (1 + 2).#twice();
+    fn next(x: i32) -> i32 { print(x); x }
+    fn main() {
+      let mut x = START;
+      println(next(7).#choose(false, fallback: x));
+      println(next(2).#double());
+      let value = { x += 1; x }.#inspect().#convert::<int>();
+      println(x, value + 1n);
+      println("goo".#std::logging::debug().upper());
+    }
+    "#,
+    "6\n224\ndebug 7\n7 8\ndebug goo\nGOO\n",
+  );
+}
+
+#[test]
 fn arguments_retain_grouping_control_flow_and_literal_context() {
   expect(
     r#"
