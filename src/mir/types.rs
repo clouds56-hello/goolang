@@ -82,7 +82,7 @@ pub(super) fn infer(
       } => {
         if let Some(r) = blocks[handler.target].input {
           let raw = match filter {
-            Ty::Union(_) => Ty::Exception(goo_runtime::ExceptionKind::Exception),
+            Ty::Union(_) => Ty::EXCEPTION,
             ty => ty.clone(),
           };
           hints.record(r, &raw);

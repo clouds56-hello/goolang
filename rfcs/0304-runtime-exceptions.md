@@ -67,7 +67,8 @@ outside the exception hierarchy. To convert an error to text, use
   `Exception` includes Python user-defined exceptions. Interrupts such as
   `KeyboardInterrupt` and `SystemExit` bypass capture.
 - `e.name` reports the actual class name. `e.message` and `str(e)`
-  format the error on demand. On Python hosts the captured value keeps
+  format the error on demand. These operations also work directly on
+  unions of exception classes. On Python hosts the captured value keeps
   the original exception object, including its cause and traceback.
   Portable targets keep the class and use a short message for that class.
   Test an exception with `is` or a typed pattern. An open class needs a

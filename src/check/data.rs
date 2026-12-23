@@ -22,6 +22,7 @@ pub(super) enum Selection<'p> {
   PythonAttribute(Ty),
   Interface(usize, Ty),
   Field(u32, Ty),
+  Exception(fn(Reg) -> Op),
   Method(calls::Targets<'p>),
   Sequence(Sequence, Ty),
   Numeric(Operation, Ty),
@@ -468,13 +469,6 @@ impl<'p> Builder<'p, '_> {
     } else {
       self.expr(base, None)?
     };
-    if matches!(value.ty, Ty::Exception(_)) && types.is_empty() {
-      match name.value.as_str() {
-        "name" => return Ok(self.value(Ty::Str, Op::ExceptionName(value.reg))),
-        "message" => return Ok(self.value(Ty::Str, Op::ExceptionMessage(value.reg))),
-        _ => (),
-      }
-    }
     self.select_member(value, name, MemberSite::Read(types), hint)
   }
 
@@ -502,6 +496,12 @@ impl<'p> Builder<'p, '_> {
         return Ok(Selection::Field(i as u32, field));
       }
       let field = match (ty, name.value.as_str()) {
+        (_, "name") if ty.widens_exception_to(&Ty::EXCEPTION) => {
+          Some(Selection::Exception(Op::ExceptionName))
+        }
+        (_, "message") if ty.widens_exception_to(&Ty::EXCEPTION) => {
+          Some(Selection::Exception(Op::ExceptionMessage))
+        }
         (Ty::Range, "start") => Some(Selection::Sequence(Sequence::Start, Ty::I32)),
         (Ty::Range, "stop") => Some(Selection::Sequence(Sequence::Stop, Ty::I32)),
         (Ty::Range, "step") => Some(Selection::Sequence(Sequence::Step, Ty::I32)),
@@ -561,6 +561,10 @@ impl<'p> Builder<'p, '_> {
       Selection::PythonAttribute(ty) => return Ok(self.python_attribute(&value, name, ty)),
       Selection::Interface(slot, ty) => return self.bound_requirement(value, slot, ty, name.span),
       Selection::Field(i, ty) => (Op::Field(value.reg, i), ty),
+      Selection::Exception(property) => {
+        let error = self.coerce(value, Some(&Ty::EXCEPTION), name.span)?;
+        (property(error.reg), Ty::Str)
+      }
       Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),
       Selection::Numeric(op, _) => return self.primitive(op, value, None, name.span),
       Selection::Method(targets) => {

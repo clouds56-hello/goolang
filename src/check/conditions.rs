@@ -125,6 +125,7 @@ impl Builder<'_, '_> {
       && let Ty::Union(original) = &previous.source.ty
       && let Ok(member) = self.ty(ty)
       && original.contains(&member)
+      && !matches!((&value.ty, &member), (Ty::Exception(_), Ty::Exception(_)))
       && !matches!(&value.ty, Ty::Union(types) if types.contains(&member))
     {
       return Ok((
@@ -153,11 +154,17 @@ impl Builder<'_, '_> {
     if value.ty == Ty::NoneType && self.ty(ty).is_ok_and(|t| t == Ty::NoneType) {
       return Ok((self.op(Op::Bool(!negated)), Facts::default()));
     }
-    if let Ty::Exception(_) = value.ty {
-      let Ty::Exception(kind) = self.ty(ty)? else {
+    let member = self.ty(ty)?;
+    // A listed member still uses the union tag and narrows both branches.
+    // For a parent or subclass, test the exception object itself.
+    if value.ty.widens_exception_to(&Ty::EXCEPTION)
+      && !matches!(&value.ty, Ty::Union(items) if items.contains(&member))
+    {
+      let Ty::Exception(kind) = member else {
         return Err(ty.span.error("expected an exception type"));
       };
-      let test = self.op(Op::ExceptionIs(value.reg, kind));
+      let error = self.coerce(value.clone(), Some(&Ty::EXCEPTION), expr.span)?;
+      let test = self.op(Op::ExceptionIs(error.reg, kind));
       let mut facts = Facts::default();
       if let Some(name) = local {
         let arm = if negated {
@@ -167,7 +174,7 @@ impl Builder<'_, '_> {
         };
         arm.push(Projection {
           name,
-          projected: Some(value.reg),
+          projected: Some(error.reg),
           ty: Ty::Exception(kind),
           source: Rc::new(value),
         });
@@ -188,7 +195,6 @@ impl Builder<'_, '_> {
           .error("the left operand of `is` must be a union or PyObject"),
       );
     };
-    let member = self.ty(ty)?;
     let index = types.iter().position(|t| t == &member).ok_or_else(|| {
       ty.span
         .error(format!("{member} is not a member of {}", value.ty))

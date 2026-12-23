@@ -102,6 +102,8 @@ impl Outcome<'_> {
 }
 
 impl Ty {
+  pub(crate) const EXCEPTION: Self = Self::Exception(goo_runtime::ExceptionKind::Exception);
+
   /// A filter is either one exception type or a union of such types.
   pub(crate) fn exception_kinds(&self) -> Vec<goo_runtime::ExceptionKind> {
     match self {

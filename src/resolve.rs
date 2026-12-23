@@ -474,10 +474,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         vec![
           ("Success".into(), vec![]),
           ("Failure".into(), vec![Ty::Param(0)]),
-          (
-            "Exception".into(),
-            vec![Ty::Exception(goo_runtime::ExceptionKind::Exception)],
-          ),
+          ("Exception".into(), vec![Ty::EXCEPTION]),
         ],
       ),
     ]),

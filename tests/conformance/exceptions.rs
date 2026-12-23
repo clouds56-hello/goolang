@@ -34,6 +34,40 @@ fn narrower_exceptions_widen_at_value_and_return_boundaries() {
 }
 
 #[test]
+fn exception_unions_support_common_properties_and_hierarchy_tests() {
+  expect(
+    r#"
+    type Fault = KeyError | ValueError;
+    fn label(e: Fault) -> str {
+      assert(e.message == str(e));
+      assert(e is Exception);
+      if e is LookupError && e is KeyError { return "missing " + e.name; }
+      if e is not KeyError { return "invalid " + e.name; }
+      "other"
+    }
+    fn main() {
+      let table = {"age": "bad"};
+      for key in ["age", "id"] {
+        let r = int(table[key]).#try(Fault);
+        println(r.map_err(e => e.name));
+        println(r.map_err(label));
+      }
+      let data = b"\xff";
+      if let Result::Err(e) = #try(data.decode(), KeyError | ValueError) {
+        assert(e is UnicodeError);
+        println(e.name, e is KeyError, e is ValueError);
+      }
+    }
+    "#,
+    concat!(
+      "Result::Err(\"ValueError\")\nResult::Err(\"invalid ValueError\")\n",
+      "Result::Err(\"KeyError\")\nResult::Err(\"missing KeyError\")\n",
+      "UnicodeDecodeError false true\n",
+    ),
+  );
+}
+
+#[test]
 fn common_operations_cross_calls_and_keep_their_normal_success_type() {
   expect(
     r#"

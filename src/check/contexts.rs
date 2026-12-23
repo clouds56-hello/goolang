@@ -10,7 +10,7 @@ pub(super) use transfers::{Handler, Transfer};
 // A generic E by itself makes no promise to accept a runtime exception.
 fn exception_filter(status: &Ty) -> Option<Ty> {
   match status.status_error() {
-    None => Some(Ty::Exception(goo_runtime::ExceptionKind::Exception)),
+    None => Some(Ty::EXCEPTION),
     Some(ty @ (Ty::PyObject | Ty::Exception(_))) => Some(ty.clone()),
     Some(Ty::Union(items)) if items.contains(&Ty::PyObject) => Some(Ty::PyObject),
     Some(Ty::Union(items)) => {

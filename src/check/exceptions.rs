@@ -2,12 +2,11 @@
 //! The surrounding return, loop and checked failure targets stay active.
 
 use super::*;
-use goo_runtime::ExceptionKind;
 
 impl Builder<'_, '_> {
   pub(super) fn exception_filter(&self, filter: Option<&Type>) -> Result<Ty> {
     let Some(filter) = filter else {
-      return Ok(Ty::Exception(ExceptionKind::Exception));
+      return Ok(Ty::EXCEPTION);
     };
     let ty = self.ty(filter)?;
     let kinds = ty.exception_kinds();
