@@ -256,9 +256,10 @@ impl Builder<'_, '_> {
     }
   }
 
-  // A Python manager can suppress an exception raised by an inner
-  // cleanup during a transfer. Resuming past it cancels that transfer.
-  pub(super) fn resumed_python(&mut self) {
+  // A Python manager or #try can catch an exception raised while an
+  // inner cleanup is unwinding a transfer. Resuming cancels that transfer
+  // and any checked status it had already saved for the enclosing hook.
+  pub(in crate::check) fn resume_after_exception(&mut self) {
     let Some(handler) = &self.handler else { return };
     if !handler.transfers.is_empty() {
       self.code.push(Inst::Set(handler.selector, Op::Int(0)));

@@ -70,6 +70,7 @@ impl Builder<'_, '_> {
     })?;
     let ty = Ty::result(success.clone(), filter.clone());
     let (handler, ()) = self.region(|b| {
+      b.resume_after_exception();
       let payload = b.exception_payload(error, &filter);
       if let Some((expr, span)) = propagate {
         if let Some(facts) = &mut b.generated.inspection {

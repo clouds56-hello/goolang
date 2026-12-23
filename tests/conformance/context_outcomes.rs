@@ -139,6 +139,51 @@ fn cleanup_runs_once_even_when_a_hook_interrupts_a_pending_transfer() {
 }
 
 #[test]
+fn catching_a_cleanup_exception_cancels_the_interrupted_transfer() {
+  expect(
+    r#"
+    struct Cleanup {}
+    impl Cleanup {
+      fn enter(self) {}
+      fn exit(self) { print("exit "); assert(false); }
+    }
+    struct Session {}
+    impl Session {
+      fn enter(self) {}
+      fn exit(self, status: Outcome<str>) -> Result<(), str> {
+        match status {
+          Outcome::Success => print("success "),
+          Outcome::Failure(reason) => print(reason),
+          Outcome::Exception(e) => print(e.name),
+        }
+      }
+    }
+    fn work(mode: i32, result: Result<i32, str>) -> Result<i32, str> {
+      for i in 0..1 {
+        with (Session {}) {
+          let saved = #try({
+            with (Cleanup {}) {
+              if mode == 0 { return 41; }
+              if mode == 1 { break; }
+              if mode == 2 { continue; }
+              result!;
+            }
+          }, AssertionError);
+          assert(saved.is_err());
+        }
+        return 42;
+      }
+      43
+    }
+    fn main() {
+      for mode in 0..4 { println(work(mode, Result::Err("interrupted"))); }
+    }
+    "#,
+    &"exit success Result::Ok(42)\n".repeat(4),
+  );
+}
+
+#[test]
 fn header_lookup_checks_generic_receivers_fields_and_shadowed_callbacks() {
   expect(
     r#"

@@ -61,7 +61,7 @@ impl Builder<'_, '_> {
         Ok(binding)
       })?;
       self.emit(Inst::With(value.reg, binding, code));
-      self.resumed_python();
+      self.resume_after_exception();
       return Ok(false);
     }
 

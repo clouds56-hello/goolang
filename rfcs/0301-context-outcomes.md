@@ -79,7 +79,9 @@ enclosing handler or the function's result.
 - Evaluate a return or break value before cleanup. An ordinary transfer
   reports success to every scope it leaves. A successful exit lets it
   continue. A new exit error replaces the pending transfer. The manager
-  never handles its own failure.
+  never handles its own failure. If `#try` catches an exception from a
+  cleanup during a transfer, the interrupted transfer is canceled. An
+  enclosing manager observes how the resumed code finishes.
 - The error leaving the outermost manager must fit the function's
   `Result`. Infer that error when the function has no result annotation.
   The manager's input errors stay local.
