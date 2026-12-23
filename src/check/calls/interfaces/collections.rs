@@ -46,7 +46,7 @@ impl Builder<'_, '_> {
     let Some((_, Ty::Function(mut params, item))) =
       self.required_index(hint.known().unwrap(), expr.span)?
     else {
-      return self.non_call(expr, hint, tail);
+      return self.collection_literal(expr, hint, tail);
     };
     let key = params.pop().unwrap();
     let position = matches!(key, Ty::I32 | Ty::Int);
@@ -57,9 +57,9 @@ impl Builder<'_, '_> {
       E::Dict(_) => Ty::dict(key, *item),
       E::Comprehension(p, _) if matches!(**p, Projection::Dict(..)) => Ty::dict(key, *item),
       E::Block(block) if block.stmts.is_empty() && block.tail.is_none() => Ty::dict(key, *item),
-      _ => return self.non_call(expr, hint, tail),
+      _ => return self.collection_literal(expr, hint, tail),
     };
-    self.non_call(expr, Hint::Value(Some(&shape)), tail)
+    self.collection_literal(expr, Hint::Value(Some(&shape)), tail)
   }
 
   pub(super) fn collection_operation(

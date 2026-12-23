@@ -721,7 +721,7 @@ impl<'p, 'a> Builder<'p, 'a> {
   // the boundary of the expression, so mixed operands retain their types.
   fn lower_expr(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
     use ExprKind as E;
-    // Avoid the larger general expression frame for calls and matches.
+    // Avoid the larger general expression frame for recursive constructs.
     // A shared Result keeps each frame small when nested guards re-enter
     // with the arm and its pattern projections still on the stack.
     let value = match &expr.value {
@@ -729,10 +729,15 @@ impl<'p, 'a> Builder<'p, 'a> {
         .call_expr(expr, hint)
         .map(|input| self.materialize(input)),
       E::Match(subject, arms) => self.match_expr(subject, arms, hint, tail),
-      E::List(_) | E::Tuple(_) | E::Dict(_) | E::Block(_) | E::Comprehension(..)
-        if matches!(hint, Hint::Value(Some(Ty::Interface(..)))) =>
-      {
-        self.interface_literal(expr, hint, tail)
+      E::List(_) | E::Tuple(_) | E::Dict(_) | E::Block(_) | E::Comprehension(..) => {
+        if matches!(hint, Hint::Value(Some(Ty::Interface(..)))) {
+          self.interface_literal(expr, hint, tail)
+        } else {
+          self.collection_literal(expr, hint, tail)
+        }
+      }
+      E::Catch(inner, filter) => {
+        self.catch_expression(inner, filter.as_deref(), hint.known(), None)
       }
       _ => self.non_call(expr, hint, tail),
     }?;
@@ -742,6 +747,26 @@ impl<'p, 'a> Builder<'p, 'a> {
       facts.expression(expr, &value, self.generics, self.code.last());
     }
     Ok(value)
+  }
+
+  fn collection_literal(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
+    use ExprKind as E;
+    let span = expr.span;
+    match &expr.value {
+      E::List(items) => self.list(items, hint, span),
+      E::Tuple(_) => self.tuple(expr, hint),
+      E::Dict(items) => self.dict_literal(items, hint, span),
+      E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
+      E::Block(block)
+        if matches!(hint.known(), Some(Ty::Dict(..)))
+          && block.stmts.is_empty()
+          && block.tail.is_none() =>
+      {
+        self.construct_collection("dict", None, None, hint.known(), span)
+      }
+      E::Block(block) => self.block(block, hint, tail),
+      _ => unreachable!(),
+    }
   }
 
   fn non_call(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
@@ -769,14 +794,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         E::Field(receiver, name) => self.field(receiver, name, types, hint),
         _ => Err(span.error("a specialized method needs a call")),
       },
-      E::Block(block)
-        if matches!(expected, Some(Ty::Dict(..)))
-          && block.stmts.is_empty()
-          && block.tail.is_none() =>
-      {
-        self.construct_collection("dict", None, None, expected, span)
-      }
-      E::Block(block) => self.block(block, hint, tail),
+      E::Block(_) | E::Tuple(_) | E::List(_) | E::Dict(_) | E::Comprehension(..) => unreachable!(),
       E::Loop(head, block) => self.loop_expression(head, block, hint),
       E::Unary(Unary::Neg, e)
         if !integer_hint(expected) && matches!(e.value, E::Int(2147483648)) =>
@@ -825,18 +843,13 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, hint, span),
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
-      E::Match(..) => unreachable!(),
+      E::Match(..) | E::Catch(..) => unreachable!(),
       E::Try(inner, label) => self.propagate(inner, label.as_deref(), span),
-      E::Catch(inner, filter) => self.catch_expression(inner, filter.as_deref(), expected, None),
       E::Safe(receiver, access) => self.safe_access(receiver, access, expected),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),
-      E::Tuple(_) => self.tuple(expr, hint),
       E::Spread(_) => Err(span.error("`...` requires a positional argument")),
       E::Starred(_) => Err(span.error("dynamic argument expansion requires a Python call")),
-      E::List(items) => self.list(items, hint, span),
-      E::Comprehension(output, generators) => self.comprehension(output, generators, hint, span),
-      E::Dict(items) => self.dict_literal(items, hint, span),
       E::Set(items) => self.set_literal(items, expected, span),
       E::Field(base, name) => self.field(base, name, &[], hint),
       E::Slice(base, bounds) => {
