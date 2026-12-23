@@ -12,9 +12,65 @@ pub(in crate::check) enum Transfer {
   Continue(usize),
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Status {
+  reg: Reg,
+  separate: bool,
+}
+
+impl Status {
+  pub(super) fn initial(b: &mut Builder<'_, '_>, ty: Ty) -> Value {
+    let reg = b.new_reg();
+    let value = Value { reg, ty };
+    Self::from(&value).success(b);
+    b.hints.record(reg, &value.ty);
+    value
+  }
+
+  fn from(value: &Value) -> Self {
+    Self {
+      reg: value.reg,
+      separate: value.ty.status_error().is_none(),
+    }
+  }
+
+  fn success(self, b: &mut Builder<'_, '_>) {
+    let success = if self.separate {
+      Op::Pack(vec![b.op(Op::Int(0))])
+    } else {
+      Op::MakeResult {
+        failed: false,
+        payload: b.op(Op::Unit),
+      }
+    };
+    b.emit(Inst::Set(self.reg, success));
+  }
+
+  fn failure(self, b: &mut Builder<'_, '_>, result: Reg) {
+    if self.separate {
+      let payload = b.op(Op::Field(result, 1));
+      self.failure_payload(b, payload);
+    } else {
+      b.emit(Inst::Set(self.reg, Op::Copy(result)));
+    }
+  }
+
+  fn failure_payload(self, b: &mut Builder<'_, '_>, payload: Reg) {
+    let failure = if self.separate {
+      Op::Pack(vec![b.op(Op::Int(1)), payload])
+    } else {
+      Op::MakeResult {
+        failed: true,
+        payload,
+      }
+    };
+    b.emit(Inst::Set(self.reg, failure));
+  }
+}
+
 pub(in crate::check) struct Handler {
   depth: usize,
-  status: Reg,
+  status: Status,
   selector: Reg,
   returned: Reg,
   transfers: Vec<Transfer>,
@@ -31,10 +87,10 @@ fn leave(skip: usize) -> Inst {
 }
 
 impl Handler {
-  pub(super) fn new(b: &mut Builder<'_, '_>, status: Reg) -> Box<Self> {
+  pub(super) fn new(b: &mut Builder<'_, '_>, status: &Value) -> Box<Self> {
     Box::new(Self {
       depth: b.loops.len(),
-      status,
+      status: Status::from(status),
       selector: b.new_reg(),
       returned: b.new_reg(),
       transfers: Vec::new(),
@@ -94,10 +150,10 @@ impl Handler {
       {
         let returning = self.selected(b, i);
         let failed = b.new_reg();
-        let cancel = vec![
-          Inst::Set(self.status, Op::Copy(self.returned)),
-          Inst::Set(self.selector, Op::Int(0)),
-        ];
+        let (cancel, ()) = b.scoped(|b| {
+          self.status.failure(b, self.returned);
+          b.emit(Inst::Set(self.selector, Op::Int(0)));
+        });
         b.emit(Inst::If(
           returning,
           vec![
@@ -111,36 +167,42 @@ impl Handler {
     .0
   }
 
-  pub(super) fn catch_python(
+  pub(super) fn catch_exceptions(
     &self,
     b: &mut Builder<'_, '_>,
     body: Code,
+    filter: Ty,
     error: &Ty,
     span: Span,
-  ) -> Result<Code> {
+  ) -> Result<()> {
     let caught = b.new_reg();
     let (handler, ()) = b.region(|b| {
-      let value = b.coerce(
-        Value {
-          ty: Ty::PyObject,
-          reg: caught,
-        },
-        Some(error),
-        span,
-      )?;
-      let tag = b.op(Op::Int(1));
-      b.emit(Inst::Set(self.status, Op::Pack(vec![tag, value.reg])));
+      let outcome = if self.status.separate {
+        Op::Pack(vec![b.op(Op::Int(2)), caught])
+      } else {
+        let value = Value {
+          ty: filter.clone(),
+          reg: b.exception_payload(caught, &filter),
+        };
+        let value = b.coerce(value, Some(error), span)?;
+        Op::MakeResult {
+          failed: true,
+          payload: value.reg,
+        }
+      };
+      b.emit(Inst::Set(self.status.reg, outcome));
       if !self.transfers.is_empty() {
         b.emit(Inst::Set(self.selector, Op::Int(0)));
       }
       Ok(())
     })?;
-    Ok(vec![Inst::Catch {
-      filter: Ty::PyObject,
+    b.emit(Inst::Catch {
+      filter,
       body,
       error: caught,
       handler,
-    }])
+    });
+    Ok(())
   }
 }
 
@@ -169,10 +231,28 @@ impl Builder<'_, '_> {
 
   pub(in crate::check) fn fail(&mut self, reg: Reg) {
     if let Some(handler) = &self.handler {
-      self.code.push(Inst::Set(handler.status, Op::Copy(reg)));
-      self.code.push(leave(self.loops.len() - handler.depth));
+      let depth = handler.depth;
+      handler.status.failure(self, reg);
+      self.code.push(leave(self.loops.len() - depth));
     } else {
       self.emit(Inst::Return(reg));
+    }
+  }
+
+  pub(in crate::check) fn fail_payload(&mut self, payload: Reg, ret: &Ty) {
+    if let Some(handler) = &self.handler {
+      let depth = handler.depth;
+      handler.status.failure_payload(self, payload);
+      self.emit(leave(self.loops.len() - depth));
+    } else {
+      let failed = self.value(
+        ret.clone(),
+        Op::MakeResult {
+          failed: true,
+          payload,
+        },
+      );
+      self.emit(Inst::Return(failed.reg));
     }
   }
 
@@ -184,10 +264,7 @@ impl Builder<'_, '_> {
       self.code.push(Inst::Set(handler.selector, Op::Int(0)));
     }
     if handler.propagates {
-      let status = handler.status;
-      let ok = self.op(Op::Int(0));
-      let unit = self.op(Op::Unit);
-      self.emit(Inst::Set(status, Op::Pack(vec![ok, unit])));
+      handler.status.success(self);
     }
   }
 }

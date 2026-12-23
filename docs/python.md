@@ -2140,6 +2140,20 @@ Python environment needs PyTorch.
 
 ## Recover from Python exceptions
 
+For one expression, write `#try(expr)` or `expr.#try()`. For example,
+`json::loads(line).#try(ValueError)` returns a checked failure for
+invalid JSON. Python subclasses such as `JSONDecodeError` match
+`ValueError`. Inspect the original class with `e.name` or read
+`e.message`. An unrelated exception continues to the next handler.
+
+The [inline capture](language.md#capturing-a-runtime-exception) covers
+the receiver, argument expressions, invocation and any result check inside
+the operand. The expression runs once in the enclosing scope. A captured
+Python exception keeps its identity, traceback and cause. A public
+function that returns it as a checked error raises it for Python callers.
+
+### Check a Python binding
+
 Return `Result<T, PyObject>` from a binding to handle a failure at the
 call site. For example, a corpus inspector can keep its Python JSON
 decoder while using Goo's `!` operator for bad records.
@@ -2470,19 +2484,18 @@ If a Python manager suppresses an error inside a Goo block, execution
 resumes there with the Goo manager still active.
 
 To let a Goo manager handle Python exceptions, declare its
-[exit status](language.md#handling-a-failure-in-exit) as
-`Result<(), PyObject>` or use an error union containing `PyObject`.
-An escaping Python `Exception` becomes `Err(error)` with the original
-exception object. Return `Ok(())` to recover, or return `Err(error)`
-to forward it as a Goo failure. If the failure reaches the Python
-caller, the exported function raises the original exception.
+[exit status](language.md#handling-a-runtime-exception-in-exit) as
+`Result<(), Exception>`, `Result<(), PyObject>` or a narrower type
+such as `Result<(), LookupError>`. A matching Python exception becomes
+`Err(error)` with the original object. Unmatched exceptions skip that
+hook. Return `Ok(())` to recover or `Err(error)` to propagate a checked
+failure. Use `Outcome<E>` to distinguish an escaping Python exception
+from a returned Goo error.
 
-Other Goo exits still run during Python unwinding. A status hook sees
-only the Goo outcome in that case. With no Goo failure it sees `Ok(())`,
-even while an uncaught Python exception is in flight. Its returned
-value cannot suppress that exception. This also applies to interrupts
-such as `KeyboardInterrupt`. A new exception raised by cleanup follows
-Python's usual chaining rules.
+Interrupts such as `KeyboardInterrupt` bypass status hooks. An
+unconditional `exit(self)` runs during unwinding, including for
+interrupts. A new exception raised by cleanup follows Python's usual
+chaining rules.
 
 You can put both kinds of managers in one header. The
 [CUDA training loop](../workloads/byte_lm/src/steps.goo) uses

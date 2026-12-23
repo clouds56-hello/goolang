@@ -271,7 +271,8 @@ impl Builder<'_, '_> {
               mismatch().help(err.message)
             }
           })?;
-          b.op(Op::MakeResult { failed: true, payload: error.reg })
+          b.fail_payload(error.reg, &ret);
+          return Ok(());
         }
       };
       b.fail(reg);

@@ -9,6 +9,8 @@ pub use name::TypeName;
 use std::collections::BTreeSet;
 use std::fmt::{self, Display};
 
+pub(crate) const EXIT_OUTCOME: &str = "std::core::Outcome";
+
 #[derive(serde::Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Ty {
   Never,
@@ -208,6 +210,17 @@ impl Ty {
   pub(crate) fn status_error(&self) -> Option<&Ty> {
     let (success, error) = self.result_parts()?;
     (*success == Ty::NoneType).then_some(error)
+  }
+
+  /// A status parameter may separate runtime exceptions from checked
+  /// errors. The result of the hook itself is always a unit Result.
+  pub(crate) fn exit_input_error(&self) -> Option<&Ty> {
+    if let Self::Enum(key, args) = self
+      && key.as_str() == EXIT_OUTCOME
+    {
+      return args.first();
+    }
+    self.status_error()
   }
 
   pub(crate) fn outcome(&self) -> Option<Outcome<'_>> {

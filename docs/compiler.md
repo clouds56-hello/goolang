@@ -173,7 +173,7 @@ payload along that path. It produces no machine load.
 Try `goo mir site/examples/saved_result.goo`. In `delayed`, `read` runs
 once. The two writes precede `branch_result`. Only the error arm executes
 `propagate_err`. The other arm reads the success payload. Inside a protected
-region an `invoke` also has an unwind edge for host exceptions. A Goo
+region an `invoke` also has an unwind edge for runtime exceptions. A Goo
 `Err` travels on the normal edge until the program inspects it.
 
 `goo mir --json` exports the complete graph. Rust callers can use
@@ -274,7 +274,7 @@ The [row sum emitter](../src/native/kernels/sum.rs) evaluates a scalar contribut
 
 The [context checker](../src/check/contexts.rs) evaluates a manager
 once. For a Goo value it uses the same [call lookup](../src/check/calls/protocol.rs)
-as a custom loop source. It emits `enter` followed by a `Finally`
+as a custom loop source. A cleanup-only hook emits `enter` followed by a `Finally`
 instruction containing the body and the checked `exit` call. The
 [local allocator](../src/link/locals.rs) keeps cleanup operands and
 temporaries live across the body to protect pending results. The
@@ -291,9 +291,20 @@ The [transfer checker](../src/check/contexts/transfers.rs) uses a
 single-pass loop when several paths need a common exit. Propagation
 stores the checked error directly. An outward control transfer saves
 its destination and any value until the hook succeeds. An explicit
-return of an existing `Result` still needs a tag test. An exit
-accepting `PyObject` errors adds a `TryPython` around the body so
-exceptions from the exit itself reach the next handler.
+return of an existing `Result` still needs a tag test. A status hook
+runs after the protected body. `Outcome<E>` keeps a checked failure
+separate from an exception. A `Result<(), E>` hook receives only the
+exception classes admitted by `E`. Other exceptions bypass the hook.
+
+The [exception checker](../src/check/exceptions.rs) lowers `#try`
+to `Catch` with a filter, protected body, exception register and
+handler. Immediate `!` can route the exception straight to its
+checked failure destination. A value use preserves the outer `Result`.
+Wasm uses [a private tag](../src/wasm/exceptions.rs) across direct and
+indirect calls. Unwinding releases skipped GC frames. Native code
+restores the saved frame depth before entering a handler. For both
+portable targets the evaluator reports failures in the low word
+with a zero high word. On success the high word is one.
 
 For a `PyObject` manager the checker retains the `With` instruction
 and allows fallthrough after suppression. The

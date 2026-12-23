@@ -6,6 +6,139 @@ fn manager_guide() {
 }
 
 #[test]
+fn a_status_distinguishes_checked_failure_from_the_same_exception() {
+  expect(
+    r#"
+    use std::core::Outcome as Exit;
+    struct Trace {}
+    impl Trace {
+      fn enter(self) {}
+      #[protocol(exit)]
+      fn finish(self, outcome: Exit<Exception>) -> Result<(), str> {
+        match outcome {
+          Exit::Success => print("success "),
+          Exit::Failure(e) => print("checked " + e.name + " "),
+          Exit::Exception(e) => Result::Err("raised " + e.name),
+        }
+      }
+    }
+    fn read(n: i32) -> Result<i32, str> {
+      with (Trace {}) {
+        if n == 1 { return #try(1 / (1 - n))!; }
+        if n == 2 { return #try(1 / (2 - n)); }
+        if n == 3 { #try(1 / (3 - n)) } else { return 4 / n; }
+      }
+      99
+    }
+    fn main() {
+      for i in 0..5 { println(read(i)); }
+    }
+    "#,
+    concat!(
+      "Result::Err(\"raised ZeroDivisionError\")\n",
+      "checked ZeroDivisionError Result::Ok(99)\n",
+      "checked ZeroDivisionError Result::Ok(99)\n",
+      "checked ZeroDivisionError Result::Ok(99)\n",
+      "success Result::Ok(1)\n"
+    ),
+  );
+}
+
+#[test]
+fn lexical_names_and_qualified_prelude_types_can_coexist() {
+  expect(
+    r#"
+    type Outcome<T> = Result<T, str>;
+    struct ValueError { text: str }
+    fn enter(n: i32) {}
+    fn exit(n: i32, status: std::core::Outcome<str>) -> Result<(), str> {
+      match status {
+        std::core::Outcome::Success => print("ok "),
+        std::core::Outcome::Failure(s) => print(s),
+        std::core::Outcome::Exception(e) => print(e.name),
+      }
+    }
+    fn run() -> Outcome<i32> {
+      let n = 1;
+      with n { int("no"); }
+      Outcome::Ok(2)
+    }
+    fn main() {
+      let v = ValueError { text: "local" };
+      println(v.text, int("x").#try(std::core::ValueError).is_err());
+      println(run());
+    }
+    "#,
+    "local true\nValueErrorResult::Ok(2)\n",
+  );
+}
+
+#[test]
+fn a_result_status_handles_only_representable_exceptions() {
+  expect(
+    r#"
+    struct Recover {}
+    impl Recover {
+      fn enter(self) {}
+      fn exit(self, status: Result<(), str | LookupError | ValueError>) -> Result<(), str> {
+        match status {
+          Result::Ok(_) => { print("commit "); },
+          Result::Err(e: LookupError) => { print("lookup " + e.name + " "); },
+          Result::Err(e: ValueError) => { print("value "); },
+          Result::Err(text: str) => Result::Err(text),
+        }
+      }
+    }
+    fn read(n: i32) -> Result<i32, str> {
+      with (Recover {}) {
+        if n == 0 { return 1 / n; }
+        if n == 1 { return [42][n]; }
+        if n == 2 { int("bad"); }
+        if n == 3 { return Result::Err("checked"); }
+        return n;
+      }
+      99
+    }
+    fn main() {
+      println(read(0).#try(ZeroDivisionError).is_err());
+      for i in 1..5 { println(read(i)); }
+    }
+    "#,
+    concat!(
+      "true\nlookup IndexError Result::Ok(99)\nvalue Result::Ok(99)\n",
+      "Result::Err(\"checked\")\ncommit Result::Ok(4)\n"
+    ),
+  );
+}
+
+#[test]
+fn cleanup_runs_once_even_when_a_hook_interrupts_a_pending_transfer() {
+  expect(
+    r#"
+    struct Scope { tag: str, fail: bool }
+    impl Scope {
+      fn enter(self) { print(self.tag); }
+      fn exit(self) { print(self.tag.upper()); assert(!self.fail); }
+    }
+    fn enter_scope(n: i32) -> i32 {
+      with _ = (Scope { tag: "a", fail: false }), (Scope { tag: "b", fail: n != 0 }) {
+        if n == 1 { return 5; }
+        if n == 2 { #try({ return 7; }); }
+        if n == 3 { return 4 / (3 - n); }
+        return 2 / n;
+      }
+    }
+    fn main() {
+      for n in 0..4 {
+        if let Result::Err(e) = #try(enter_scope(n)) { println(e.name); }
+      }
+    }
+    "#,
+    "abBAZeroDivisionError\nabBAAssertionError\nabBAAssertionError\nabBAAssertionError\n",
+  );
+}
+
+#[test]
 fn header_lookup_checks_generic_receivers_fields_and_shadowed_callbacks() {
   expect(
     r#"

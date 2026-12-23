@@ -18,12 +18,12 @@ use crate::{
   Diagnostic, Span,
   package::Scopes,
   syntax::*,
-  types::{Ty, TypeSize, covers},
+  types::{EXIT_OUTCOME, Ty, TypeSize, covers},
 };
 pub use goo_runtime::Scalar as Constant;
 use std::{
   collections::{BTreeMap, BTreeSet},
-  sync::OnceLock,
+  sync::{LazyLock, OnceLock},
 };
 
 type ParsedFormat = std::result::Result<goo_runtime::FormatSpec, &'static str>;
@@ -238,24 +238,13 @@ impl TypeResolver<'_> {
               |key| self.env.types.contains_key(key) || self.env.type_arity.contains_key(key),
             )
           };
-          let key = self.env.scopes.key(name, ty.span);
-          if let Some(key) = key
-            && let Some(ty) = self.env.types.get(key)
-          {
-            (
-              ty,
-              self.env.type_arity.get(key).copied().unwrap_or_default(),
-              self.env.type_defaults.get(key),
-            )
-          } else if let Some(kind) =
-            goo_runtime::ExceptionKind::named(self.env.scopes.operation(name, ty.span))
-          {
-            // Exception names are prelude types. Existing Python-facing
-            // values called Exception or ValueError remain valid exports.
-            (&Ty::Exception(kind), 0, None)
-          } else {
-            return Err(unknown());
-          }
+          let key = self.env.scopes.key(name, ty.span).ok_or_else(unknown)?;
+          let ty = self.env.types.get(key).ok_or_else(unknown)?;
+          (
+            ty,
+            self.env.type_arity.get(key).copied().unwrap_or_default(),
+            self.env.type_defaults.get(key),
+          )
         };
         if let Some(defaults) = defaults {
           defaults.check(name, params.len(), slots, ty.span)?;
@@ -327,6 +316,30 @@ pub(crate) fn builtin_types() -> BTreeMap<String, Ty> {
   ])
 }
 
+// These prelude types have a qualified identity and can be shadowed by a
+// local declaration, including existing aliases and Python-facing exports.
+static PRELUDE_TYPES: LazyLock<BTreeMap<&str, (String, Ty)>> = LazyLock::new(|| {
+  let mut types = BTreeMap::new();
+  types.insert(
+    "Outcome",
+    (
+      EXIT_OUTCOME.to_owned(),
+      Ty::Enum(EXIT_OUTCOME.into(), vec![Ty::Param(0)]),
+    ),
+  );
+  for &kind in goo_runtime::ExceptionKind::ALL {
+    types.insert(
+      kind.name(),
+      (format!("std::core::{}", kind.name()), Ty::Exception(kind)),
+    );
+  }
+  types
+});
+
+pub(crate) fn prelude_type_key(name: &str) -> Option<&'static str> {
+  PRELUDE_TYPES.get(name).map(|(key, _)| key.as_str())
+}
+
 pub(crate) fn overload_visibility(item: &Item, first: Span, public: bool) -> Result<()> {
   if item.public == public {
     return Ok(());
@@ -348,6 +361,7 @@ pub fn resolve(module: &Module) -> Result<Environment<'_>> {
 fn resolve_items(module: &Module) -> Result<Environment<'_>> {
   module.scopes.check_imports(module)?;
   let mut types = builtin_types();
+  types.extend(PRELUDE_TYPES.values().cloned());
   if module.scopes.python_imports.is_some() {
     types.insert("$PyObject".into(), Ty::PyObject);
   }
@@ -358,6 +372,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     ("frozenset".to_owned(), 1),
     ("Option".to_owned(), 1),
     ("Result".to_owned(), 2),
+    (EXIT_OUTCOME.to_owned(), 1),
   ]);
   // A dependency called Point and a local type called Point may each
   // define Point::new. Keep the two namespaces separate. Processing
@@ -452,6 +467,17 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         vec![
           ("Ok".into(), vec![Ty::Param(0)]),
           ("Err".into(), vec![Ty::Param(1)]),
+        ],
+      ),
+      (
+        EXIT_OUTCOME.into(),
+        vec![
+          ("Success".into(), vec![]),
+          ("Failure".into(), vec![Ty::Param(0)]),
+          (
+            "Exception".into(),
+            vec![Ty::Exception(goo_runtime::ExceptionKind::Exception)],
+          ),
         ],
       ),
     ]),
@@ -798,7 +824,7 @@ impl Environment<'_> {
       );
     };
     if self.scopes.ident(target) != Some(owner)
-      || matches!(owner, "Option" | "Result")
+      || matches!(owner, "Option" | "Result" | EXIT_OUTCOME)
       || !(self.structs.contains_key(owner) || self.enums.contains_key(owner))
     {
       return Err(target.span.error(format!(

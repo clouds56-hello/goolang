@@ -103,7 +103,8 @@ Python calls keep their raising behavior. This accepts a previously
 rejected result type for a Python declaration. Portable programs retain
 their existing representation of `Result` and target support. Rust
 visitors over the compiler's public intermediate representation must
-account for `Inst::TryPython`, including its body, error slot and handler.
+account for [`Inst::Catch`](0304-runtime-exceptions.md), including its
+filter, body, error slot and handler.
 
 ## Verification
 

@@ -342,14 +342,23 @@ impl Scopes {
 
   pub fn key<'a>(&'a self, name: &'a str, span: Span) -> Option<&'a str> {
     if let Some(member) = self.standard_member(name, span) {
+      if let Some(key) = crate::resolve::prelude_type_key(member) {
+        return Some(key);
+      }
       return (self.builtins.contains(member)
         || (self.files.is_empty() && crate::resolve::builtin_types().contains_key(member)))
       .then_some(member);
     }
-    if self.files.is_empty() || self.builtins.contains(name) {
+    if self.files.is_empty() {
+      return Some(crate::resolve::prelude_type_key(name).unwrap_or(name));
+    }
+    if self.builtins.contains(name) {
       return Some(name);
     }
-    Some(&self.declaration(name, span)?.key)
+    self
+      .declaration(name, span)
+      .map(|item| item.key.as_ref())
+      .or_else(|| crate::resolve::prelude_type_key(name))
   }
 
   pub fn ident<'a>(&'a self, name: &'a Ident) -> Option<&'a str> {

@@ -116,7 +116,7 @@ pub fn check(module: &Module) -> Result<Program> {
 pub(crate) fn prelude_module(name: &str) -> Option<&'static str> {
   match name {
     "None" | "NoneType" | "NoneError" | "Option" | "Result" | "try" => Some("core"),
-    _ if goo_runtime::ExceptionKind::named(name).is_some() => Some("core"),
+    _ if crate::resolve::prelude_type_key(name).is_some() => Some("core"),
     _ => Builder::operation_module(name),
   }
 }

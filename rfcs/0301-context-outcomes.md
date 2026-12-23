@@ -59,9 +59,10 @@ enclosing handler or the function's result.
 - Keep `with` a statement. Evaluate and enter each manager once.
   Resolve both hooks at the header using the usual receiver and lexical
   lookup. Only a successful entry schedules an exit. Close inner scopes first.
-- A Goo exit accepts either `exit(self) -> ()` for unconditional cleanup
-  or `exit(self, status: Result<(), E>) -> Result<(), F>`. The same
-  signatures apply to a method named by `#[protocol(exit)]`.
+- A Goo exit accepts `exit(self) -> ()` for unconditional cleanup.
+  A status hook has the signature `exit(self, status: S) -> Result<(), F>`
+  where `S` is `Result<(), E>` or `Outcome<E>`. These signatures also
+  apply to a method named by `#[protocol(exit)]`.
   `E` and `F` may differ. `Err(None)` remains distinct from `Ok(())`.
   A hook returning `bool` is invalid. Return `Ok(())` to suppress a failure.
 - Determine `E` from the selected receiver and the hook signature at
@@ -82,12 +83,19 @@ enclosing handler or the function's result.
 - The error leaving the outermost manager must fit the function's
   `Result`. Infer that error when the function has no result annotation.
   The manager's input errors stay local.
-- When `E` explicitly includes `PyObject`, an escaping Python
-  `Exception` from the body becomes `Err(exception)`. Preserve the
-  original object. Other host exceptions unwind through cleanup.
-  In that case the status reports only the Goo outcome, initially
-  `Ok(())`, and the returned value cannot suppress the exception.
-  An exception raised by the hook belongs to the enclosing scope.
+- For `Result<(), E>`, convert an escaping [runtime exception](0304-runtime-exceptions.md)
+  into `Err(error)` only when `E` names a matching class or includes
+  one in a union. A `PyObject` arm on a Python host accepts any Python
+  `Exception` and receives the original object. An unrelated exception
+  skips the hook. A failed transaction must never be reported as successful.
+- `Outcome<E>` is an ordinary tagged enum in `std::core` and the prelude.
+  `Outcome::Success` reports success, `Outcome::Failure(e)` carries a
+  checked failure of type `E` and `Outcome::Exception(e)` carries a
+  runtime `Exception`. The last two variants remain distinct even for
+  `Outcome<Exception>`. An exit returning `Ok(())` handles either failure.
+- An interrupt outside `Exception` bypasses status hooks. Cleanup-only
+  hooks still run during unwinding. An exception raised by a hook
+  belongs to the enclosing scope.
 
 ## Alternatives and costs
 
@@ -98,8 +106,10 @@ inventing a replacement value.
 
 ## Compatibility
 
-Existing cleanup hooks stay valid. The new hook adds a local boundary
-to functions that opt into it. Python managers retain their own
+Cleanup-only hooks stay valid. A status hook that formerly received
+`Ok(())` while an unrelated Python exception escaped now gets skipped.
+Use `Outcome<E>` to observe every recoverable failure or `exit(self)`
+for unconditional cleanup. Python managers retain their own
 [context protocol](0148-python-contexts.md).
 
 ## Verification
@@ -110,15 +120,16 @@ and native. Check the same hooks through lexical lookup and aliases.
 
 ## Decision and evidence
 
-The design review selected two exit signatures and a tagged status so
-an error can carry any value. The representation used to return a
-result between functions remains a separate backend decision.
+The initial review selected a cleanup hook and a tagged status hook so
+an error can carry any value. The exception revision added `Outcome<E>`
+to separate the two sources of failure without changing the return
+type of an exit.
 
 The [checker](../src/check/contexts.rs) resolves the hooks before
 introducing the binding. The [transfer logic](../src/check/contexts/transfers.rs)
 directs a failure to its nearest handler and postpones outward
 transfers until cleanup succeeds. The [conformance tests](../tests/conformance/context_outcomes.rs)
-run the guide and cover both forms, nested exits, loop control, callbacks
+run the guide and cover the exit signatures, nested exits, loop control, callbacks
 and generic adapters. [Host tests](../tests/contexts.py) check the
 original Python object, traceback, interrupts and an exit that raises.
 The [playground example](../site/examples/context_outcomes.goo) shows

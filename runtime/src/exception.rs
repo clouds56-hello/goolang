@@ -21,14 +21,6 @@ macro_rules! exceptions {
         }
       }
 
-      pub fn named(name: &str) -> Option<Self> {
-        match name {
-          "Exception" => Some(Self::Exception),
-          $(stringify!($kind) => Some(Self::$kind),)+
-          _ => None,
-        }
-      }
-
       fn parent(self) -> Option<Self> {
         match self {
           Self::Exception => None,

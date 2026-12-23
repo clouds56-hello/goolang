@@ -42,11 +42,17 @@ The compiler rejects `std::sum(values)`.
 | `std::text` | `str`, `format`, `repr`, `upper`, `split`, `join`, `encode`, `decode` |
 | `std::buffer` | `bytes`, `bytearray`, `memoryview`, `to_bytes`, `tobytes`, `with_byte` |
 | `std::io` | `print`, `println` |
-| `std::core` | `assert`, `bool`, `None`, `NoneType`, `NoneError`, `Some`, `Option`, `Result`, `is_none`, `is_some`, `unwrap_or` |
+| `std::core` | `assert`, `bool`, `None`, `NoneType`, `NoneError`, `Some`, `Option`, `Result`, `Outcome`, `Exception` and subclasses, `#try`, `is_none`, `is_some`, `unwrap_or` |
 
 Both `None.is_none()` and `std::core::None.is_none()` return `true`.
 The [nullable patterns](language.md#nullable-values) `Some(x)` and `None`
 also work as `std::core::Some(x)` and `std::core::None`.
+
+Use `#try(int(text), ValueError)` or `int(text).#try(ValueError)` for
+[inline recovery](language.md#capturing-a-runtime-exception). The fully
+qualified form is `#std::core::try(int(text), std::core::ValueError)`.
+If a local alias is named `Outcome`, a manager can still use
+[`std::core::Outcome<E>`](language.md#handling-a-runtime-exception-in-exit).
 
 The same module can contain functions written in Goo. For example,
 `use std::iter::{sum, chunks};` imports a built-in and a Goo function.

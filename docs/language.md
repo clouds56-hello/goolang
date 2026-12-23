@@ -909,10 +909,10 @@ Use `with name = manager { ... }` to bind the result of `enter`.
 Use `with manager { ... }` when you only need the scope. Both forms
 call `exit` even if the block returns early.
 
-A Goo manager provides `enter(self)` and one of two exits.
-Use `exit(self) -> ()` for unconditional cleanup. Use
-[`exit(self, status: Result<(), E>) -> Result<(), F>`](#handling-a-failure-in-exit)
-when cleanup depends on the outcome or can fail.
+A Goo manager provides `enter(self)` and `exit`.
+Use `exit(self) -> ()` for unconditional cleanup. Give `exit` a
+[status parameter](#handling-a-failure-in-exit) of type `Result<(), E>`
+or `Outcome<E>` when it needs to handle failures.
 Use [protocol attributes](#protocol-methods) to give the methods
 domain names such as `open` and `close`.
 
@@ -1051,6 +1051,44 @@ any pending transfer and goes to the next enclosing handler or the
 function's `Result`. Return `status` unchanged to forward a failure
 when `E` and `F` match. An exit that takes only `self` always lets
 the pending transfer continue.
+
+#### Handling a runtime exception in exit
+
+If `E` includes `LookupError`, the hook receives `Err(e)` for a
+missing dictionary key or an invalid index. A division error skips
+that hook and continues to the next handler. A hook that accepts
+`Result<(), str>` never sees a successful status for a body that
+raised an exception.
+
+Use `Outcome<E>` to tell a checked failure from an exception, even
+when they carry the same type. For example, a transaction can commit
+only after success and translate both kinds of failure to a message.
+
+```rust
+struct Batch {}
+
+impl Batch {
+  fn enter(self) {}
+  fn exit(self, status: Outcome<str>) -> Result<(), str> {
+    match status {
+      Outcome::Success => { println("commit"); },
+      Outcome::Failure(reason) => Result::Err(reason),
+      Outcome::Exception(e) => Result::Err("failed with " + e.name),
+    }
+  }
+}
+
+fn step(n: i32) -> Result<(), str> {
+  with (Batch {}) {
+    if n < 0 { return Result::Err("negative"); }
+    println(12 / n);
+  }
+}
+```
+
+`step(0)` returns the error `"failed with ZeroDivisionError"`.
+Returning `Ok(())` from the hook would resume after `with`.
+Use `exit(self)` for cleanup that must also run during an interrupt.
 
 See [RFC 0301](../rfcs/0301-context-outcomes.md) for nesting and
 [Python contexts](python.md#use-a-python-context-manager) for host exceptions.

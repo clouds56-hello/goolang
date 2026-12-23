@@ -56,7 +56,8 @@ literal, as in `with (Stage { name: "probe" }) { measure(); }`.
 
 An exit method such as `fn exit(self) -> bool { true }` is rejected.
 Use `exit(self) -> ()` for cleanup. To handle errors, use
-`exit(self, status: Result<(), E>) -> Result<(), F>` as described in
+`exit(self, status: Result<(), E>) -> Result<(), F>` or a status of
+type `Outcome<E>` as described in
 [RFC 0301](0301-context-outcomes.md).
 
 ## Rules
@@ -77,8 +78,8 @@ Use `exit(self) -> ()` for cleanup. To handle errors, use
   binding is immutable. It shadows an outer name only after entry, so
   the manager expression can still read the outer value. `_ =` discards
   the result. The statement discards a successful final value and
-  propagates a final `Result` error. A successful entry always
-  schedules one exit on the saved manager. Reassigning
+  propagates a final `Result` error. A successful entry schedules
+  one exit for the outcomes the manager handles. Reassigning
   the source variable cannot redirect cleanup.
 - Call `exit` when execution leaves the block, with the lexical bindings
   of the header. Evaluate its defaults at exit. A cleanup-only exit
@@ -90,14 +91,15 @@ Use `exit(self) -> ()` for cleanup. To handle errors, use
 - A cleanup-only exit preserves the transfer. A status hook can
   suppress an error or replace a transfer with a new error. A body
   that always returns successfully also makes the statement return,
-  unless the hook can catch a Python exception.
+  unless the hook can catch a runtime exception.
   A failed entry skips its own
   exit. A returned `Option` or `Result` is an ordinary entry value.
   To propagate a factory error before entry, write `with x = open()!`.
 - A manager of type `PyObject` keeps [the Python protocol](0148-python-contexts.md)
   including exception suppression and possible fallthrough. Goo and
-  Python managers can nest. An escaping Python exception runs intervening
-  Goo exits before reaching an outer handler. A new exception from
+  Python managers can nest. An escaping exception runs intervening
+  cleanup-only exits and reaches the first matching status hook or
+  outer handler. A new exception from
   cleanup propagates in turn. Process termination and hard traps such
   as WebAssembly `unreachable` carry no portable unwinding guarantee.
 - In a package that imports Python, keep the previous `PyObject` hint

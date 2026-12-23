@@ -103,12 +103,14 @@ give the whole graph, including generated helpers.
   forward a known payload. `propagate_err` forwards the error even when
   caller and callee have different success types. A pair, list or nullable
   union with a similar layout supplies no evidence of a `Result`.
-6. A protected operation with a potential host exception uses `invoke`.
+6. A protected operation with a potential runtime exception uses `invoke`.
   The normal successor receives its result as a separate input, shown in
   square brackets. The unwind successor sees the earlier definitions.
   A returned `Err` takes the normal edge. Outside protected code, an
-  uncaught host exception leaves the function. `catch_python` selects
-  the handler for a Python `Exception` and relays other failures.
+  uncaught exception leaves the function. `catch F` selects the handler
+  for a matching [exception class or union](0304-runtime-exceptions.md)
+  and relays other failures. `catch_python` labels the same operation
+  for a binding that receives an untyped Python object.
 7. Successful Python entry activates the manager and supplies any binding.
   Return, break, continue, fallthrough and unwind route through each
   crossed cleanup. A Goo cleanup resumes the pending transfer after its

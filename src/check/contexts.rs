@@ -6,6 +6,25 @@ use super::*;
 mod transfers;
 pub(super) use transfers::{Handler, Transfer};
 
+// A status hook is a handler for exactly the outcomes it can represent.
+// A generic E by itself makes no promise to accept a runtime exception.
+fn exception_filter(status: &Ty) -> Option<Ty> {
+  match status.status_error() {
+    None => Some(Ty::Exception(goo_runtime::ExceptionKind::Exception)),
+    Some(ty @ (Ty::PyObject | Ty::Exception(_))) => Some(ty.clone()),
+    Some(Ty::Union(items)) if items.contains(&Ty::PyObject) => Some(Ty::PyObject),
+    Some(Ty::Union(items)) => {
+      let classes: Vec<_> = items
+        .iter()
+        .filter(|ty| matches!(ty, Ty::Exception(_)))
+        .cloned()
+        .collect();
+      (!classes.is_empty()).then(|| Ty::union(classes))
+    }
+    _ => None,
+  }
+}
+
 impl Builder<'_, '_> {
   pub(super) fn with_block(
     &mut self,
@@ -53,11 +72,9 @@ impl Builder<'_, '_> {
       .vars
       .get(hook.local_key().as_ref())
       .map(|v| &v.value.ty);
-    let status = self.exit_status(&value.ty, &hook, local)?.map(|ty| {
-      let ok = self.op(Op::Int(0));
-      let unit = self.op(Op::Unit);
-      self.value(ty, Op::Pack(vec![ok, unit]))
-    });
+    let status = self
+      .exit_status(&value.ty, &hook, local)?
+      .map(|ty| transfers::Status::initial(self, ty));
     // Resolve exit here, before the binding and any body-local imports.
     // Its arguments and defaults execute only when the scope is left.
     let (cleanup, exit) =
@@ -76,7 +93,9 @@ impl Builder<'_, '_> {
             "context manager `exit` must return None, found {}",
             exit.ty
           ))
-          .help("To handle a failure, accept Result<(), E> and return Result<(), F>."),
+          .help(
+            "To handle a failure, accept Result<(), E> or Outcome<E> and return Result<(), F>.",
+          ),
       );
     }
     let lower = |b: &mut Self| {
@@ -91,7 +110,7 @@ impl Builder<'_, '_> {
       return Ok(result.ty == Ty::Never);
     };
 
-    let error = status.ty.status_error().unwrap();
+    let error = status.ty.exit_input_error().unwrap();
     let success = self
       .ret
       .as_ref()
@@ -99,24 +118,28 @@ impl Builder<'_, '_> {
       .map_or(Ty::NoneType, |(ok, _)| ok.clone());
     let outer = self.ret.replace(Ty::result(success, error.clone()));
     let inference = self.inferred.as_mut().map(std::mem::take);
-    let caught_python =
-      *error == Ty::PyObject || matches!(error, Ty::Union(items) if items.contains(&Ty::PyObject));
-    let handler = Handler::new(self, status.reg);
+    let filter = exception_filter(&status.ty);
+    let handler = Handler::new(self, &status);
     let parent = self.handler.replace(handler);
     let block = self.region(lower);
     let handler = std::mem::replace(&mut self.handler, parent).unwrap();
-    let can_suppress = caught_python || handler.propagates || handler.returns_result;
+    let can_suppress = filter.is_some() || handler.propagates || handler.returns_result;
     self.ret = outer;
     let nested = std::mem::replace(&mut self.inferred, inference);
     let (body, result) = block?;
     if let (Some(outer), Some(nested)) = (&mut self.inferred, nested) {
       outer.merge_returns(*nested, span)?;
     }
-    let mut body = handler.protect(self, body);
-    if caught_python {
-      body = handler.catch_python(self, body, error, span)?;
+    let body = handler.protect(self, body);
+    if let Some(filter) = filter {
+      handler.catch_exceptions(self, body, filter, error, span)?;
+    } else {
+      self.code.extend(body);
     }
-    self.emit(Inst::Finally(body, cleanup));
+    // protect() redirected checked failures and outward transfers here.
+    // Unmatched exceptions unwind past this code. Calling exit from a
+    // finally would incorrectly report a successful transaction.
+    self.code.extend(cleanup);
     self.forward_result(&exit, span).map_err(|mut error| {
       error.message = format!("context manager `exit`: {}", error.message);
       error

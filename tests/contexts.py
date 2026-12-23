@@ -150,6 +150,10 @@ def check_outcomes(api):
     assert exc is failure
   else:
     raise AssertionError("a str hook intercepted a Python exception")
+  # A str status cannot represent this exception. Reporting success
+  # could cause a transaction to commit while its body unwinds.
+  assert events == []
+  assert api.preserve_python(lambda: 7, events.append) == 7
   assert events == ["cleanup"]
   events.clear()
 
@@ -176,7 +180,23 @@ def check_outcomes(api):
     pass
   else:
     raise AssertionError("a Python interrupt was suppressed")
-  assert len(events) == 2
+  assert events == ["enter"]
+  events.clear()
+
+  for raised, expected in [(False, "checked"), (True, "raised")]:
+    assert api.separate(fail, events.append, raised) == -1
+    assert events == [(expected, failure)]
+    events.clear()
+  assert api.separate(lambda: 7, events.append, True) == 7
+  assert events == ["success"]
+  events.clear()
+  try:
+    api.separate(interrupt, events.append, True)
+  except KeyboardInterrupt:
+    pass
+  else:
+    raise AssertionError("Outcome suppressed an interrupt")
+  assert events == []
   assert sys.exception() is prior
 
 

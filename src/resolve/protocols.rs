@@ -3,8 +3,7 @@
 
 use super::*;
 
-const EXIT_STATUS: &str =
-  "protocol `exit` with a status requires `(self, status: Result<(), E>) -> Result<(), F>`";
+const EXIT_STATUS: &str = "protocol `exit` with a status requires a `Result<(), E>` or `Outcome<E>` input and a `Result<(), F>` return";
 
 pub(super) fn check(
   role: &Ident,
@@ -50,7 +49,7 @@ pub(super) fn check(
   let expected = match name {
     "enter" => None,
     "exit" if sig.required() == 2 => {
-      if sig.params[1].status_error().is_none() {
+      if sig.params[1].exit_input_error().is_none() {
         return Err(span.error(EXIT_STATUS));
       }
       return Ok(());

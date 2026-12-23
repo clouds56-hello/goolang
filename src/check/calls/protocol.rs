@@ -36,7 +36,7 @@ impl<'p> Builder<'p, '_> {
           if status {
             return ty.status_error().is_some()
               && matches!(substitute(&sig.params[1], &bound, name.span),
-                Ok(Some(input)) if input.status_error().is_some());
+                Ok(Some(input)) if input.exit_input_error().is_some());
           }
           valid(&ty)
         })
@@ -71,7 +71,7 @@ impl<'p> Builder<'p, '_> {
           })?;
           // An unrelated two-argument overload must not hide a normal
           // cleanup hook. Prefer a status hook when both forms exist.
-          if targets.choices.len() > 1 && input.status_error().is_none() {
+          if targets.choices.len() > 1 && input.exit_input_error().is_none() {
             continue;
           }
           if status.as_ref().is_some_and(|ty| *ty != input) {
@@ -92,13 +92,13 @@ impl<'p> Builder<'p, '_> {
     };
     if status
       .as_ref()
-      .is_some_and(|ty| ty.status_error().is_none())
+      .is_some_and(|ty| ty.exit_input_error().is_none())
     {
       return Err(
         name
           .span
-          .error("context manager `exit` must accept a Result<(), E> status")
-          .help("Use `exit(self) -> ()` or `exit(self, status: Result<(), E>) -> Result<(), F>`."),
+          .error("context manager `exit` must accept a Result<(), E> status or Outcome<E>")
+          .help("Use `exit(self) -> ()` for cleanup or return `Result<(), F>` from a status hook."),
       );
     }
     Ok(status)

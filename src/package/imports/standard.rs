@@ -132,17 +132,18 @@ impl Scopes {
     }
     // Imported operations need a distinct key even if a function in the
     // caller's package has the same spelling. Re-exports keep this key.
-    let ty = self.builtins.contains(name);
+    let ty = crate::resolve::prelude_type_key(name)
+      .or_else(|| self.builtins.contains(name).then_some(name));
     Ok(Some(Target::Declaration(Definition {
-      key: if ty {
-        name.into()
+      key: if let Some(key) = ty {
+        key.into()
       } else {
         format!("$prelude::{name}").into()
       },
       span: member.span,
       public: true,
       origin: unit,
-      kind: if ty {
+      kind: if ty.is_some() {
         DefinitionKind::Type
       } else {
         DefinitionKind::Value

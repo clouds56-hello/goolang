@@ -159,6 +159,27 @@ pub fn preserve_python(call: PyObject, observe: PyObject) -> Result<i32, str> {
   with (Typed { observe }) { return i32(call()); }
 }
 
+struct Report { observe: PyObject }
+
+impl Report {
+  fn enter(self) {}
+  fn exit(self, status: Outcome<Exception>) -> Result<(), str> {
+    match status {
+      Outcome::Success => { self.observe("success"); },
+      Outcome::Failure(e) => { self.observe(("checked", e)); },
+      Outcome::Exception(e) => { self.observe(("raised", e)); },
+    }
+  }
+}
+
+pub fn separate(call: PyObject, observe: PyObject, raised: bool) -> Result<i32, str> {
+  with (Report { observe }) {
+    if raised { return i32(call()); }
+    return #try(i32(call()))!;
+  }
+  -1
+}
+
 struct Stage { record: PyObject, id: i32 }
 
 impl Stage {

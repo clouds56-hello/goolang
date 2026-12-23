@@ -95,8 +95,11 @@ fallback with `unwrap_or`.
   exception to either manager.
 - Python exports, bound methods and callbacks apply [RFC 0187](0187-python-result-errors.md)
   to the outer result automatically. A generated stub shows the success
-  type. A checked Python binding or `PyObject::attempt` still determines
-  where an incoming Python exception becomes a checked Goo failure.
+  type. A checked Python binding, `PyObject::attempt`, a matching
+  status hook or [`#try`](0304-runtime-exceptions.md) can capture an
+  incoming Python exception. Immediate `#try(read(path)!)!` can
+  forward a compatible checked failure through the protected region
+  without building a temporary pair.
 - Wasm, native Goo calls and C interfaces keep the tagged value
   convention. A native Python extension applies the same public
   conversion as a bytecode module.
