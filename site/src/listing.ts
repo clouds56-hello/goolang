@@ -81,6 +81,15 @@ function operation(op: unknown) {
   return name + " " + operands;
 }
 
+function exceptionFilter(type: unknown): string {
+  if (type === "PyObject") return "Exception";
+  if (type && typeof type === "object") {
+    if ("Exception" in type) return String(type.Exception);
+    if ("Union" in type && Array.isArray(type.Union)) return type.Union.map(exceptionFilter).join(" | ");
+  }
+  return value(type);
+}
+
 function block(items: unknown[], indent: string): string {
   return items.map(item => {
     if (!item || typeof item !== "object") return indent + value(item);
@@ -97,8 +106,9 @@ function block(items: unknown[], indent: string): string {
         return indent + "With " + (args[1] === null ? "" : `v${args[1]} = `) + `v${args[0]}` + nested(args[2]);
       case "Finally":
         return indent + "Try" + nested(args[0]) + " Finally" + nested(args[1]);
-      case "TryPython":
-        return indent + "TryPython" + nested(args.body) + ` Catch v${args.error}` + nested(args.handler);
+      case "Catch":
+        return indent + "Try" + nested(args.body) +
+          ` Catch v${args.error}: ${exceptionFilter(args.filter)}` + nested(args.handler);
       default:
         return indent + operation(item);
     }

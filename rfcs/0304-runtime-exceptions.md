@@ -13,8 +13,9 @@ locally, including from exceptions raised while evaluating arguments.
 
 ## Guide
 
-This reader handles missing settings and malformed integers separately.
-Its caller can continue when one setting fails.
+This [reader](../site/examples/exceptions.goo) handles missing settings
+and malformed integers separately. Its caller can continue when one
+setting fails.
 
 ```rust
 fn read(settings: dict<str, str>, key: str) -> Result<int, KeyError | ValueError> {

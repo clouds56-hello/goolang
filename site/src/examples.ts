@@ -34,6 +34,7 @@ export const examples: Definition[] = [
   ["nullable", "Nullable values", "Types", "Check None directly and use ?. to greet a user only when a name is available.", "language/#nullable-values"],
   ["propagation", "Returning a failure", "Types", "Compare two uses of n! + 1. Select advance to see its inferred Result in HIR and RAISE_VARARGS in Python bytecode.", "language/#propagating-a-failure"],
   ["saved_result", "Saving a result", "Types", "Choose delayed in MIR and find the print before branch_result. Switch to Bytecode to see when Python raises the saved failure.", "language/#saving-a-result"],
+  ["exceptions", "Catching exceptions", "Types", "Read a setting and distinguish a missing key from an invalid number. Select read in MIR to see both operations share one handler.", "language/#capturing-a-runtime-exception"],
   ["context_outcomes", "Handling a failed batch", "Types", "Commit a batch, skip an empty one and turn a negative size into a message. Inspect step in HIR to see the exit hook.", "language/#handling-a-failure-in-exit"],
   ["transparent", "Transparent enums", "Types", "Pass strings, bytes and None directly to an enum, then match its named variants.", "language/#transparent-enums"],
   ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],

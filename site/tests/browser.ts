@@ -287,6 +287,15 @@ async function testMir(page: Page) {
   await page.selectOption("#format", "steps");
   assert.equal(await finish(page), listing);
 
+  await page.goto(root + "playground/?example=exceptions&tab=mir");
+  await finish(page);
+  await page.selectOption("#function", { label: "read" });
+  assert.match(await finish(page), /invoke dict\.index[\s\S]*catch KeyError \| ValueError/);
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /Catch v\d+: KeyError \| ValueError/);
+  await page.click("#tab-output");
+  assert.match(await finish(page), /size 16\ncount invalid\nport missing/);
+
   await page.goto(root + "playground/?example=saved_result&tab=mir");
   await finish(page);
   await page.selectOption("#function", { label: "delayed" });

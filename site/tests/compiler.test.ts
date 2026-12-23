@@ -108,6 +108,21 @@ test("a saved Result keeps intervening work on success and checked failure", asy
   }
 });
 
+test("inline capture shows one typed handler for lookup and parsing in every view", async () => {
+  const source = await Bun.file(new URL("../examples/exceptions.goo", import.meta.url)).text();
+  const data = checked(source);
+  expect(await run(data)).toBe("size 16\ncount invalid\nport missing\n");
+  const declaration = data.hir.functions.findIndex(fn => fn.name === "read");
+  const tree = typedTree(data.hir, declaration);
+  const row = tree.find(row => row.text.includes("Catch KeyError | ValueError"));
+  expect(row?.text).toContain("Result<int, KeyError | ValueError>");
+  expect(source.slice(row?.span?.start, row?.span?.end)).toBe("int(settings[key]).#try(KeyError | ValueError)");
+  const index = data.ir.functions.findIndex(fn => fn.name === "read");
+  expect(instructions(data.ir, index)).toMatch(/Try \{[\s\S]*Catch v\d+: KeyError \| ValueError \{/);
+  expect(data.mir[index]).toMatch(/invoke dict\.index .* unwind (bb\d+)[\s\S]*catch KeyError \| ValueError[\s\S]*invoke to_int .* unwind \1/);
+  expect(data.bytecode.find(fn => fn.name === "read")?.body).toContain("CHECK_EXC_MATCH");
+});
+
 test("a Goo manager consumes a Result tail and exposes the selected exit in HIR", async () => {
   const source = await Bun.file(new URL("../examples/context_outcomes.goo", import.meta.url)).text();
   const data = checked(source);
@@ -119,7 +134,8 @@ test("a Goo manager consumes a Result tail and exposes the selected exit in HIR"
   expect(exit?.text).toContain("Result<None, str>");
   expect(exit?.text).toContain("Batch::finish");
   const index = data.ir.functions.findIndex(fn => fn.name === "step");
-  expect(instructions(data.ir, index)).toContain("Finally");
+  expect(data.mir[index]).toMatch(/call @check_size[\s\S]*branch_result[\s\S]*call @Batch::finish/);
+  expect(instructions(data.ir, index)).not.toContain("Finally");
 });
 
 test("HIR distinguishes additions and retains the original source spans", () => {

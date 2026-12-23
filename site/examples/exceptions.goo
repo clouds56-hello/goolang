@@ -1,0 +1,14 @@
+fn read(settings: dict<str, str>, key: str) -> Result<int, KeyError | ValueError> {
+  int(settings[key]).#try(KeyError | ValueError)
+}
+
+fn main() {
+  let settings = {"size": "16", "count": "many"};
+  for key in ["size", "count", "port"] {
+    match read(settings, key) {
+      Result::Ok(n) => println(key, n),
+      Result::Err(_: KeyError) => println(key, "missing"),
+      Result::Err(_: ValueError) => println(key, "invalid"),
+    }
+  }
+}
