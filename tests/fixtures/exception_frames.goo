@@ -14,3 +14,8 @@ pub fn recover(depth: i32, divisor: float) -> float {
   let result = selective(depth, divisor).#try(ArithmeticError);
   result.unwrap_or(saved[0])
 }
+
+pub fn echo_error(error: Exception) -> Exception {
+  assert(error is Exception);
+  error
+}

@@ -53,6 +53,7 @@ fn exceptions_unwind_recursive_roots_and_float_export_frames() {
     const assert = require("node:assert/strict");
     const mod = new WebAssembly.Module(require("node:fs").readFileSync("program.wasm"));
     const api = new WebAssembly.Instance(mod).exports;
+    assert.equal(api.echo_error(1), 1);
     for (let i = 0; i < 16; i++) {
       assert.equal(api.recover(64, 0), 42);
       assert.throws(() => api.selective(64, 0), WebAssembly.RuntimeError);

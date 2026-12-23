@@ -139,6 +139,12 @@ A “bad magic number” error usually means the bytecode and interpreter versio
 
 The `.wasm` artifact is a wasm32 module. `goo run` uses Bun, falling back to Node.js when Bun is absent. Set `GOO_JS=node` to choose Node.js. A module containing reachable output imports `wasi_snapshot_preview1.fd_write`. Pure computation has no imports.
 
+Modules with a reachable `#try` or cleanup use WebAssembly exception
+handling (`try_table`). Goo uses a private tag while unwinding between
+functions. An unhandled Goo exception becomes a trap at the export
+boundary. [Inline capture](language.md#capturing-a-runtime-exception)
+does not intercept arbitrary exceptions thrown by JavaScript imports.
+
 Reachable argument and environment lookups independently import
 `goo.argument` and `goo.environment`. The [CLI host](../src/wasm/run.js)
 shows how to provide both. Each function takes three `i32` values and
@@ -184,6 +190,7 @@ These layouts describe the prototype. Prefer scalar public signatures for hosts 
 | Goolang | WebAssembly | CPython |
 | --- | --- | --- |
 | `PyObject` | Requires a Python host | Original Python object reference |
+| `Exception` and subclasses | [Class code](../runtime/src/exception.rs) in one word | Original exception object |
 | [Python `Iterator<T>`](python.md#keep-python-iterator-items-typed) | Requires a Python host | Original iterator with each item checked when Goo consumes it in a loop |
 | `i32` | Signed word | `int` |
 | `int` | Pointer to byte count then signed, little-endian two's complement bytes | `int` |

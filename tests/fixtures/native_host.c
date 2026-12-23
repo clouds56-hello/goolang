@@ -7,6 +7,7 @@ extern int32_t goo_const_LIMIT(void);
 extern int32_t goo_fn_add(int32_t, int32_t);
 extern double goo_fn_twice(double);
 extern double goo_fn_recover(int32_t, double);
+extern uint32_t goo_fn_echo_error(uint32_t);
 extern bool goo_fn_negate(bool);
 extern bool goo_fn_has_inputs(void);
 extern uint32_t goo_fn_describe(int32_t);
@@ -27,6 +28,7 @@ int main(void) {
   assert(goo_fn_negate(false));
   assert(goo_fn_has_inputs());
   assert(goo_fn___goo_636166c3a9() == 5);
+  assert(goo_fn_echo_error(1) == 1);
 
   for (int i = 0; i < 16; ++i) {
     assert(goo_fn_recover(64, 0.0) == 42.0);

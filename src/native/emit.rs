@@ -454,7 +454,7 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
   }
   match result {
     Ty::NoneType => (),
-    Ty::I32 | Ty::Bool => out.push_str("  return result;\n"),
+    Ty::I32 | Ty::Bool | Ty::Exception(_) => out.push_str("  return result;\n"),
     Ty::Float => out.push_str("  return unbox_float(result);\n"),
     _ => out.push_str("  return gc_pin(result);\n"),
   }

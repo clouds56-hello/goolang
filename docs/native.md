@@ -156,6 +156,7 @@ The ABI is experimental.
 | `i32` | `int32_t` |
 | `bool` | `bool` from `<stdbool.h>` |
 | `float` | `double` |
+| `Exception` and subclasses | `uint32_t` [class code](../runtime/src/exception.rs) |
 | `None` | `uint32_t` with value zero |
 | `()` | `void` result or a zero word in a parameter slot |
 | Other managed values | `uint32_t` handle |
@@ -177,8 +178,10 @@ machine pointer is invalid.
   returns the number of blocks freed. `uint32_t goo_live(void)` counts blocks.
 - `void goo_reset(void)` invalidates all existing handles. Use each handle
   on its original thread and in its defining library. A stale handle may
-  be reassigned. Supply trusted, well-formed arguments. A Goo trap
-  terminates the process, including a C host.
+  be reassigned. Supply trusted, well-formed arguments. Handle
+  [runtime exceptions](language.md#capturing-a-runtime-exception)
+  inside Goo. An uncaught exception or a trap terminates the process,
+  including a C host.
 
 The [C fixture](../tests/fixtures/native_host.c) exercises the calling
 convention, host input buffers and result lifetimes.
