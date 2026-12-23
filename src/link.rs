@@ -133,7 +133,7 @@ fn python_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
   walk(&mut function.body, &mut |inst| {
     if let Inst::Set(_, Op::Python(op)) = inst {
       match op.as_ref() {
-        PythonOp::Checked { ty, .. } => include(ty, imports),
+        PythonOp::Checked { ty, .. } | PythonOp::Dictionary { ty, .. } => include(ty, imports),
         PythonOp::Imported(path) => {
           imports.insert(path.clone());
         }

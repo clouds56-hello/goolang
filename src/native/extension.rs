@@ -44,6 +44,7 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
 
 struct Inputs {
   converters: BTreeMap<Ty, usize>,
+  dictionaries: BTreeMap<Ty, usize>,
   callables: callables::Inputs,
 }
 
@@ -68,9 +69,11 @@ impl Inputs {
           )
         }
       }
-      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => python::snapshot(ty, |item, value| {
-        format!("{}({value})", self.converter(out, item))
-      }),
+      Ty::List(_) | Ty::Tuple(_) | Ty::Dict(..) => {
+        python::snapshot(ty, self.dictionaries.contains_key(ty), |item, value| {
+          format!("{}({value})", self.converter(out, item))
+        })
+      }
       _ => String::new(),
     };
     let id = self.converters.len();
@@ -84,6 +87,9 @@ impl Inputs {
     if let Some(check) = python::instance("arg", ty, &format!("expected {ty}")) {
       writeln!(out, "  return {check};\n}}").unwrap();
       return name;
+    }
+    if let Some(id) = self.dictionaries.get(ty) {
+      writeln!(out, "  if (Py_IS_TYPE(arg, (PyTypeObject *)dictionary_class({id}))) return shared_hold(Py_NewRef(arg), {id});").unwrap();
     }
     let check = match ty {
       Ty::Union(_) | Ty::PyObject => None,
@@ -134,6 +140,7 @@ pub(super) fn generate(
 ) {
   let mut inputs = Inputs {
     converters: BTreeMap::new(),
+    dictionaries: conversions.dictionaries.clone(),
     callables,
   };
   let mut methods = String::from("static PyMethodDef methods[] = {\n");

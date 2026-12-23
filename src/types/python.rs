@@ -10,6 +10,22 @@ static MAPPING: LazyLock<TypeName> = LazyLock::new(|| "collections.abc.Mapping".
 static DICT: LazyLock<TypeName> = LazyLock::new(|| "builtins.dict".into());
 
 impl Ty {
+  // Only use Python storage when both hosts can read an entry back with
+  // the same representation. In particular, a tagged Goo union is not
+  // the untagged value that Python callers see.
+  pub(crate) fn shared_dictionary(&self) -> bool {
+    fn field(ty: &Ty) -> bool {
+      match ty {
+        Ty::Dict(..) => ty.shared_dictionary(),
+        Ty::Tuple(fields) => fields.iter().all(field),
+        Ty::List(item) => field(item),
+        Ty::ByteArray => true,
+        _ => ty.python_reference() || ty.scalar().is_some(),
+      }
+    }
+    matches!(self, Ty::Dict(k, v) if k.scalar().is_some() && field(v))
+  }
+
   pub(crate) fn python_mapping(key: Self, value: Self) -> Self {
     Self::PythonMapping(Box::new(key), Box::new(value))
   }

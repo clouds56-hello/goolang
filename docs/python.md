@@ -260,13 +260,13 @@ with `goo check -t wasm`. See [RFC 0284](../rfcs/0284-unannotated-python-functio
   Python's length operation use `use python::builtins as py;` and
   `int(py::len(obj))`.
 - Calls evaluate the callable first, then positional arguments, then
-  keyword values in written order. The bytecode target passes primitives,
-  containers, tuples and Python objects directly, except when it needs to
-  [remove union tags](#handle-optional-and-union-values). Foreign code must
-  preserve the declared types of mutable Goo collections. Keep a mutable
-  Python collection as a `PyObject` when its element types can change.
-  The native executable passes Goo containers as snapshots. On both
-  targets, a `PyObject` retains identity. Use `py::list([1, 2])` with
+  keyword values in written order. Both hosts preserve the identity of
+  Python objects and [shareable Goo dictionaries](#share-a-goo-dictionary-with-python).
+  The native executable converts other Goo containers to snapshots.
+  Bytecode can reuse containers when no conversion is required. Python
+  code must preserve the element types of any Goo lists it receives.
+  Both hosts [remove union tags](#handle-optional-and-union-values).
+  Use `py::list([1, 2])` with
   `use python::builtins as py;` to share a mutable Python list.
   Wrap a Goo function with [`PyObject::callback`](#pass-a-goo-callback-to-python).
   Convert record fields explicitly to a tuple or a dictionary.
@@ -2128,6 +2128,46 @@ as `[str]`. For a generated row of token IDs the binding
 the host. Keep batches on the original device when a tensor operation
 can use them directly. See [RFC 0194](../rfcs/0194-python-sequence-results.md).
 
+## Share a Goo dictionary with Python
+
+Pass a dictionary directly when Python needs to record its progress.
+Here `worker.py` increments the same counter that Goo reads.
+
+```python
+def step(state: dict[str, int]):
+  assert isinstance(state, dict)
+  state["steps"] += 1
+```
+
+```rust
+use python::worker;
+
+fn main() {
+  let state: dict<str, int> = {"steps": 0};
+  worker::step(state);
+  println(state["steps"]);
+}
+```
+
+Both Python hosts print `1`. Python can keep a reference and edit the
+same table later. Assignment, `update`, `setdefault` insertion and `|=`
+check keys and values. For example, `state["steps"] = True` raises
+`TypeError`. A bulk update may already have inserted valid entries.
+Calling `dict.__setitem__` directly can skip the write check. Goo
+checks lookups and entry iteration before using the result.
+
+The object is a `dict` subclass. Libraries that require
+`type(state) is dict` can reject it. Use `dict(state)` in Goo for an
+independent table. `state.insert("steps", 2)` also returns a new table
+and leaves the previous one alone.
+
+All Goo dictionary keys work. Values can be scalars, Python references,
+byte arrays, tuples, lists or further shareable dictionaries. A typed
+Goo list or byte array is copied and checked as a field. A Python
+reference stays live. Dictionaries with other supported values, such
+as sets, cross through snapshot conversion. See
+[RFC 0305](../rfcs/0305-shared-python-dictionaries.md).
+
 ## Check string dictionaries
 
 A Python record with a shared value type can use `dict<str, T>`.
@@ -2172,11 +2212,10 @@ for a snapshot of dynamic fields.
   lists and byte arrays become independent snapshots. `PyObject`
   values remain references to the original Python objects.
 - Ordinary exports use [parameter conversions](#check-list-and-tuple-inputs),
-  including `i32` wrapping. Bytecode preserves unchanged containers
-  and copies paths to wrapped values. Extensions take snapshots.
-  Even if the original object is reused, checking all entries costs
-  time and temporary storage. Previously unchecked malformed values
-  in bytecode string dictionaries now raise `TypeError` on entry.
+  including `i32` wrapping. In a package using Python, a plain Python
+  dictionary becomes a checked Goo table on both hosts. A matching
+  Goo dictionary from the same module keeps its identity. Checking all
+  entries in a plain dictionary costs time and temporary storage.
 
 See [RFC 0199](../rfcs/0199-python-dictionaries.md) and the
 [shared record checks](../tests/fixtures/python_dictionaries.py).

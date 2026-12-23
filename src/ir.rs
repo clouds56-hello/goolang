@@ -79,7 +79,9 @@ impl Program {
           Inst::Set(_, Op::ExceptionIs(_, kind)) => {
             classes.insert(*kind);
           }
-          Inst::Set(_, Op::Python(op)) if let PythonOp::Checked { ty, .. } = op.as_ref() => {
+          Inst::Set(_, Op::Python(op))
+            if let PythonOp::Checked { ty, .. } | PythonOp::Dictionary { ty, .. } = op.as_ref() =>
+          {
             include(ty, classes);
           }
           Inst::If(_, a, b) | Inst::Finally(a, b) => {
@@ -164,6 +166,11 @@ pub struct PythonArg {
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum PythonOp {
+  /// Construct a typed dictionary directly in its shared CPython storage.
+  Dictionary {
+    entries: Reg,
+    ty: Ty,
+  },
   /// Adapt a Goo value at an unannotated Python parameter or result.
   BoxValue(PythonArg),
   Imported(String),

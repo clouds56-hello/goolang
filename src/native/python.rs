@@ -9,6 +9,8 @@ use goo_runtime::Kind;
 use ops::escape;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod dictionaries;
+
 pub(super) fn configure(command: &mut Command, extension: bool) -> Result<(), String> {
   let config = env::var_os("GOO_PYTHON_CONFIG")
     .or_else(|| {
@@ -151,8 +153,14 @@ pub(super) fn union_input(
   body
 }
 
-pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
+pub(super) fn imports(
+  out: &mut String,
+  paths: &BTreeSet<String>,
+  conversions: &mut Conversions,
+  dictionaries: &BTreeSet<Ty>,
+) -> Result<(), String> {
   out.push_str(include_str!("python.c"));
+  conversions.prepare_dictionaries(out, dictionaries)?;
   out.push_str("static void py_imports(void) {\n");
   for path in paths {
     let full = escape(path.as_bytes());
@@ -168,13 +176,21 @@ pub(super) fn imports(out: &mut String, paths: &BTreeSet<String>) {
       writeln!(out, "  py_bind({full}, {full}, NULL);").unwrap();
     }
   }
+  if !conversions.dictionaries.is_empty() {
+    out.push_str("  load_dictionaries();\n");
+  }
   out.push_str("}\n");
+  Ok(())
 }
 
 // Both extension arguments and typed results take independent snapshots.
 // Freeze the entries before a conversion can trigger a Python finalizer.
 // Each nested object stays rooted through subsequent Goo allocations.
-pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) -> String {
+pub(super) fn snapshot(
+  ty: &Ty,
+  pending: bool,
+  mut convert: impl FnMut(&Ty, &str) -> String,
+) -> String {
   match ty {
     Ty::List(_) | Ty::Dict(..) => {
       // A native dictionary is an ordered list of key/value pairs.
@@ -189,6 +205,11 @@ pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) ->
         _ => unreachable!(),
       };
       let field = convert(&item, &format!("{kind}_GET_ITEM(items, i)"));
+      let result = if pending {
+        "pending_dictionary(result)"
+      } else {
+        "result"
+      };
       format!(
         "  PyObject *items = checked({snapshot}(arg));
   W n = checked_size({kind}_GET_SIZE(items));
@@ -198,7 +219,7 @@ pub(super) fn snapshot(ty: &Ty, mut convert: impl FnMut(&Ty, &str) -> String) ->
   drop(items);
   W result = root[0];
   gc_leave();
-  return result;\n"
+  return {result};\n"
       )
     }
     Ty::Tuple(fields) => {
@@ -229,6 +250,15 @@ impl Conversions {
     call: &str,
     function: &Function,
   ) {
+    // A shared dictionary nested in the result can allocate a managed
+    // handle during conversion. Keep the entire return value reachable
+    // until the Python entry guard releases the heap.
+    let call = if self.dictionaries.is_empty() {
+      call
+    } else {
+      writeln!(out, "  W *returned = gc_enter(1);\n  returned[0] = {call};").unwrap();
+      "returned[0]"
+    };
     let Some(error) = function.python_result().1 else {
       writeln!(out, "  return {converter}({call});").unwrap();
       return;
@@ -321,7 +351,8 @@ pub(super) fn keyword_dispatch(
 
 #[derive(Default)]
 pub(super) struct Conversions {
-  ids: BTreeMap<Ty, usize>,
+  ids: BTreeMap<(Ty, bool), usize>,
+  pub(super) dictionaries: BTreeMap<Ty, usize>,
   checked_results: bool,
   result_converters: BTreeMap<Ty, usize>,
   pub definitions: String,
@@ -330,7 +361,7 @@ pub(super) struct Conversions {
 impl Conversions {
   pub fn callback(&mut self, out: &mut String, id: usize, f: &Function) {
     let (output, _) = f.python_result();
-    let result = self.converter(output);
+    let result = self.convert(output, true);
     writeln!(
       out,
       "static PyObject *adapter_body_{id}(PyObject *state, PyObject *args) {{
@@ -385,10 +416,21 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
   /// Children precede their parent. Goo nominal types cannot appear in
   /// arguments, so these fully specialized definitions are acyclic.
   pub(super) fn converter(&mut self, ty: &Ty) -> String {
-    if let Some(id) = self.ids.get(ty) {
+    self.convert(ty, false)
+  }
+
+  // Callback returns and dynamic aggregate conversions promise their
+  // caller an independent snapshot, even for captured dictionaries.
+  fn convert(&mut self, ty: &Ty, snapshot: bool) -> String {
+    let snapshot = snapshot && !self.dictionaries.is_empty();
+    let key = (ty.clone(), snapshot);
+    if let Some(id) = self.ids.get(&key) {
       return format!("to_py_{id}");
     }
-    let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
+    let children = ty
+      .parts()
+      .map(|t| self.convert(t, snapshot))
+      .collect::<Vec<_>>();
     let body = match ty {
       ty if ty.python_reference() => "return checked(Py_NewRef(py_get(value)));".into(),
       Ty::NoneType => "return checked(Py_NewRef(Py_None));".into(),
@@ -403,6 +445,13 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       Ty::ByteArray => "return py_buffer(value, false);".into(),
       Ty::MemoryView => "return py_view(value);".into(),
       Ty::List(_) => format!("return py_list(value, {});", children[0]),
+      Ty::Dict(..) if !snapshot && self.dictionaries.contains_key(ty) => {
+        format!("return shared_export(value, {});", self.dictionaries[ty])
+      }
+      Ty::Dict(..) if !self.dictionaries.is_empty() => format!(
+        "return snapshot_dictionary(value, {}, {});",
+        children[0], children[1]
+      ),
       Ty::Dict(..) => format!("return py_dict(value, {}, {});", children[0], children[1]),
       Ty::Set(_, frozen) => format!("return py_set(value, {}, {frozen});", children[0]),
       Ty::Union(_) => {
@@ -433,7 +482,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       _ => unreachable!("the checker rejects this Python argument type"),
     };
     let id = self.ids.len();
-    self.ids.insert(ty.clone(), id);
+    self.ids.insert(key, id);
     let name = format!("to_py_{id}");
     writeln!(
       self.definitions,
@@ -444,6 +493,11 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
   }
 
   fn checked_result(&mut self, value: u32, ty: &Ty, message: &str) -> String {
+    self.require_results();
+    self.result_value(&format!("py_get(r[{value}])"), ty, message)
+  }
+
+  fn require_results(&mut self) {
     if !self.checked_results {
       writeln!(
         self.definitions,
@@ -454,14 +508,13 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       self.definitions.push_str(include_str!("results.c"));
       self.checked_results = true;
     }
-    self.result_value(&format!("py_get(r[{value}])"), ty, message)
   }
 
   fn result_sequence(&mut self, ty: &Ty) -> String {
     if let Some(id) = self.result_converters.get(ty) {
       return format!("result_sequence_{id}");
     }
-    let body = snapshot(ty, |item, value| {
+    let body = snapshot(ty, false, |item, value| {
       self.result_value(value, item, &format!("expected {item} in Python container"))
     });
     let id = self.result_converters.len();
@@ -509,6 +562,13 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     if let Some(check) = instance(value, ty, message) {
       return check;
     }
+    if let Some(&id) = self.dictionaries.get(ty) {
+      let snapshot = self.result_sequence(ty);
+      return format!(
+        "shared_result({value}, {id}, {snapshot}, {})",
+        escape(message.as_bytes())
+      );
+    }
     let sequence;
     let (class, convert) = match ty {
       Ty::PyObject => return format!("py_hold(Py_NewRef({value}))"),
@@ -555,10 +615,11 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
 
   pub fn expression(&mut self, op: &PythonOp, last: &mut Vec<Reg>) -> String {
     match op {
+      PythonOp::Dictionary { entries, ty } => self.dictionary(*entries, ty),
       PythonOp::BoxValue(arg) => {
         format!(
           "py_hold(transfer({}(r[{}])))",
-          self.converter(&arg.ty),
+          self.convert(&arg.ty, !arg.ty.shared_dictionary()),
           arg.reg
         )
       }

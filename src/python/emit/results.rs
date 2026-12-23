@@ -7,12 +7,17 @@ impl Transfer {
     match self {
       Self::FromPython => format!("$result.{ty}"),
       Self::ToPython => format!("$snapshot.{ty}"),
+      Self::Argument => format!("$argument.{ty}"),
     }
   }
 
   fn needs_conversion(self, ty: &Ty) -> bool {
     match self {
       Self::FromPython => *ty != Ty::PyObject,
+      Self::Argument => match ty {
+        Ty::List(_) | Ty::Tuple(_) => ty.parts().any(|part| self.needs_conversion(part)),
+        _ => ty.shared_dictionary(),
+      },
       Self::ToPython => match ty {
         Ty::List(_) | Ty::Dict(..) | Ty::Set(_, false) | Ty::ByteArray | Ty::MemoryView => true,
         Ty::Union(_) => ty.has_python_union(),
@@ -31,11 +36,13 @@ impl Builder {
         continue;
       }
       let mut f = Builder::new(self.asm.version, &name, 1, 1, false);
+      f.dictionaries = self.dictionaries.clone();
       match way {
         Transfer::FromPython => {
           f.python_result(0, ty, &format!("expected {ty} in Python container"));
         }
         Transfer::ToPython => f.snapshot(0, ty),
+        Transfer::Argument => f.share_dictionaries(0, ty),
       }
       f.asm.op(ReturnValue, 0);
       self.link_python_results(&f)?;
@@ -55,18 +62,36 @@ impl Builder {
   }
 
   pub(super) fn python_argument(&mut self, arg: &crate::ir::PythonArg) {
-    if arg.ty.has_python_union() {
+    if arg.ty.has_python_union() || (matches!(arg.ty, Ty::Dict(..)) && !arg.ty.shared_dictionary())
+    {
       self.snapshot(arg.reg, &arg.ty);
+    } else if self.contains_shared_dictionary(&arg.ty) {
+      self.share_dictionaries(arg.reg, &arg.ty);
     } else {
       self.load(arg.reg);
     }
   }
 
+  pub(in crate::python) fn contains_shared_dictionary(&self, ty: &Ty) -> bool {
+    !self.dictionaries.is_empty() && Transfer::Argument.needs_conversion(ty)
+  }
+
+  pub(in crate::python) fn share_dictionaries(&mut self, value: Reg, ty: &Ty) {
+    if matches!(ty, Ty::Dict(..)) {
+      self.bind_dictionary(value, ty);
+      self.load(value);
+    } else {
+      // Match the native host's aggregate conversion. Concrete checks
+      // bind dictionaries made by a generic function even inside a list.
+      self.convert_sequence(value, ty, Transfer::Argument);
+    }
+  }
+
   pub(super) fn box_python_value(&mut self, arg: &crate::ir::PythonArg) {
-    if Transfer::ToPython.needs_conversion(&arg.ty) {
+    if Transfer::ToPython.needs_conversion(&arg.ty) && !arg.ty.shared_dictionary() {
       self.snapshot(arg.reg, &arg.ty);
     } else {
-      self.load(arg.reg);
+      self.python_argument(arg);
     }
   }
 
@@ -160,7 +185,11 @@ impl Builder {
           Ty::Dict(..) => ("$dict", Ty::tuple(ty.parts().cloned().collect())),
           _ => unreachable!(),
         };
-        self.global(constructor, true);
+        if way == Transfer::FromPython && self.dictionaries.contains(ty) {
+          self.global(&dictionaries::class_name(ty), true);
+        } else {
+          self.global(constructor, true);
+        }
         if way.needs_conversion(&item) {
           // Freeze the entries before checking any children. The
           // pair converter validates each key before its value.
@@ -168,7 +197,9 @@ impl Builder {
           self.global(&way.converter(&item), false);
           self.result_types.insert((way, item));
           self.global("$tuple", true);
-          if matches!(ty, Ty::Dict(..)) {
+          if way == Transfer::ToPython && self.dictionaries.contains(ty) {
+            self.checked_entries(value);
+          } else if matches!(ty, Ty::Dict(..)) {
             self.dictionary_items(value);
           } else {
             self.load(value);

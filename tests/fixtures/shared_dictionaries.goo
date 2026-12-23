@@ -1,0 +1,126 @@
+use python::PyObject;
+
+type State = dict<str, int>;
+
+fn one<K, V>(key: K, value: V) -> dict<K, V> { {key: value} }
+fn lookup<K, V>(state: dict<K, V>, key: K) -> V { state[key] }
+
+pub fn edit(save, change) -> ([str], [int], i32) {
+  let state: State = {"n": 1};
+  let alias = state;
+  save(state, alias);
+  change();
+  assert(lookup(state, "n") == 2);
+  let next = state.insert("n", 5);
+  save(next, next);
+  assert(next["n"] == 5);
+  assert(state["n"] == 2);
+  (alias.keys(), state.values(), state.len())
+}
+
+pub fn empty(change) -> int {
+  let state: State = {};
+  change(state);
+  state["n"]
+}
+
+pub fn generic(change) -> int {
+  let state = one("n", 1n);
+  let before = state.items();
+  let alias = state;
+  change(state, alias);
+  assert(before == [("n", 1n)]);
+  state["n"]
+}
+
+pub fn snapshot(source, change) -> int {
+  let state = source$State;
+  change(state, state);
+  state["n"]
+}
+
+pub fn exported() -> State { one("n", 1n) }
+
+pub fn use_state(state: State, change) -> int {
+  change(state, state);
+  state["n"]
+}
+
+pub fn round_trip(echo) -> State {
+  let state: State = {"n": 1};
+  let returned = echo(state)$State;
+  assert(state["n"] == 2);
+  returned
+}
+
+pub fn nested(change) -> int {
+  let state = one("n", 1n);
+  let outer = {"inner": state};
+  let rows = {"batch": [state]};
+  change(state, outer, rows);
+  assert(outer["inner"]["n"] == state["n"]);
+  rows["batch"][0]["n"]
+}
+
+pub fn many(change) -> int {
+  let batch = [one("n", int(i)) for i in range(1024)];
+  change(batch);
+  batch[0]["n"] + batch[1023]["n"]
+}
+
+pub fn bad_float(change) -> [float] {
+  let d: dict<float, str> = {1.0: "one"};
+  change(d);
+  d.keys()
+}
+
+pub fn boundary(change) -> i32 {
+  let table: dict<i32, i32> = {1: 2};
+  change(table);
+  table[1]
+}
+
+pub fn floats(change) -> str {
+  let table: dict<float, str> = {0.0: "zero"};
+  change(table);
+  table[0.0]
+}
+
+pub fn bypass(change) -> int {
+  let state: State = {"n": 1, "ok": 2};
+  change(state);
+  assert(state["n"].#try(TypeError).is_err());
+  assert(state.get("n").#try(TypeError).is_err());
+  assert(lookup(state, "n").#try(TypeError).is_err());
+  assert(state.items().#try(TypeError).is_err());
+  state["ok"]
+}
+
+pub fn bad_key(change) -> [str] {
+  let state: State = {"n": 1};
+  change(state);
+  state.keys()
+}
+
+pub fn retain(save, token) -> PyObject {
+  let state: State = {"n": 1};
+  let refs: dict<str, PyObject> = {"token": token};
+  save(state, refs);
+  PyObject::callback(() => (state["n"], refs["token"]))
+}
+
+pub fn letters(change) -> str {
+  let letters = str::maketrans("a", "A");
+  change(letters);
+  "abc".translate(letters)
+}
+
+pub fn lists(change) -> (int, int) {
+  let d: dict<str, [int]> = {"ids": [1n]};
+  let ids = d["ids"];
+  let rows = d.values();
+  change(d);
+  assert(d["ids"].#try(TypeError).is_err());
+  assert(d.values().#try(TypeError).is_err());
+  (ids[0], rows[0][0])
+}

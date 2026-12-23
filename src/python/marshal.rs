@@ -174,3 +174,9 @@ pub(super) fn pyc(module: &Code, version: Version) -> Result<Vec<u8>> {
   out.0[8..16].copy_from_slice(&digest.to_le_bytes());
   Ok(out.0)
 }
+
+pub(super) fn code_object(module: &Code) -> Result<Vec<u8>> {
+  let mut out = Writer::default();
+  out.code(module)?;
+  Ok(out.0)
+}

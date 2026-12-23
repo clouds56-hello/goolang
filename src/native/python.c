@@ -569,9 +569,8 @@ static PyObject *py_list(W value, ToPython convert) {
   return list;
 }
 
-static PyObject *py_dict(W value, ToPython key, ToPython val) {
+static PyObject *fill_dict(PyObject *dict, W value, ToPython key, ToPython val) {
   W *p = data(value);
-  PyObject *dict = checked(PyDict_New());
   for (W i = 0; i < p[0]; i++) {
     W *pair = data(p[1 + i]);
     PyObject *k = key(pair[0]);
@@ -582,6 +581,10 @@ static PyObject *py_dict(W value, ToPython key, ToPython val) {
     if (status < 0) py_error();
   }
   return dict;
+}
+
+static PyObject *py_dict(W value, ToPython key, ToPython val) {
+  return fill_dict(checked(PyDict_New()), value, key, val);
 }
 
 static PyObject *py_set(W value, ToPython convert, bool frozen) {

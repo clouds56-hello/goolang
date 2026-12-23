@@ -14,6 +14,7 @@ macro_rules! input_visitor {
       match op {
         Op::Python(op) => match &$($access)? **op {
           PythonOp::BoxValue(value) => visit(&$($access)? value.reg),
+          PythonOp::Dictionary { entries, .. } => visit(entries),
           PythonOp::Imported(_) | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {}
           PythonOp::CallKeywords { function, mapping } => {
             visit(function);

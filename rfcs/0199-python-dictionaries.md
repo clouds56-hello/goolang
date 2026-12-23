@@ -49,6 +49,12 @@ required field names.
 
 ## Rules
 
+[RFC 0305](0305-shared-python-dictionaries.md) revises the following
+rules for packages using Python. A plain input becomes a checked Goo
+dictionary on both hosts. A matching Goo dictionary from the same
+module can pass through unchanged. Goo passes these dictionaries to
+Python calls by reference.
+
 - Extend typed Python binding results, `PyObject::callback` inputs and
   outputs, and native extension parameters to include `dict<str, T>`.
   Resolve aliases. Allow nesting through dictionaries, lists and

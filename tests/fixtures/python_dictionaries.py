@@ -21,7 +21,6 @@ sys.modules[lib.__name__] = lib
 spec = importlib.util.spec_from_file_location("records_api", sys.argv[1])
 api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
-bytecode = sys.argv[1].endswith(".pyc")
 
 
 def fails(kind, f, *args):
@@ -64,36 +63,30 @@ for f in (api.records, api.read, api.recover, callback):
   result = f(batch)
   assert result == batch and list(result[0]) == ["z", "a\x00海", ""]
   assert result[0]["z"][2] is marker
-  if bytecode and f is api.records:
-    assert result is batch
-  else:
-    assert result is not batch and result[0] is not source
-    assert result[0] is not result[1]
-    result[0]["z"][0].clear()
-    result[0]["z"][1].clear()
-    assert result[0]["a\x00海"] == field and result[1] == source
-    result[0].clear()
-    assert result[1] == source and ids == [0, 1, -2**31] and data == b"abc"
+  assert result is not batch and result[0] is not source
+  assert result[0] is not result[1]
+  result[0]["z"][0].clear()
+  result[0]["z"][1].clear()
+  assert result[0]["a\x00海"] == field and result[1] == source
+  result[0].clear()
+  assert result[1] == source and ids == [0, 1, -2**31] and data == b"abc"
 assert events == [1]
 assert api.read([{}]) == [{}] and api.records([]) == []
 assert api.read([]) == []
 empty = {}
-assert api.nested(empty) == {} and (api.nested(empty) is empty) == bytecode
+assert api.nested(empty) == {} and api.nested(empty) is not empty
 assert api.fields({"left": {"token": marker}})["left"]["token"] is marker
 assert api.opaque({"ids": ids})["ids"] is ids
 
-# Only the path to the wrapped value changes in a bytecode export.
+# Both Python hosts validate plain inputs into new typed dictionaries.
 wide = [2**31, 2**64 + 1, -(2**400) - 1]
 other = {"keep": [1, 2]}
 groups = {"one": [other, {"wide": wide, "same": ids}], "two": [other]}
 actual = api.nested(groups)
 assert actual["one"][1]["wide"] == [-2**31, 1, -1] and wide[0] == 2**31
 assert actual is not groups and actual["one"] is not groups["one"]
-if bytecode:
-  assert actual["one"][0] is other and actual["two"] is groups["two"]
-  assert actual["one"][1]["same"] is ids
-else:
-  assert actual["one"][0] is not other
+assert actual["one"][0] is not other and actual["two"] is not groups["two"]
+assert actual["one"][1]["same"] is not ids
 fails(TypeError, api.nested, {"bad": [{"bad": [True]}]})
 fails(TypeError, api.opaque, {1: marker})
 fails(TypeError, api.fields, {"a": {1: marker}})

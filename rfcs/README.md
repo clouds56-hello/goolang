@@ -226,7 +226,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0196](0196-python-batch-callbacks.md) | Typed batches and errors in Python callbacks | Implemented, string dictionaries added by [0199](0199-python-dictionaries.md) |
 | [0197](0197-causal-batches.md) | Variable-length batches for a causal language model | Implemented |
 | [0198](0198-activation-checkpointing.md) | Recompute transformer layers during backward | Implemented |
-| [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Implemented |
+| [0199](0199-python-dictionaries.md) | Typed string dictionaries at the Python boundary | Implemented, hosted dictionary identity revised by [0305](0305-shared-python-dictionaries.md) |
 | [0200](0200-prompt-completion-records.md) | Tokenize prompt and completion records for training | Implemented |
 | [0201](0201-standalone-models.md) | Standalone model export | Implemented |
 | [0202](0202-supervised-fine-tuning.md) | Supervised fine-tuning from JSON Lines | Implemented |
@@ -332,3 +332,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0302](0302-python-result-propagation.md) | Result propagation on CPython | Implemented |
 | [0303](0303-ssa-mir.md) | Typed SSA control flow | Implemented |
 | [0304](0304-runtime-exceptions.md) | Capturing runtime exceptions | Implemented |
+| [0305](0305-shared-python-dictionaries.md) | Sharing Goo dictionaries with Python | Implemented |

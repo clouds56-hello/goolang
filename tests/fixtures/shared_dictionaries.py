@@ -1,0 +1,149 @@
+"""Exercise the same shared dict on CPython bytecode and a native extension."""
+
+import ctypes
+import gc
+import operator
+import sys
+import weakref
+
+sys.path.insert(0, ".")
+import shared_api as goo
+
+
+def fails(error, f, *args, **kwargs):
+  try:
+    f(*args, **kwargs)
+  except error:
+    return
+  raise AssertionError((f, args, kwargs))
+
+
+saved = []
+
+
+def save(state, alias):
+  assert isinstance(state, dict) and state is alias
+  saved.append(state)
+
+
+def change():
+  d = saved[0]
+  for entry in [(1, 1), ("n", True), ("n", "two"), ("n", None)]:
+    fails(TypeError, operator.setitem, d, *entry)
+    fails(TypeError, d.update, [entry])
+    fails(TypeError, d.__init__, dict([entry]))
+    fails(TypeError, operator.ior, d, dict([entry]))
+  fails(TypeError, d.update, n=False)
+  fails(TypeError, d.setdefault, "bad", False)
+  assert d.setdefault("n", False) == 1
+  assert d == {"n": 1}
+  d["n"] += 1
+  d.update(p=3)
+  d.setdefault("q", 4)
+  d |= {"remove": 0, "r": 5}
+  assert d is saved[0]
+  del d["remove"]
+  assert d.pop("r") == 5
+  fails(TypeError, d.update, [("accepted", 6), ("invalid", "six")])
+  assert d.pop("accepted") == 6
+
+
+assert goo.edit(save, change) == (["n", "p", "q"], [2, 3, 4], 3)
+assert saved[0]["n"] == 2 and saved[1]["n"] == 5
+assert goo.empty(lambda d: d.update(n=9)) == 9
+
+
+def change_both(d, alias):
+  assert isinstance(d, dict) and d is alias
+  fails(TypeError, d.update, n="invalid")
+  d["n"] += 1
+
+
+assert goo.generic(change_both) == 2
+original = {"n": 1}
+assert goo.snapshot(original, change_both) == 2 and original["n"] == 1
+exported = goo.exported()
+fails(TypeError, exported.update, n=False)
+assert goo.use_state(exported, change_both) == 2 and exported["n"] == 2
+assert goo.use_state({"n": 1}, change_both) == 2
+
+
+def echo(state):
+  saved.append(state)
+  state["n"] += 1
+  return state
+
+
+assert goo.round_trip(echo) is saved[-1]
+
+
+def nested(state, outer, rows):
+  assert state is outer["inner"] is rows["batch"][0]
+  fails(TypeError, operator.setitem, outer, "inner", {"n": "one"})
+  fails(TypeError, operator.setitem, rows, "batch", [None])
+  outer["inner"]["n"] = 9
+  rows["batch"][0]["n"] += 1
+
+
+assert goo.nested(nested) == 10
+
+
+def batch(states):
+  fails(TypeError, states[0].update, n=False)
+  for state in states:
+    state["n"] += 1
+
+
+assert goo.many(batch) == 1025
+
+
+def boundary(d):
+  fails(TypeError, operator.setitem, d, True, 0)
+  fails(TypeError, operator.setitem, d, 1, True)
+  fails(OverflowError, d.update, {2**31: 0})
+  fails(OverflowError, operator.setitem, d, 1, -2**31 - 1)
+  assert d == {1: 2}
+  d[1] = 2**31 - 1
+
+
+def floats(d):
+  fails(ValueError, operator.setitem, d, float("nan"), "nan")
+  fails(TypeError, operator.setitem, d, 0, "int")
+  d[-0.0] = "same"
+
+
+assert goo.boundary(boundary) == 2**31 - 1
+assert goo.floats(floats) == "same"
+assert goo.letters(lambda d: d.update({98: "B"})) == "ABc"
+assert goo.lists(lambda d: operator.setitem(d["ids"], 0, "bad")) == (1, 1)
+
+# These two entry points bypass a Python subclass's assignment hook.
+set_item = ctypes.pythonapi.PyDict_SetItem
+set_item.argtypes = [ctypes.py_object] * 3
+set_item.restype = ctypes.c_int
+for write in (dict.__setitem__, set_item):
+  assert goo.bypass(lambda d: write(d, "n", "bad")) == 2
+  fails(TypeError, goo.bad_key, lambda d: write(d, 0, 1))
+  fails(ValueError, goo.bad_float, lambda d: write(d, float("nan"), "bad"))
+
+
+class Token:
+  pass
+
+
+def lifetime():
+  states = []
+  token = Token()
+  read = goo.retain(lambda *args: states.extend(args), token)
+  state, refs = states
+  for i in range(100):
+    state["n"] = i
+    assert read() == (i, token)
+  assert refs["token"] is token
+  token.read = read
+  return weakref.ref(token)
+
+
+refs = [lifetime() for _ in range(4)]
+gc.collect()
+assert all(ref() is None for ref in refs)

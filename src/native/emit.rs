@@ -182,7 +182,9 @@ impl<'code> Body<'code> {
         Inst::Set(dest, op) => {
           let value = match self.frame {
             Frame::Numeric { .. } => numeric::expression(op).expect("validated scalar operation"),
-            _ => expression(op, self.hosted),
+            _ => python
+              .dictionary_op(op)
+              .unwrap_or_else(|| expression(op, self.hosted)),
           };
           self.line(format_args!("r[{dest}] = {value};"));
           if let Op::TakePayload(src) = op {
@@ -461,7 +463,7 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
   out.push_str("}\n");
 }
 
-pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
+pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String> {
   fn has_contexts(code: &[Inst]) -> bool {
     code.iter().any(|inst| match inst {
       Inst::With(..) | Inst::Finally(..) | Inst::Catch { .. } => true,
@@ -470,6 +472,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
       _ => false,
     })
   }
+  let python_source = program.python_imports.is_some();
   let (program, callables) = if matches!(mode, Mode::Extension { .. }) {
     crate::ir::callables::prepare(program)
   } else {
@@ -536,7 +539,9 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
         .python_imports
         .as_ref()
         .unwrap_or(&Default::default()),
-    );
+      &mut conversions,
+      &crate::python::dictionaries::types(program, python_source),
+    )?;
     ("py_start(argc, argv); py_imports();", "py_done()")
   } else {
     ("", "0")
@@ -643,5 +648,5 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
     }
   }
   out.insert_str(definition_start, &conversions.definitions);
-  out
+  Ok(out)
 }

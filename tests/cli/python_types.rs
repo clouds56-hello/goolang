@@ -36,6 +36,8 @@ mod overloads;
 mod predictor;
 #[path = "python_sequence_reads.rs"]
 mod sequence_reads;
+#[path = "shared_dictionaries.rs"]
+mod shared_dictionaries;
 #[path = "python_typed_dicts.rs"]
 mod typed_dicts;
 #[path = "python_unions.rs"]

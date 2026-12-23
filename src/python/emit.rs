@@ -307,6 +307,11 @@ impl Builder {
   fn python_op(&mut self, op: &PythonOp, last: &mut Vec<Reg>) {
     match op {
       PythonOp::BoxValue(arg) => self.box_python_value(arg),
+      PythonOp::Dictionary { entries, ty } => {
+        self.global(&dictionaries::class_name(ty), true);
+        self.load(*entries);
+        self.asm.op(Call, 1);
+      }
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
       PythonOp::Callback {
         adapter,
@@ -523,7 +528,7 @@ impl Builder {
     }
   }
 
-  fn python_result(&mut self, value: Reg, ty: &Ty, message: &str) {
+  pub(super) fn python_result(&mut self, value: Reg, ty: &Ty, message: &str) {
     if *ty == Ty::PyObject {
       self.load(value);
       return;
@@ -532,6 +537,26 @@ impl Builder {
       self.union_input(value, members, message, |f, member| {
         f.python_payload(value, member);
       });
+      return;
+    }
+    if self.dictionaries.contains(ty) {
+      // A matching Goo dictionary has already crossed the boundary.
+      // Plain Python dictionaries still require a checked snapshot.
+      self.bind_dictionary(value, ty);
+      self.global("$type", true);
+      self.load(value);
+      self.asm.op(Call, 1);
+      self.global(&dictionaries::class_name(ty), false);
+      self.asm.op(IsOp, 0);
+      let snapshot = self.asm.label();
+      let done = self.asm.label();
+      self.asm.jump(PopJumpIfFalse, snapshot);
+      self.load(value);
+      self.asm.jump(JumpForward, done);
+      self.asm.mark(snapshot);
+      inputs::require(self, ty, value, message);
+      self.python_payload(value, ty);
+      self.asm.mark(done);
       return;
     }
     inputs::require(self, ty, value, message);
@@ -695,6 +720,7 @@ impl Builder {
       | Op::GenericKey(KeyOperation::Table(form, Access::Collect), _, source, _) => {
         self.global(
           match form {
+            Collection::Dict if !self.dictionaries.is_empty() => "$pending_dict",
             Collection::Dict => "$dict",
             Collection::Set => "$set",
             Collection::FrozenSet => "$frozenset",
@@ -715,8 +741,14 @@ impl Builder {
       }
       Op::Keyed(_, Access::Index, source, key)
       | Op::GenericKey(KeyOperation::Table(_, Access::Index), _, source, key) => {
-        self.pair(*source, key.unwrap());
-        self.asm.op(BinarySubscript, 0);
+        if self.dictionaries.is_empty() {
+          self.pair(*source, key.unwrap());
+          self.asm.op(BinarySubscript, 0);
+        } else {
+          self.callable(|f| f.dictionary_reader(*source));
+          self.load(key.unwrap());
+          self.asm.op(Call, 1);
+        }
       }
       Op::Sorted {
         items,
@@ -726,7 +758,7 @@ impl Builder {
       } => self.sorted(*items, *keys, *reverse),
       Op::Entries(Collection::Dict, source) => {
         self.global("$list", true);
-        self.dictionary_items(*source);
+        self.checked_entries(*source);
         self.asm.op(Call, 1);
       }
       Op::Entries(_, source) => {

@@ -190,7 +190,15 @@ impl Builder<'_, '_> {
         Ok(())
       })
     })?;
-    Ok(self.value(ty, table.access(Access::Collect, data, None)))
+    let op = if self.env.scopes.python_imports.is_some() && ty.shared_dictionary() {
+      Op::Python(Box::new(crate::ir::PythonOp::Dictionary {
+        entries: data,
+        ty: ty.clone(),
+      }))
+    } else {
+      table.access(Access::Collect, data, None)
+    };
+    Ok(self.value(ty, op))
   }
 
   pub(super) fn construct_collection(

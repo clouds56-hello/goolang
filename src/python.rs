@@ -2,6 +2,7 @@
 //! serializer run entirely in Rust. The interpreter is only a runtime.
 
 mod assembler;
+pub(crate) mod dictionaries;
 mod emit;
 mod inputs;
 mod listing;
@@ -53,6 +54,7 @@ fn emit_module(
   tests: Option<&crate::TestSuite>,
   mut listing: Option<&mut Vec<FunctionListing>>,
 ) -> Result<Vec<u8>> {
+  let python_source = program.python_imports.is_some();
   let (prepared, callables) = crate::ir::callables::prepare(program);
   let program = prepared.as_ref();
   let mut module = Builder::new(version, "<module>", 0, 0, true);
@@ -163,6 +165,7 @@ fn emit_module(
     }
   }
   module.define("$write", emit::write_function(version)?);
+  module.link_dictionaries(&dictionaries::types(program, python_source))?;
 
   for (name, value) in &program.constants {
     module.scalar(value);
@@ -179,6 +182,7 @@ fn emit_module(
       false,
     );
     let mut flow = emit::Flow::default();
+    f.dictionaries = module.dictionaries.clone();
     f.fallible = fallible.clone();
     f.split_results(function);
     f.returns_result = fallible[id] && !callbacks.contains(&id);
@@ -225,7 +229,7 @@ fn emit_module(
     }
     if function.public || program.entry == Some(id) {
       inputs.prepare(&mut module, &function.params)?;
-      let public = wrapper(function, &internal, version, &inputs, &fallible);
+      let public = wrapper(function, &internal, &module, &inputs, &fallible);
       module.link_python_results(&public)?;
       module.define_with_defaults(
         &function.name,
@@ -281,12 +285,13 @@ fn emit_module(
 fn wrapper(
   function: &Function,
   internal: &str,
-  version: Version,
+  module: &Builder,
   inputs: &inputs::Inputs,
   fallible: &[bool],
 ) -> Builder {
   let count = function.params.len() as u32;
-  let mut f = Builder::new(version, &function.name, count, count, false);
+  let mut f = Builder::new(module.asm.version, &function.name, count, count, false);
+  f.dictionaries = module.dictionaries.clone();
   let params = Parameters::new(function);
   f.code.positional_only = params.positional_only as u32;
   f.code.parameter_names = params.names;
@@ -343,6 +348,11 @@ fn wrapper(
   }
   if result.has_python_union() {
     f.snapshot_result(result);
+  } else if f.contains_shared_dictionary(result) {
+    let slot = f.code.locals;
+    f.code.locals += 1;
+    f.asm.op(StoreFast, slot);
+    f.share_dictionaries(slot, result);
   }
   f.asm.op(ReturnValue, 0);
   f
@@ -352,6 +362,7 @@ fn wrapper(
 enum Transfer {
   FromPython,
   ToPython,
+  Argument,
 }
 
 struct Builder {
@@ -360,6 +371,7 @@ struct Builder {
   literals: BTreeMap<Literal, u32>,
   names: BTreeMap<String, u32>,
   result_types: std::collections::BTreeSet<(Transfer, Ty)>,
+  dictionaries: Rc<std::collections::BTreeSet<Ty>>,
   fallible: Rc<[bool]>,
   returns_result: bool,
   result_tags: BTreeMap<u32, u32>,
@@ -389,6 +401,7 @@ impl Builder {
       literals: BTreeMap::new(),
       names: BTreeMap::new(),
       result_types: Default::default(),
+      dictionaries: Default::default(),
       fallible: Default::default(),
       returns_result: false,
       result_tags: BTreeMap::new(),

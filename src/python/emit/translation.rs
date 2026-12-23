@@ -21,6 +21,11 @@ const HITS: Reg = 9;
 
 impl Builder {
   pub(super) fn make_translation(&mut self, unicode: bool, args: &[Reg]) {
+    let table = Ty::dict(Ty::I32, Ty::Str);
+    let shared = unicode && self.dictionaries.contains(&table);
+    if shared {
+      self.global(&dictionaries::class_name(&table), true);
+    }
     if unicode {
       self.global(NORMALIZE, true);
     }
@@ -33,6 +38,9 @@ impl Builder {
     }
     self.asm.op(Call, args.len() as u32);
     if unicode {
+      self.asm.op(Call, 1);
+    }
+    if shared {
       self.asm.op(Call, 1);
     }
   }

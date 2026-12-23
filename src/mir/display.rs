@@ -305,6 +305,7 @@ fn python(op: &PythonOp) -> String {
   use PythonOp::*;
   match op {
     BoxValue(_) => "box".into(),
+    Dictionary { ty, .. } => format!("dictionary[{ty}]"),
     Imported(name) => format!("import {name:?}"),
     Attribute(_, name) => format!("get_attr {name:?}"),
     Index(..) => "index".into(),

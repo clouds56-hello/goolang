@@ -1,5 +1,5 @@
-//! Validate only at a Python entry point. A container helper returns the
-//! original object unless a contained i32 really needs narrowing.
+//! Validate at a Python entry point. Keep unchanged containers except
+//! when a Python-hosted Goo dictionary needs its checked representation.
 use super::*;
 mod callables;
 
@@ -161,6 +161,19 @@ impl Inputs {
           self.dictionary(module, ty)?;
           continue;
         }
+        Ty::Dict(..) if module.dictionaries.contains(ty) => {
+          // Bytecode can expose dictionaries with scalar keys beyond
+          // str. Narrowing an integer key could collapse two entries.
+          let name = format!("$sequence{}", self.sequences.len());
+          let mut f = Builder::new(module.asm.version, &name, 1, 1, false);
+          f.dictionaries = module.dictionaries.clone();
+          f.python_result(INPUT, ty, &format!("expected {ty}"));
+          f.asm.op(ReturnValue, 0);
+          module.link_python_results(&f)?;
+          module.define(&name, f.finish()?);
+          self.sequences.insert(ty.clone(), name);
+          continue;
+        }
         _ => continue,
       }
       let name = format!("$sequence{}", self.sequences.len());
@@ -187,8 +200,9 @@ impl Inputs {
     Ok(())
   }
 
-  // Validate a snapshot of the item pairs using the same checker as
-  // a list of tuples. Rebuild only if a value needed i32 wrapping.
+  // Validate the item pairs before narrowing. A Python-hosted package
+  // can pass this value on to another Python function, so give a plain
+  // input its own checked Goo table. A matching shared table stays live.
   fn dictionary(&mut self, module: &mut Builder, ty: &Ty) -> Result<()> {
     const ORIGINAL: u32 = 1;
     const CHECKED: u32 = 2;
@@ -196,6 +210,14 @@ impl Inputs {
     self.prepare(module, std::slice::from_ref(&entries))?;
     let name = format!("$sequence{}", self.sequences.len());
     let mut f = Builder::new(module.asm.version, &name, 1, 3, false);
+    if module.dictionaries.contains(ty) {
+      test_exact(&mut f, INPUT, &dictionaries::class_name(ty));
+      let ordinary = f.asm.label();
+      f.asm.jump(PopJumpIfFalse, ordinary);
+      f.load(INPUT);
+      f.asm.op(ReturnValue, 0);
+      f.asm.mark(ordinary);
+    }
     require_kind(&mut f, ty, INPUT);
     f.global("$list", true);
     f.dictionary_items(INPUT);
@@ -204,15 +226,19 @@ impl Inputs {
     f.load(ORIGINAL);
     f.asm.op(StoreFast, CHECKED);
     self.check(&mut f, &entries, CHECKED);
-    f.load(ORIGINAL);
-    f.load(CHECKED);
-    f.asm.op(IsOp, 0);
-    let changed = f.asm.label();
-    f.asm.jump(PopJumpIfFalse, changed);
-    f.load(INPUT);
-    f.asm.op(ReturnValue, 0);
-    f.asm.mark(changed);
-    f.global("$dict", true);
+    if module.dictionaries.contains(ty) {
+      f.global(&dictionaries::class_name(ty), true);
+    } else {
+      f.load(ORIGINAL);
+      f.load(CHECKED);
+      f.asm.op(IsOp, 0);
+      let changed = f.asm.label();
+      f.asm.jump(PopJumpIfFalse, changed);
+      f.load(INPUT);
+      f.asm.op(ReturnValue, 0);
+      f.asm.mark(changed);
+      f.global("$dict", true);
+    }
     f.load(CHECKED);
     f.asm.op(Call, 1);
     f.asm.op(ReturnValue, 0);

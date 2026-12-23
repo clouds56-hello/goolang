@@ -120,7 +120,7 @@ fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String>
   }
   let work = tempfile::tempdir().map_err(|e| e.to_string())?;
   let dir = work.path();
-  let unit = emit::source(program, mode);
+  let unit = emit::source(program, mode)?;
   fs::write(dir.join("module.c"), unit).map_err(|e| e.to_string())?;
   fs::write(dir.join("runtime.a"), RUNTIME).map_err(|e| e.to_string())?;
   let clang = env::var_os("GOO_CLANG").unwrap_or_else(|| "clang".into());
