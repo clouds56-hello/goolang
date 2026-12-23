@@ -214,6 +214,42 @@ fn returning_a_checked_error_and_raising_the_same_exception_stay_distinct() {
 }
 
 #[test]
+fn the_same_class_in_a_checked_union_and_a_filter_keeps_its_origin() {
+  expect(
+    r#"
+    type ReadError = str | ValueError;
+    type Read = Result<int, ReadError>;
+    fn read(path: str) -> Read {
+      if path == "" { return Result::Err("empty"); }
+      if path == "zero" { return int("zero").#try(ValueError)!; }
+      int(path)
+    }
+    fn propagating(path: str) { #try(read(path)!, ValueError)! }
+    fn describe(result: Result<Read, ValueError>) -> str {
+      match result {
+        Result::Ok(Read::Ok(n)) => str(n),
+        Result::Ok(Read::Err(s: str)) => "checked " + s,
+        Result::Ok(Read::Err(e: ValueError)) => "checked " + e.name,
+        Result::Err(e) => "raised " + e.name,
+      }
+    }
+    fn main() {
+      for key in ["", "zero", "many", "42"] {
+        let result = read(key).#try(ValueError);
+        let flat: Read = result.flatten();
+        let forwarded: Read = propagating(key);
+        println(describe(result), flat.is_err(), forwarded.is_err());
+      }
+    }
+    "#,
+    concat!(
+      "checked empty true true\nchecked ValueError true true\n",
+      "raised ValueError true true\n42 false false\n",
+    ),
+  );
+}
+
+#[test]
 fn capture_is_inline_and_evaluates_the_protected_receiver_once() {
   expect(
     r#"

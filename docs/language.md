@@ -192,7 +192,7 @@ Use two spaces per indentation level. Identifiers are case sensitive and may con
 
 See [Python primitives](primitives.md) for conversions, literal inference and mixed arithmetic. Values are garbage collected. Passing an argument and capturing a variable in a closure both preserve the original value.
 
-Strings allow `\xHH`, `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and Unicode scalar escapes such as `\u{1F319}`. Indexing and `len` count Unicode scalars. A displayed grapheme may contain several scalars. Indices start at zero. Direct indexing traps outside the sequence. Use `get` when a missing element is expected.
+Strings allow `\xHH`, `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and Unicode scalar escapes such as `\u{1F319}`. Indexing and `len` count Unicode scalars. A displayed grapheme may contain several scalars. Indices start at zero. An out-of-bounds index raises `IndexError`. Use [`#try(items[i], IndexError)`](#capturing-a-runtime-exception) to handle the error locally. Use `get` when a missing element is expected.
 
 ```rust
 fn main() {
@@ -542,7 +542,7 @@ fn main() {
 
 This prints `2 8` followed by `blue` and `green`. See [the counting example](../examples/collections.goo) and [RFC 0010](../rfcs/0010-keyed-collections.md).
 
-- Use `d[key]` for a required key and `d.get(key)` for an `Option<V>`. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
+- Use `d[key]` for a required key. A missing key raises `KeyError`. Use `d.get(key)` for an `Option<V>` or `d[key].#try(KeyError)` to keep the error. `key in d` and `d.contains(key)` both test membership. A dictionary iterates over its keys. `keys()`, `values()` and `items()` return lists in insertion order. Each item is a pair.
 - `d.insert(k, v)` returns an updated dictionary. For a mutable local, `d[k] = v;` [rebinds it](#indexed-updates) to that result. Replacing an existing key preserves its position. `d.remove(k)` omits the key if present. `dict(pairs)` builds a dictionary from an iterable of pairs. In a literal or a merge with `a | b`, the last value for each key wins.
 - `set(xs)`, `frozenset(xs)` and `list(xs)` collect iterable elements. For a singleton use `{value,}`. The spelling `{value}` is a block. When no other expression gives an empty collection its type, add an annotation, for example `let seen: set<str> = set();` or `let scores: dict<str, int> = {};`. Without a dictionary context `{}` still yields unit.
 - Sets support `add` and `remove`, union `|`, intersection `&`, difference `-` and symmetric difference `^`. All return a new value. Use `<=` for subset, `<` for proper subset, and the reversed comparisons for supersets. Iteration is in ascending order on both targets.
@@ -1482,7 +1482,7 @@ From highest to lowest precedence, operators group as follows. Binary operators 
 | Bitwise operations, in descending order | `&`, `^`, <code>&#124;</code> |
 | Short-circuit logic, in descending order | `&&`, <code>&#124;&#124;</code> |
 
-With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero traps. The quotient `-2147483648 / -1` traps, and the corresponding remainder is zero. Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, binary sequences, lists or [tuples](#concatenating-tuples) and `*` to repeat them. For [tuple repetition](#repeating-a-tuple), use a positive integer literal or constant.
+With two `i32` operands, arithmetic wraps to signed 32 bits. Division truncates toward zero. Remainder follows the dividend's sign. Division or remainder by zero raises `ZeroDivisionError`. The quotient `-2147483648 / -1` raises `OverflowError`, and the corresponding remainder is zero. Both exceptions match the [`ArithmeticError` filter](#capturing-a-runtime-exception). Shifts take the low five bits of the count. Right shift preserves the sign. `~` complements integer bits and `!` negates a boolean. The `int` type uses arbitrary precision, true division, remainder with the divisor's sign and nonnegative shifts. `floor_div(a, b)` rounds down. Use [`divmod(a, b)`](primitives.md#quotient-and-remainder) for the floor quotient and its remainder. `**` always produces an `int`. Use [`pow(a, b, m)`](primitives.md#modular-powers) for a modular power or inverse. Equality compares scalar values, including mixed numeric types. Use `+` to concatenate strings, binary sequences, lists or [tuples](#concatenating-tuples) and `*` to repeat them. For [tuple repetition](#repeating-a-tuple), use a positive integer literal or constant.
 
 Use `key not in values` for `!(key in values)`. Both evaluate
 the key before the collection. The word `not` still works as a
@@ -2782,10 +2782,32 @@ and lets a missing key escape. The whole operand runs once, including
 the lookup. A `return`, `break`, `continue` or `!` inside it keeps its
 surrounding target.
 
-Read `e.name` for the class and `e.message` for its description. Test
-`e is LookupError` to include both `IndexError` and `KeyError`. On a
-Python host you can pass the original exception back to Python. Interrupts
-such as `KeyboardInterrupt` pass through the capture.
+Read `e.name` for the class and `e.message` for its description. Both
+fields are available on a union of exception types. For instance,
+`int(settings[key]).#try(KeyError | ValueError).map_err(e => e.name)`
+keeps the success value and reports the name of either failure.
+
+A filter includes subclasses. Use `e is LookupError` to test for
+`IndexError` or `KeyError`. The prelude provides these classes, also
+available under `std::core`.
+
+| Class | Direct subclasses available by name |
+| --- | --- |
+| `Exception` | `ArithmeticError`, `LookupError`, `ValueError`, `TypeError`, `AssertionError`, `AttributeError`, `NameError`, `RuntimeError`, `OSError`, `ImportError`, `EOFError`, `StopIteration` |
+| `ArithmeticError` | `ZeroDivisionError`, `OverflowError`, `FloatingPointError` |
+| `LookupError` | `IndexError`, `KeyError` |
+| `ValueError` | `UnicodeError` |
+| `UnicodeError` | `UnicodeDecodeError`, `UnicodeEncodeError` |
+| `RuntimeError` | `NotImplementedError` |
+| `OSError` | `FileNotFoundError`, `PermissionError` |
+| `ImportError` | `ModuleNotFoundError` |
+
+On Python hosts, `Exception` also matches user-defined subclasses.
+The original object retains its message, cause and traceback. Exceptions
+outside this hierarchy, including `KeyboardInterrupt` and `SystemExit`,
+pass through the capture. Standalone native and Wasm programs keep a
+class code and use a short message for each class. Hard traps and
+process termination cannot be recovered with `#try`.
 
 If `read(path)` already returns a `Result`, `#try(read(path))` preserves
 both layers. A returned error becomes `Ok(Err(e))`. A raised exception

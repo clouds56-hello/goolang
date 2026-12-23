@@ -1169,5 +1169,15 @@ reads two tensors without touching the middle record. A separate
 [Python sequence annotation](python.md#read-a-live-python-sequence)
 still checks the Python ABC when that is part of the API.
 
+### 118. Recover from exceptions at the operation that can fail
+
+[Inline capture](language.md#capturing-a-runtime-exception) lets
+`int(settings[key]).#try(KeyError | ValueError)` protect the whole
+expression. [Python host checks](../tests/cli/exceptions.rs) verify
+that the exception keeps its identity and traceback. The
+[same reader](../site/examples/exceptions.goo) runs on CPython, Wasm
+and standalone native builds. A [context manager](language.md#handling-a-runtime-exception-in-exit)
+can distinguish a returned error from a raised exception.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
