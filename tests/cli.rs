@@ -12,6 +12,8 @@ mod bpe;
 mod contexts;
 #[path = "cli/dependencies.rs"]
 mod dependencies;
+#[path = "cli/exceptions.rs"]
+mod exceptions;
 #[path = "cli/files.rs"]
 mod files;
 #[path = "cli/hir.rs"]

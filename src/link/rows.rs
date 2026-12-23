@@ -60,7 +60,7 @@ impl Sites {
       match &mut inst {
         Inst::If(_, a, b)
         | Inst::Finally(a, b)
-        | Inst::TryPython {
+        | Inst::Catch {
           body: a,
           handler: b,
           ..

@@ -19,7 +19,7 @@ pub(super) enum Region {
   Loop(Vec<Part>),
   Finally(Vec<Part>, Vec<Part>),
   With(Vec<Part>),
-  Try(Vec<Part>, Vec<Part>),
+  Try(Vec<Part>, Vec<Part>, Ty),
 }
 
 struct Loop {
@@ -157,7 +157,8 @@ impl Builder {
           following = Some(after);
           None
         }
-        Inst::TryPython {
+        Inst::Catch {
+          filter,
           body,
           error,
           handler,
@@ -173,13 +174,14 @@ impl Builder {
           if self.live[catch] {
             self.end(
               catch,
-              Terminator::CatchPython {
+              Terminator::Catch {
+                filter: filter.clone(),
                 handler: Edge::new(recover),
                 unwind: outer.map(Edge::new),
               },
             );
           }
-          region = Region::Try(body, self.sequence(recover, handler, Some(after)));
+          region = Region::Try(body, self.sequence(recover, handler, Some(after)), filter);
           following = Some(after);
           None
         }

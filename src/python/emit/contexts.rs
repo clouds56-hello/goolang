@@ -9,9 +9,16 @@ pub(super) struct Manager<'code> {
   context: Option<Context<'code>>,
 }
 
+impl Manager<'_> {
+  pub(super) fn is_catch(&self) -> bool {
+    self.context.is_none()
+  }
+}
+
 impl Builder {
   pub(super) fn try_python<'code>(
     &mut self,
+    filter: &Ty,
     body: &'code [Inst],
     error: Reg,
     handler: &'code [Inst],
@@ -38,7 +45,17 @@ impl Builder {
     // the actual exception class. No user code runs in the handler, so
     // the caller's handled exception can stay in place throughout.
     self.asm.mark(failed);
-    self.global("$Exception", false);
+    let kinds = filter.exception_kinds();
+    if *filter == Ty::PyObject {
+      self.global("$Exception", false);
+    } else {
+      for kind in &kinds {
+        self.global(&format!("${}", kind.name()), false);
+      }
+      if kinds.len() > 1 {
+        self.asm.op(BuildTuple, kinds.len() as u32);
+      }
+    }
     self.asm.op(CheckExcMatch, 0);
     self.asm.jump(PopJumpIfTrue, caught);
     self.asm.op(Reraise, 1);

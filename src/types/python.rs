@@ -96,6 +96,12 @@ impl Ty {
     matches!(self, Self::PyObject) || self.python_class().is_some()
   }
 
+  // An exception is a portable Goo type. When a Python host is present,
+  // the boundary passes its original object in either direction.
+  pub(crate) fn python_reference(&self) -> bool {
+    matches!(self, Self::Exception(_)) || self.is_python()
+  }
+
   pub(crate) fn is_python_dict(&self) -> bool {
     self.python_class() == Some(&*DICT)
   }
@@ -179,7 +185,7 @@ impl Ty {
         item.valid_python_item()
       }
       Self::PythonMapping(key, value) => key.valid_python_item() && value.valid_python_item(),
-      ty if ty.is_python() => true,
+      ty if ty.python_reference() => true,
       Self::Union(members) => {
         if members.iter().any(|ty| matches!(ty, Self::Union(_))) {
           // Keep duplicates for the ambiguity check below.
@@ -214,6 +220,7 @@ impl Ty {
         // class arms have a separate discriminator for each path.
         let mut kinds = HashSet::new();
         let mut classes = HashSet::new();
+        let mut exceptions = HashSet::new();
         members.iter().all(|ty| {
           if let Some(class) = ty.python_class() {
             return ty.checked_python_value() && classes.insert(class);
@@ -222,6 +229,7 @@ impl Ty {
             // An arbitrary object can overlap every other kind. The
             // singleton is the one arm we can remove by identity.
             Self::PyObject => self.present_members() == Some(&[Self::PyObject][..]),
+            Self::Exception(kind) => exceptions.insert(kind),
             Self::I32 => kinds.insert(discriminant(&Self::Int)),
             _ => ty.checked_python_value() && kinds.insert(discriminant(ty)),
           }
@@ -239,7 +247,7 @@ impl Ty {
       }
       Self::ByteArray | Self::Range | Self::MemoryView => true,
       Self::Union(_) => self.checked_python_value(),
-      _ => self.is_python() || self.scalar().is_some(),
+      _ => self.python_reference() || self.scalar().is_some(),
     }
   }
 
@@ -251,7 +259,7 @@ impl Ty {
   // list, dictionary or byte array would silently lose later writes.
   pub(crate) fn live_python_read(&self) -> bool {
     match self {
-      ty if ty.is_python() => true,
+      ty if ty.python_reference() => true,
       Self::Tuple(items) | Self::Union(items) => items.iter().all(Self::live_python_read),
       _ => self.scalar().is_some(),
     }

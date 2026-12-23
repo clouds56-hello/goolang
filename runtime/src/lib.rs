@@ -18,6 +18,8 @@ pub const HOST_FUNCTIONS: &[&str] = &[
 #[cfg(any(not(target_arch = "wasm32"), feature = "unicode"))]
 pub mod casing;
 pub mod character;
+mod exception;
+pub use exception::ExceptionKind;
 #[cfg(any(all(not(compiler_host), feature = "primitives"), feature = "native"))]
 mod evaluate;
 pub mod hex;

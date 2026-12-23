@@ -109,6 +109,7 @@ impl Names {
       Ty::ByteArray => "bytearray",
       Ty::Range => "range",
       Ty::MemoryView => "memoryview",
+      Ty::Exception(kind) => kind.name(),
       Ty::List(item) => return self.generic("builtins", "list", item),
       Ty::Set(item, false) => return self.generic("builtins", "set", item),
       Ty::Set(item, true) => return self.generic("builtins", "frozenset", item),

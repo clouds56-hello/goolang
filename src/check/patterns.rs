@@ -18,6 +18,7 @@ use projections::{Projections, Subject};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Case {
   Tag(usize),
+  Exception(goo_runtime::ExceptionKind),
   Transparent(usize, usize),
   Nullable(usize, usize),
   Bool(bool),
@@ -541,6 +542,25 @@ impl Builder<'_, '_> {
         Case::Range(Rc::new(range))
       }
       _ if !plan.conditional => return Err(refutable(pattern)),
+      P::Typed(part, ty) if let Ty::Exception(base) = subject => {
+        let member = self.ty(ty)?;
+        let Ty::Exception(kind) = member else {
+          return Err(ty.span.error("expected an exception type"));
+        };
+        if !kind.accepts(*base) {
+          if !base.accepts(kind) {
+            return Err(ty.span.error(format!("{member} cannot match {subject}")));
+          }
+          // Python subclasses form an open set. Require a fallback for
+          // the remaining values, even if all known subclasses appear.
+          plan.tests.push(Rc::new(Test {
+            path: path.to_vec(),
+            case: Case::Exception(kind),
+            choices: 0,
+          }));
+        }
+        return self.collect_pattern(plan, path, &member, part);
+      }
       P::Typed(part, ty) => {
         let Ty::Union(members) = subject else {
           return Err(ty.span.error("a typed pattern requires a union value"));
@@ -712,6 +732,7 @@ impl Builder<'_, '_> {
   fn case_test(&mut self, subject: Reg, case: Case) -> Reg {
     let (a, b) = match case {
       Case::Tag(tag) => (self.op(Op::Field(subject, 0)), self.op(Op::Int(tag as i32))),
+      Case::Exception(kind) => return self.op(Op::ExceptionIs(subject, kind)),
       Case::Transparent(_, index) => return self.transparent_case(subject, index),
       Case::Nullable(slot, tag) => {
         let missing = self.option_missing(subject, &Ty::Param(slot));

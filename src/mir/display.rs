@@ -127,10 +127,18 @@ impl Program {
         body,
         unwind: outer,
       } => format!("enter_python %{manager} to {body} unwind {}", unwind(outer)),
-      CatchPython {
+      Catch {
+        filter,
         handler,
         unwind: outer,
-      } => format!("catch_python {handler} unwind {}", unwind(outer)),
+      } => {
+        let name = if *filter == Ty::PyObject {
+          "catch_python".to_owned()
+        } else {
+          format!("catch {filter}")
+        };
+        format!("{name} {handler} unwind {}", unwind(outer))
+      }
       ExitPython(routes) | Resume(routes) => {
         let action = if matches!(term, ExitPython(_)) {
           "exit_python"
@@ -226,6 +234,9 @@ fn mnemonic(op: &Op) -> String {
   match op {
     Host(host, _) => format!("host.{}", host.name()),
     Python(op) => format!("python.{}", python(op)),
+    ExceptionIs(_, kind) => format!("exception_is[{}]", kind.name()),
+    ExceptionName(_) => "exception_name".into(),
+    ExceptionMessage(_) => "exception_message".into(),
     Unit => "const None".into(),
     Int(n) => format!("const {n}"),
     Bool(b) => format!("const {b}"),

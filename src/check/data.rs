@@ -468,6 +468,13 @@ impl<'p> Builder<'p, '_> {
     } else {
       self.expr(base, None)?
     };
+    if matches!(value.ty, Ty::Exception(_)) && types.is_empty() {
+      match name.value.as_str() {
+        "name" => return Ok(self.value(Ty::Str, Op::ExceptionName(value.reg))),
+        "message" => return Ok(self.value(Ty::Str, Op::ExceptionMessage(value.reg))),
+        _ => (),
+      }
+    }
     self.select_member(value, name, MemberSite::Read(types), hint)
   }
 

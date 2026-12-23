@@ -182,7 +182,8 @@ pub enum Terminator {
     body: Edge,
     unwind: Option<Edge>,
   },
-  CatchPython {
+  Catch {
+    filter: Ty,
     handler: Edge,
     unwind: Option<Edge>,
   },
@@ -278,7 +279,7 @@ macro_rules! successors {
           Self::BranchResult { err, ok, .. } => (Some(err), Some(ok)),
           Self::Invoke { normal, unwind, .. } => (Some(normal), Some(unwind)),
           Self::EnterPython { body, unwind, .. } => (Some(body), unwind.$iter().next()),
-          Self::CatchPython { handler, unwind } => (Some(handler), unwind.$iter().next()),
+          Self::Catch { handler, unwind, .. } => (Some(handler), unwind.$iter().next()),
           Self::Return { cleanup, .. } | Self::Propagate { cleanup, .. } => (cleanup.$iter().next(), None),
           Self::Trap { unwind, .. } => (unwind.$iter().next(), None),
           Self::ExitPython(items) | Self::Resume(items) => {

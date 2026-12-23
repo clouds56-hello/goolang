@@ -194,6 +194,14 @@ static W py_instance(PyObject *value, const char *path, const char *message) {
   return py_hold(Py_NewRef(value));
 }
 
+static W py_exception(PyObject *value, PyObject *cls, const char *message) {
+  if (!PyObject_TypeCheck(value, (PyTypeObject *)cls)) {
+    PyErr_SetString(PyExc_TypeError, message);
+    py_error();
+  }
+  return py_hold(Py_NewRef(value));
+}
+
 // Building the union can collect. Keep a converted reference live
 // until its containing pair is allocated.
 static W py_tagged(W tag, W payload) {

@@ -130,11 +130,12 @@ impl Lower<'_> {
         (Terminator::Goto(_), Region::Finally(body, cleanup)) => {
           code.push(Inst::Finally(self.region(body), self.region(cleanup)));
         }
-        (Terminator::Goto(_), Region::Try(body, handler)) => {
+        (Terminator::Goto(_), Region::Try(body, handler, filter)) => {
           let body = self.region(body);
           if let Some(Part(first, _)) = handler.first() {
             let error = self.input(self.ids[*first].unwrap()).unwrap();
-            code.push(Inst::TryPython {
+            code.push(Inst::Catch {
+              filter,
               body,
               error,
               handler: self.region(handler),

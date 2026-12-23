@@ -153,6 +153,34 @@ impl Builder<'_, '_> {
     if value.ty == Ty::NoneType && self.ty(ty).is_ok_and(|t| t == Ty::NoneType) {
       return Ok((self.op(Op::Bool(!negated)), Facts::default()));
     }
+    if let Ty::Exception(_) = value.ty {
+      let Ty::Exception(kind) = self.ty(ty)? else {
+        return Err(ty.span.error("expected an exception type"));
+      };
+      let test = self.op(Op::ExceptionIs(value.reg, kind));
+      let mut facts = Facts::default();
+      if let Some(name) = local {
+        let arm = if negated {
+          &mut facts.no
+        } else {
+          &mut facts.yes
+        };
+        arm.push(Projection {
+          name,
+          projected: Some(value.reg),
+          ty: Ty::Exception(kind),
+          source: Rc::new(value),
+        });
+      }
+      return Ok((
+        if negated {
+          self.op(Op::Unary(Unary::Not, test))
+        } else {
+          test
+        },
+        facts,
+      ));
+    }
     let Ty::Union(types) = &value.ty else {
       return Err(
         expr

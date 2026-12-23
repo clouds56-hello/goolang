@@ -629,6 +629,10 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
         ty => ty,
       },
       E::Try(value, _) => self.expr(value, locals)?.outcome()?.success,
+      E::Catch(value, filter) => Ty::result(
+        self.expr(value, locals)?,
+        self.builder.exception_filter(filter.as_deref()).ok()?,
+      ),
       E::Safe(receiver, access) => {
         let payload = self.expr(receiver, locals)?.present_type()?;
         let binding = [(

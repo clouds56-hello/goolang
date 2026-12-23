@@ -331,3 +331,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0301](0301-context-outcomes.md) | Context managers that handle failures | Implemented |
 | [0302](0302-python-result-propagation.md) | Result propagation on CPython | Implemented |
 | [0303](0303-ssa-mir.md) | Typed SSA control flow | Implemented |
+| [0304](0304-runtime-exceptions.md) | Capturing runtime exceptions | Implemented |

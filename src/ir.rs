@@ -48,6 +48,61 @@ pub struct TypeRequirements {
 }
 
 impl Program {
+  /// Collect class references before any user export can shadow a Python builtin.
+  pub(crate) fn exception_classes(&self) -> std::collections::BTreeSet<goo_runtime::ExceptionKind> {
+    use goo_runtime::ExceptionKind;
+    fn include(ty: &Ty, classes: &mut std::collections::BTreeSet<ExceptionKind>) {
+      if let Ty::Exception(kind) = ty {
+        classes.insert(*kind);
+      }
+      for part in ty.parts() {
+        include(part, classes);
+      }
+    }
+    fn scan(code: &[Inst], classes: &mut std::collections::BTreeSet<ExceptionKind>) {
+      for inst in code {
+        match inst {
+          Inst::Catch {
+            filter,
+            body,
+            handler,
+            ..
+          } => {
+            if *filter == Ty::PyObject {
+              classes.insert(ExceptionKind::Exception);
+            } else {
+              classes.extend(filter.exception_kinds());
+            }
+            scan(body, classes);
+            scan(handler, classes);
+          }
+          Inst::Set(_, Op::ExceptionIs(_, kind)) => {
+            classes.insert(*kind);
+          }
+          Inst::Set(_, Op::Python(op)) if let PythonOp::Checked { ty, .. } = op.as_ref() => {
+            include(ty, classes);
+          }
+          Inst::If(_, a, b) | Inst::Finally(a, b) => {
+            scan(a, classes);
+            scan(b, classes);
+          }
+          Inst::Loop(body) | Inst::With(_, _, body) => scan(body, classes),
+          _ => {}
+        }
+      }
+    }
+    let mut classes = std::collections::BTreeSet::new();
+    for f in &self.functions {
+      if f.public {
+        for ty in &f.params {
+          include(ty, &mut classes);
+        }
+      }
+      scan(&f.body, &mut classes);
+    }
+    classes
+  }
+
   // A host operation is the body of a binding. Linking has already
   // discarded unreferenced functions, including unused std wrappers.
   pub(crate) fn uses_host(&self, input: Host) -> bool {
@@ -65,7 +120,7 @@ impl Program {
           Inst::Set(_, op) => visit(op),
           Inst::If(_, a, b)
           | Inst::Finally(a, b)
-          | Inst::TryPython {
+          | Inst::Catch {
             body: a,
             handler: b,
             ..
@@ -290,9 +345,10 @@ pub enum Inst {
   /// Enter a Python context manager. Only a successful entry assigns
   /// the optional binding and executes the protected body.
   With(Reg, Option<Reg>, Code),
-  /// Protect a binding or Goo invocation. A matching Python Exception
-  /// is assigned to error before executing the recovery path.
-  TryPython {
+  /// Protect an inline region. A matching exception is assigned to
+  /// error before recovery. PyObject denotes a Python-only boundary.
+  Catch {
+    filter: Ty,
     body: Code,
     error: Reg,
     handler: Code,
@@ -353,6 +409,9 @@ impl KeyOperation {
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum Op {
+  ExceptionIs(Reg, goo_runtime::ExceptionKind),
+  ExceptionName(Reg),
+  ExceptionMessage(Reg),
   Host(Host, Vec<Reg>),
   Python(Box<PythonOp>),
   Unit,

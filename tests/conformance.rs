@@ -711,6 +711,8 @@ mod dictionary_lookups;
 #[path = "conformance/windows.rs"]
 mod windows;
 
+#[path = "conformance/exceptions.rs"]
+mod exceptions;
 #[path = "conformance/outcomes.rs"]
 mod outcomes;
 

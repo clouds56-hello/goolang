@@ -98,6 +98,16 @@ fn emit_module(
     module.store_name(&format!("${builtin}"));
   }
 
+  for kind in program.exception_classes() {
+    let name = kind.name();
+    if !matches!(
+      name,
+      "AssertionError" | "IndexError" | "OverflowError" | "TypeError" | "ValueError"
+    ) {
+      module.load_name(name);
+      module.store_name(&format!("${name}"));
+    }
+  }
   module.callable(|m| m.load_name("type"));
   module.literal(Literal::None);
   module.asm.op(Call, 1);
@@ -141,9 +151,7 @@ fn emit_module(
     }
   }
   if let Some(imports) = &program.python_imports {
-    // An attempt can occur under any branch, loop or manager. Bind
-    // Exception before a Python import or public name can shadow it.
-    for name in ["repr", "isinstance", "callable", "Exception"] {
+    for name in ["repr", "isinstance", "callable"] {
       module.load_name(name);
       module.store_name(&format!("${name}"));
     }
@@ -614,7 +622,7 @@ impl Builder {
       self.raise("$TypeError", "invalid Result error tag");
       return;
     }
-    if *error == Ty::PyObject {
+    if matches!(error, Ty::PyObject | Ty::Exception(_)) {
       // raise accepts classes too. Only allow real instances, even if
       // the object's __class__ property pretends to be an exception.
       let valid = self.asm.label();

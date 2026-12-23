@@ -23,7 +23,7 @@ fn blocks(inst: &mut Inst, mut visit: impl FnMut(&mut Code)) {
   match inst {
     Inst::If(_, a, b)
     | Inst::Finally(a, b)
-    | Inst::TryPython {
+    | Inst::Catch {
       body: a,
       handler: b,
       ..

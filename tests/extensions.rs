@@ -110,13 +110,13 @@ import sys
 sys.path.insert(0, ".")
 import stages
 
-def check(ready, index, *messages):
+def check(ready, index, *errors):
   original = sys.exception()
   try:
     stages.read(ready, index)
-  except RuntimeError as error:
-    for message in messages:
-      assert isinstance(error, RuntimeError) and str(error) == message, error
+  except (IndexError, AssertionError) as error:
+    for kind, message in errors:
+      assert type(error) is kind and str(error) == message, error
       error = error.__context__
     assert error is original
   else:
@@ -125,9 +125,11 @@ def check(ready, index, *messages):
 try:
   raise ValueError("caller")
 except ValueError as prior:
-  check(True, 1, "list index out of bounds")
-  check(False, 0, "assertion failed")
-  check(False, 1, "assertion failed", "list index out of bounds")
+  bounds = (IndexError, "list index out of bounds")
+  failed = (AssertionError, "assertion failed")
+  check(True, 1, bounds)
+  check(False, 0, failed)
+  check(False, 1, failed, bounds)
   assert sys.exception() is prior
 assert stages.read(True, 0) == 7
 assert sys.exception() is None

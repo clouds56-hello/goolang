@@ -131,6 +131,9 @@ macro_rules! input_visitor {
         | Op::Length(a)
         | Op::ListWithCapacity(a)
         | Op::StrLength(a)
+        | Op::ExceptionIs(a, _)
+        | Op::ExceptionName(a)
+        | Op::ExceptionMessage(a)
         | Op::IntToStr(a) => visit(a),
         Op::Binary(_, a, b)
         | Op::Divmod(_, a, b)
@@ -211,7 +214,7 @@ pub(super) fn registers(inst: &mut Inst, mut visit: impl FnMut(&mut Reg)) {
       visit(dest);
       visit_inputs(op, visit);
     }
-    Inst::TryPython { error, .. } => visit(error),
+    Inst::Catch { error, .. } => visit(error),
     Inst::If(test, ..) | Inst::Return(test) | Inst::Write(test) | Inst::RequirePosition(test) => {
       visit(test)
     }
@@ -295,7 +298,7 @@ impl<'a> Scan<'a> {
           }
         }
         Inst::If(_, yes, no)
-        | Inst::TryPython {
+        | Inst::Catch {
           body: yes,
           handler: no,
           ..

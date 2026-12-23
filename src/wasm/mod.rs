@@ -1,6 +1,7 @@
 //! Emit wasm32. Link only the host operations reached by this program.
 
 mod code;
+mod exceptions;
 mod managed;
 mod runtime;
 
@@ -42,6 +43,7 @@ struct Layout {
   host_calls: BTreeMap<Host, u32>,
   first_user: u32,
   indirect: bool,
+  exceptions: bool,
   unicode_tables: bool,
   table_base: u32,
   static_start: i32,
@@ -134,7 +136,14 @@ impl Layout {
   fn scan(&mut self, code: &[Inst], needed: &mut BTreeSet<Helper>) {
     for inst in code {
       let helper = match inst {
-        Inst::If(_, a, b) | Inst::Finally(a, b) => {
+        Inst::If(_, a, b)
+        | Inst::Finally(a, b)
+        | Inst::Catch {
+          body: a,
+          handler: b,
+          ..
+        } => {
+          self.exceptions |= !matches!(inst, Inst::If(..));
           self.scan(a, needed);
           self.scan(b, needed);
           continue;
@@ -148,6 +157,12 @@ impl Layout {
         Inst::PushByte(..) => Helper::PushByte,
         Inst::PushBuffer(_, _, source) => Helper::push_buffer(*source),
         Inst::Set(_, op) => match op {
+          Op::ExceptionName(_) | Op::ExceptionMessage(_) => {
+            for &kind in goo_runtime::ExceptionKind::ALL {
+              self.intern(&exceptions::text(kind, op));
+            }
+            continue;
+          }
           Op::Host(kind, _) => Helper::Host(*kind),
           Op::Invoke(..) => {
             self.indirect = true;
@@ -286,6 +301,11 @@ impl ModuleBuilder {
         .call(layout.runtime["gc_enter"])
         .local_set(frame);
     }
+    if layout.exceptions {
+      // At the public ABI an unhandled Goo exception remains a trap.
+      w.block(BlockType::Result(ValType::I32));
+      exceptions::protect(&mut w);
+    }
     w.i32_const(0); // Empty closure environment for a package function.
     for (i, ty) in params.iter().enumerate() {
       let i = i as u32;
@@ -318,6 +338,14 @@ impl ModuleBuilder {
       }
     }
     w.call(target);
+    if layout.exceptions {
+      w.br(2);
+      exceptions::caught(&mut w);
+      if floats {
+        w.call(layout.runtime["gc_leave"]);
+      }
+      w.unreachable().end();
+    }
     if floats {
       w.call(layout.runtime["gc_leave"]);
     }
@@ -328,7 +356,7 @@ impl ModuleBuilder {
       Ty::Float => {
         w.f64_load(WORD);
       }
-      Ty::I32 | Ty::Bool => {}
+      Ty::I32 | Ty::Bool | Ty::Exception(_) => {}
       _ => {
         w.call(layout.runtime["gc_pin"]);
       }
@@ -436,6 +464,13 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
   b.exports.export("memory", ExportKind::Memory, 0);
 
   let mut module = Module::new();
+  let mut tags = TagSection::new();
+  if layout.exceptions {
+    tags.tag(TagType {
+      kind: TagKind::Exception,
+      func_type_idx: b.types.id(1, false),
+    });
+  }
   module.section(&b.types.section);
   if !b.imports.is_empty() {
     module.section(&b.imports);
@@ -501,10 +536,11 @@ pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
       &initializer,
     );
   }
-  module
-    .section(&memory)
-    .section(&globals)
-    .section(&b.exports);
+  module.section(&memory);
+  if layout.exceptions {
+    module.section(&tags);
+  }
+  module.section(&globals).section(&b.exports);
   if !elements.is_empty() {
     module.section(&elements);
   }

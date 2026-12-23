@@ -129,7 +129,7 @@ impl Builder {
     } else {
       temporaries::releases(code)
     };
-    let plan = failures::Plan::new(self, code);
+    let plan = failures::Plan::new(self, code, flow);
     for (index, inst) in code.iter().enumerate() {
       if plan.emit(self, index, inst, flow) {
         continue;
@@ -175,12 +175,13 @@ impl Builder {
         Inst::With(manager, binding, body) => {
           self.context(body, Context::Python(*manager, *binding), flow);
         }
-        Inst::TryPython {
+        Inst::Catch {
+          filter,
           body,
           error,
           handler,
         } => {
-          self.try_python(body, *error, handler, flow);
+          self.try_python(filter, body, *error, handler, flow);
         }
         Inst::Finally(body, cleanup) => self.context(body, Context::Goo(cleanup), flow),
         Inst::Loop(body) => {
@@ -620,6 +621,20 @@ impl Builder {
 
   fn expression(&mut self, dest: Reg, op: &Op, last: &mut Vec<Reg>) {
     match op {
+      Op::ExceptionIs(error, kind) => {
+        inputs::test(self, &Ty::Exception(*kind), *error);
+      }
+      Op::ExceptionName(error) => {
+        self.global("$type", true);
+        self.load(*error);
+        self.asm.op(Call, 1);
+        self.attr("__name__");
+      }
+      Op::ExceptionMessage(error) => {
+        self.global("$str", true);
+        self.load(*error);
+        self.asm.op(Call, 1);
+      }
       Op::Host(kind, args) => self.host_call(*kind, args, dest),
       Op::Python(op) => self.python_op(op, last),
       Op::Unit => self.literal(Literal::None),

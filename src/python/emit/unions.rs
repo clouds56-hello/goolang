@@ -28,7 +28,7 @@ impl Builder {
     let choices = Ty::python_choices(members);
     for (index, (path, ty)) in choices.iter().enumerate() {
       let ty = *ty;
-      if ty.is_python() {
+      if ty.python_reference() {
         classes.push((index, ty));
         continue;
       }

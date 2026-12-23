@@ -1,5 +1,6 @@
 //! Native compilation through the Clang/LLVM toolchain.
 mod emit;
+mod exceptions;
 mod extension;
 mod kernels;
 mod numeric;

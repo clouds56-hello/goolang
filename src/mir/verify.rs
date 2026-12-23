@@ -147,7 +147,7 @@ impl Function {
           && match &block.terminator {
             Terminator::Invoke { operation, .. } => operation.produces_value(),
             Terminator::EnterPython { .. } => input,
-            Terminator::CatchPython { .. } => true,
+            Terminator::Catch { .. } => true,
             _ => false,
           };
         if input != wants_input || (input && dom.predecessors[to].len() != 1) {

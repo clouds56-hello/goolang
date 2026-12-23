@@ -12,7 +12,7 @@ fn supported_input(ty: &Ty) -> bool {
     Ty::Dict(key, value) => **key == Ty::Str && supported_input(value),
     Ty::Set(..) | Ty::Range | Ty::MemoryView => false,
     Ty::ByteArray => true,
-    ty if ty.is_python() => true,
+    ty if ty.python_reference() => true,
     _ => ty.scalar().is_some(),
   }
 }
@@ -81,8 +81,7 @@ impl Inputs {
       writeln!(out, "  return input_callable({adapter}, arg);\n}}").unwrap();
       return name;
     }
-    if let Some(path) = ty.python_class() {
-      let check = python::instance("arg", path, &format!("expected {ty}"));
+    if let Some(check) = python::instance("arg", ty, &format!("expected {ty}")) {
       writeln!(out, "  return {check};\n}}").unwrap();
       return name;
     }

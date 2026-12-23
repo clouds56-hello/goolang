@@ -31,7 +31,8 @@ fn expected(ty: &Ty) -> Option<&'static str> {
 }
 
 fn checked(ty: &Ty) -> bool {
-  ty.python_class().is_some()
+  matches!(ty, Ty::Exception(_))
+    || ty.python_class().is_some()
     || expected(ty).is_some()
     || matches!(ty, Ty::Union(_) if ty.has_python_union())
 }
@@ -54,7 +55,15 @@ pub(super) fn require(f: &mut Builder, ty: &Ty, slot: u32, message: &str) {
 }
 
 pub(super) fn test(f: &mut Builder, ty: &Ty, slot: u32) {
-  if let Some(path) = ty.python_class() {
+  if let Ty::Exception(kind) = ty {
+    // The actual class matters, even if __class__ is a property.
+    f.global("$issubclass", true);
+    f.global("$type", true);
+    f.load(slot);
+    f.asm.op(Call, 1);
+    f.global(&format!("${}", kind.name()), false);
+    f.asm.op(Call, 2);
+  } else if let Some(path) = ty.python_class() {
     let class = format!("$python.{path}");
     // Test the actual metaclass, even when a non-class object
     // exposes a custom __class__ attribute.

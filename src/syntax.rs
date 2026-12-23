@@ -505,6 +505,8 @@ pub enum ExprKind {
   /// Save a short spelling for compound operands. Variables already
   /// carry their name, including when spliced into a macro.
   Try(Box<Expr>, Option<Box<str>>),
+  /// An inline exception boundary. The filter is a type, never a value.
+  Catch(Box<Expr>, Option<Box<Type>>),
   /// Evaluate the second expression only when the first has a payload.
   Safe(Box<Expr>, Box<Expr>),
 }
@@ -618,6 +620,7 @@ impl ExprKind {
       | E::Spread(e)
       | E::Starred(e)
       | E::Field(e, _)
+      | E::Catch(e, _)
       | E::Try(e, _)
       | E::Is(e, ..)
       | E::Unary(_, e) => visit(e),

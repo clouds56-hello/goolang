@@ -177,6 +177,14 @@ struct Engine<'a> {
 }
 
 impl<'a> Engine<'a> {
+  fn builtin_try(&self, name: &Ident) -> bool {
+    self.scopes.operation(&name.value, name.span) == "try"
+      && !self
+        .scopes
+        .ident(name)
+        .is_some_and(|key| self.definitions.contains_key(key))
+  }
+
   fn lookup(&self, name: &Ident, declaration: bool) -> Result<(&'a str, &'a MacroDefinition)> {
     let found = self
       .scopes
@@ -392,6 +400,30 @@ impl<'e, 'a> Expansion<'e, 'a> {
   fn expr(&mut self, expr: &mut Expr, depth: usize) -> Walk {
     expr.span.expansion = self.context;
     self.engine.descend(expr.span)?;
+    if let ExprKind::Macro(call) = &mut expr.value
+      && self.engine.builtin_try(&call.name)
+    {
+      if !call.types.is_empty()
+        || !call.named.is_empty()
+        || !(1..=2).contains(&call.positional.len())
+      {
+        return Err(
+          call
+            .name
+            .span
+            .error("expected `#try(expression)` or `#try(expression, ExceptionType)`")
+            .into(),
+        );
+      }
+      let filter = if call.positional.len() == 2 {
+        let mut arg = call.positional.pop().unwrap();
+        self.expr(&mut arg, depth + 1)?;
+        Some(Box::new(filter_type(arg)?))
+      } else {
+        None
+      };
+      expr.value = ExprKind::Catch(Box::new(call.positional.pop().unwrap()), filter);
+    }
     let output = match &mut expr.value {
       ExprKind::Capture(capture) => Some(self.capture(*capture, expr.span)?),
       ExprKind::Macro(call) => Some(self.apply(call, None)?),
@@ -417,4 +449,26 @@ impl<'e, 'a> Expansion<'e, 'a> {
     self.engine.depth -= 1;
     Ok(())
   }
+}
+
+// Parse the filter after resolving the macro. A local template named
+// try still has ordinary expression arguments, as do its splices.
+fn filter_type(expr: Expr) -> Result<Type> {
+  let ty = match expr.value {
+    ExprKind::Var(name) => TypeKind::Named(name.value, vec![]),
+    ExprKind::Variant(path, name) if path.args.is_empty() => {
+      TypeKind::Named(format!("{}::{}", path.name.value, name.value), vec![])
+    }
+    ExprKind::Binary(Binary::BitOr, left, right) => {
+      TypeKind::Union(vec![filter_type(*left)?, filter_type(*right)?])
+    }
+    _ => {
+      return Err(
+        expr
+          .span
+          .error("expected an exception type or a union of exception types"),
+      );
+    }
+  };
+  Ok(expr.span.at(ty))
 }

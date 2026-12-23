@@ -18,11 +18,16 @@ enum Action {
 pub(in crate::python::emit) struct Plan(BTreeMap<usize, Action>);
 
 impl Plan {
-  pub(in crate::python::emit) fn new(f: &Builder, code: &[Inst]) -> Self {
+  pub(in crate::python::emit) fn new(f: &Builder, code: &[Inst], flow: &Flow<'_>) -> Self {
     let mut plan = Self::default();
     // Leaving a protected scope can change a pending return. The manager
     // must run before an error becomes an exception in the caller.
-    if !f.returns_result || f.asm.has_handler() {
+    // A bare capture handles Exception only. The private checked
+    // transfer derives from BaseException and can pass straight through.
+    let capture_only = !flow.pending_exception
+      && !flow.managers.is_empty()
+      && flow.managers.iter().all(|m| m.is_catch());
+    if !f.returns_result || (f.asm.has_handler() && !capture_only) {
       return plan;
     }
     for (i, inst) in code.iter().enumerate() {

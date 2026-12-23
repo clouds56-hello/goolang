@@ -90,7 +90,7 @@ pub(crate) fn may_call(code: &[Inst]) -> bool {
     Inst::Set(_, Op::Python(_) | Op::Call(..) | Op::Invoke(..))
     | Inst::With(..)
     | Inst::Finally(..)
-    | Inst::TryPython { .. } => true,
+    | Inst::Catch { .. } => true,
     Inst::If(_, a, b) => may_call(a) || may_call(b),
     _ => false,
   })

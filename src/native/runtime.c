@@ -41,6 +41,34 @@ static int py_done(void);
 #endif
 #endif
 
+#ifdef GOO_PORTABLE_CONTEXTS
+#include <setjmp.h>
+extern size_t gc_depth(void);
+extern void gc_unwind(size_t);
+
+// The register file lives in the GC frame. A transfer skips only
+// generated frames, after the evaluator returned its failure code.
+typedef struct GooContext {
+  struct GooContext *outer;
+  size_t depth;
+  jmp_buf failure;
+} GooContext;
+static _Thread_local GooContext *active_context;
+static _Thread_local W pending_kind;
+
+static void enter_cleanup(GooContext *ctx) {
+  ctx->outer = active_context;
+  ctx->depth = gc_depth();
+  active_context = ctx;
+}
+
+static W pop_context(void) {
+  gc_unwind(active_context->depth);
+  active_context = active_context->outer;
+  return pending_kind;
+}
+#endif
+
 _Noreturn static void trap(const char *reason) {
 #ifdef GOO_EXTENSION
   PyErr_SetString(PyExc_RuntimeError, reason);
@@ -66,6 +94,26 @@ _Noreturn static void trap(const char *reason) {
 #endif
 }
 
+static const char *exception_message(W kind);
+#ifdef GOO_WITH_PYTHON
+static PyObject *exception_class(W kind);
+#endif
+
+_Noreturn static void fail(W kind, const char *reason) {
+#ifdef GOO_WITH_PYTHON
+  PyErr_SetString(exception_class(kind), reason);
+  py_error();
+#else
+#ifdef GOO_PORTABLE_CONTEXTS
+  if (active_context) {
+    pending_kind = kind;
+    longjmp(active_context->failure, 1);
+  }
+#endif
+  trap(reason);
+#endif
+}
+
 static inline void require(bool valid, const char *reason) {
   if (!valid) trap(reason);
 }
@@ -85,20 +133,30 @@ static W checked_size(uint64_t n) {
 
 static W eval(W code, W a, W b, W c, W d) {
   uint64_t result = gc_eval(code, a, b, c, (int32_t)d);
-  require(result >> 32, "invalid primitive operation");
+  if (!(result >> 32)) {
+    W kind = (W)result;
+#ifdef GOO_WITH_PYTHON
+    if (kind == GOO_UnicodeDecodeError) {
+      W *bytes = data(a);
+      Py_XDECREF(PyUnicode_DecodeUTF8((const char *)(bytes + 1), bytes[0], "strict"));
+      if (PyErr_Occurred()) py_error();
+    }
+#endif
+    fail(kind, exception_message(kind));
+  }
   return (W)result;
 }
 
 static W quotient(W x, W y) {
   int32_t a = (int32_t)x, b = (int32_t)y;
-  require(b != 0, "division by zero");
-  require(a != INT32_MIN || b != -1, "integer division overflow");
+  if (!b) fail(GOO_ZeroDivisionError, "division by zero");
+  if (a == INT32_MIN && b == -1) fail(GOO_OverflowError, "integer division overflow");
   return (W)(a / b);
 }
 
 static W integer_remainder(W x, W y) {
   int32_t a = (int32_t)x, b = (int32_t)y;
-  require(b != 0, "remainder by zero");
+  if (!b) fail(GOO_ZeroDivisionError, "remainder by zero");
   return b == -1 ? 0 : (W)(a % b);
 }
 
@@ -131,7 +189,7 @@ static double real(uint64_t b) {
 }
 
 static double divide_real(double a, double b) {
-  require(b != 0.0, "division by zero");
+  if (b == 0.0) fail(GOO_ZeroDivisionError, "division by zero");
   return a / b;
 }
 
@@ -151,7 +209,7 @@ static W tuple_concat(W a, W b, W n, W m) {
 }
 
 static W tuple_index(W ref, W index, W width) {
-  require(index < width, "tuple index out of bounds");
+  if (index >= width) fail(GOO_IndexError, "tuple index out of bounds");
   return data(ref)[index];
 }
 
@@ -161,7 +219,7 @@ static W new_list(W capacity) {
 
 static W list_item(W ref, W index) {
   W *words = data(ref);
-  require(index < words[0], "list index out of bounds");
+  if (index >= words[0]) fail(GOO_IndexError, "list index out of bounds");
   return words[index + 1];
 }
 
@@ -230,12 +288,12 @@ static unsigned char *octets(W *base) {
 
 static W byte_at(W ref, W index) {
   W *src = data(ref);
-  require(index < src[0], "byte index out of bounds");
+  if (index >= src[0]) fail(GOO_IndexError, "byte index out of bounds");
   return octets(src)[index];
 }
 
 static unsigned char octet(W value) {
-  require(value <= 255, "byte out of range");
+  if (value > 255) fail(GOO_ValueError, "byte out of range");
   return (unsigned char)value;
 }
 
@@ -279,7 +337,7 @@ static bool text_equal(W a, W b) {
 }
 
 static W scalar_width(W *text, W at) {
-  require(at < text[0], "string index out of bounds");
+  if (at >= text[0]) fail(GOO_IndexError, "string index out of bounds");
   unsigned char lead = octets(text)[at];
   W n = 1 + (lead >= 0xc0) + (lead >= 0xe0) + (lead >= 0xf0);
   require(n <= text[0] - at, "incomplete UTF-8 scalar");

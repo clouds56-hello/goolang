@@ -14,6 +14,24 @@ fn reject(source: &str, message: &str) {
 #[test]
 fn invalid_macros_are_rejected_before_runtime() {
   for (source, message) in [
+    ("fn f() { #try(); }", "expected `#try(expression)`"),
+    (
+      "fn f() { 1.#try(ValueError, TypeError); }",
+      "expected `#try(expression)`",
+    ),
+    (
+      "fn f() { #try(1, produce()); }",
+      "expected an exception type",
+    ),
+    ("fn f() { #try(1, str); }", "expected an exception type"),
+    (
+      "fn f() { #try(1, str | ValueError); }",
+      "expected an exception type",
+    ),
+    (
+      "fn f() { #try(1, LookupError | IndexError); }",
+      "overlapping exception filters",
+    ),
     ("fn f() { $unknown; }", "only valid in a macro template"),
     ("macro m($x) { $y }", "unknown macro variable `$y`"),
     ("macro m($x, $x) { $x }", "duplicate macro parameter"),

@@ -1,12 +1,14 @@
 //! Read operands from linear memory through one linker-supplied word
-//! load. A failed calculation returns zero for the caller to trap on,
-//! after Rust temporaries and collector borrows have gone out of scope.
+//! load. Return failures to generated code after Rust temporaries and
+//! collector borrows have gone out of scope.
 
 mod sequence;
 mod table;
 mod text;
 
-use crate::{Kind, Primitive, Scalar as S, Sequence, Table, heap, scalar::MAX_BYTES};
+use crate::{
+  ExceptionKind as Error, Kind, Primitive, Scalar as S, Sequence, Table, heap, scalar::MAX_BYTES,
+};
 use num_bigint::BigInt;
 
 #[cfg(target_arch = "wasm32")]
@@ -93,17 +95,40 @@ fn integer_bytes(op: crate::IntegerBytes, a: u32, b: u32, c: u32, d: i32) -> Opt
   }
 }
 
-fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
+fn scalar_error(reason: &str) -> Error {
+  match reason {
+    "division by zero" => Error::ZeroDivisionError,
+    "invalid UTF-8" => Error::UnicodeDecodeError,
+    "integer outside the i32 range"
+    | "division overflow"
+    | "integer division result is too large for float"
+    | "complex magnitude outside the float range"
+    | crate::scalar::TOO_LARGE => Error::OverflowError,
+    "ord requires exactly one Unicode scalar" | "ord requires exactly one byte" => Error::TypeError,
+    _ => Error::ValueError,
+  }
+}
+
+fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32, error: &mut Error) -> Option<u32> {
   if let Some(kind) = Kind::sort_key(operation) {
     return table::sort(kind, a, b, c != 0);
   }
   if let Some(seq) = Sequence::from_code(operation) {
+    if matches!(
+      seq,
+      Sequence::RangeIndex | Sequence::ViewIndex | Sequence::Replace | Sequence::ReplaceList
+    ) {
+      *error = Error::IndexError;
+    }
     return sequence::evaluate(seq, a, b, c, d as u32);
   }
   if let Some(op) = crate::Text::from_code(operation) {
     return text::evaluate(op, a, b, c, d);
   }
   if let Some((table, action)) = Table::decode(operation) {
+    if action == crate::Access::Index {
+      *error = Error::KeyError;
+    }
     return table.evaluate(action, a, b);
   }
   if let Some((test, source)) = crate::character::CharacterTest::from_code(operation) {
@@ -116,7 +141,10 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
     return integer_bytes(op, a, b, c, d);
   }
   if let Some(op) = crate::Divmod::from_code(operation) {
-    let pair = read(op.lhs, a)?.divmod(read(op.rhs, b)?).ok()?;
+    let pair = read(op.lhs, a)?
+      .divmod(read(op.rhs, b)?)
+      .inspect_err(|reason| *error = scalar_error(reason))
+      .ok()?;
     return Some(match pair {
       (S::Int(q), S::Int(r)) => {
         heap::buffer_tuple([&q.to_signed_bytes_le(), &r.to_signed_bytes_le()])
@@ -144,7 +172,13 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
       Some(kind) => read(kind, b)?,
       None => S::I32(10),
     };
-    let result = text::parse_digits(a, primitive.lhs == Kind::Str, base, primitive.result()?)?;
+    let result = text::parse_digits(
+      a,
+      primitive.lhs == Kind::Str,
+      base,
+      primitive.result()?,
+      error,
+    )?;
     return store(result);
   }
   if primitive == Primitive::new(crate::Operation::FloatFromHex, Kind::Str, None) {
@@ -159,7 +193,12 @@ fn evaluate(operation: u32, a: u32, b: u32, c: u32, d: i32) -> Option<u32> {
     Some(ty) => Some(read(ty, b)?),
     None => None,
   };
-  store(lhs.apply(primitive.op, rhs).ok()?)
+  store(
+    lhs
+      .apply(primitive.op, rhs)
+      .inspect_err(|reason| *error = scalar_error(reason))
+      .ok()?,
+  )
 }
 
 fn store(value: S) -> Option<u32> {
@@ -190,5 +229,9 @@ fn store(value: S) -> Option<u32> {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn gc_eval(operation: u32, a: u32, b: u32, c: u32, d: i32) -> u64 {
-  evaluate(operation, a, b, c, d).map_or(0, |word| (1 << 32) | u64::from(word))
+  // High word 1 denotes success even for 0 or a null handle. A zero
+  // high word carries the portable exception class in the low word.
+  let mut error = Error::ValueError;
+  evaluate(operation, a, b, c, d, &mut error)
+    .map_or(error as u64, |word| (1 << 32) | u64::from(word))
 }

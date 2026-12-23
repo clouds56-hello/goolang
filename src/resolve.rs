@@ -238,13 +238,24 @@ impl TypeResolver<'_> {
               |key| self.env.types.contains_key(key) || self.env.type_arity.contains_key(key),
             )
           };
-          let key = self.env.scopes.key(name, ty.span).ok_or_else(unknown)?;
-          let ty = self.env.types.get(key).ok_or_else(unknown)?;
-          (
-            ty,
-            self.env.type_arity.get(key).copied().unwrap_or_default(),
-            self.env.type_defaults.get(key),
-          )
+          let key = self.env.scopes.key(name, ty.span);
+          if let Some(key) = key
+            && let Some(ty) = self.env.types.get(key)
+          {
+            (
+              ty,
+              self.env.type_arity.get(key).copied().unwrap_or_default(),
+              self.env.type_defaults.get(key),
+            )
+          } else if let Some(kind) =
+            goo_runtime::ExceptionKind::named(self.env.scopes.operation(name, ty.span))
+          {
+            // Exception names are prelude types. Existing Python-facing
+            // values called Exception or ValueError remain valid exports.
+            (&Ty::Exception(kind), 0, None)
+          } else {
+            return Err(unknown());
+          }
         };
         if let Some(defaults) = defaults {
           defaults.check(name, params.len(), slots, ty.span)?;

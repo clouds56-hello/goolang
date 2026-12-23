@@ -178,7 +178,7 @@ impl Coverage {
     if let [test] = tests.as_slice()
       && test.path.is_empty()
       && test.choices == 0
-      && !matches!(test.case, Case::Length(_))
+      && !matches!(test.case, Case::Length(_) | Case::Exception(_))
     {
       if !self.rows.is_empty() {
         return Ok(false);
@@ -372,7 +372,11 @@ fn specialize(rows: &mut Vec<Cursor>, path: &[Step], selected: Option<&Case>) {
     if row[0].path != path {
       return true;
     }
-    if Some(&row[0].case) != selected {
+    let matches = match (&row[0].case, selected) {
+      (Case::Exception(base), Some(Case::Exception(kind))) => base.accepts(*kind),
+      (case, _) => Some(case) == selected,
+    };
+    if !matches {
       return false;
     }
     row.start += 1;

@@ -412,6 +412,7 @@ impl Builder<'_, '_> {
         if !infer_args
           && *a != Ty::Never
           && ty != *a
+          && !a.widens_exception_to(&ty)
           && !a.widens_python_to(&ty)
           && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
           && self.env.transparent.injection(&ty, a, span)?.is_none()

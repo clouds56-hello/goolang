@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 
 pub(crate) fn argument(ty: &Ty, span: Span) -> Result<()> {
   match ty {
-    ty if ty.is_python() => Ok(()),
+    ty if ty.python_reference() => Ok(()),
     Ty::Never | Ty::ByteArray | Ty::MemoryView | Ty::Range => Ok(()),
     ty if ty.scalar().is_some() => Ok(()),
     Ty::Union(_) if checked_value(ty) => Ok(()),

@@ -7,6 +7,13 @@ mod inference;
 pub(crate) use inference::infer_signatures;
 pub(super) use inference::{Inferred, Probe};
 
+// A capture followed immediately by ! reaches the failure continuation
+// with the original exception in hand. It needs neither a pair nor a test.
+enum Failure<'a> {
+  Test(Reg, &'a str),
+  Caught(Reg),
+}
+
 fn forwards_result(expr: &Expr) -> bool {
   use ExprKind as E;
   match &expr.value {
@@ -17,7 +24,9 @@ fn forwards_result(expr: &Expr) -> bool {
 }
 
 fn fits(from: &Ty, to: &Ty) -> bool {
-  from == to || matches!(to, Ty::Union(members) if crate::types::fits_union(from, members))
+  from == to
+    || from.widens_exception_to(to)
+    || matches!(to, Ty::Union(members) if crate::types::fits_union(from, members))
 }
 
 pub(super) fn can_return_error(
@@ -47,6 +56,16 @@ impl Builder<'_, '_> {
     let (success, error) = target.result_parts().unwrap();
     if forwards_result(expr) {
       return Hint::Returning(target);
+    }
+    if matches!(expr.value, E::Catch(..)) {
+      // A boundary always produces its own Result. Preserve an explicitly
+      // nested success when the caller wants to store the captured value.
+      if success.result_parts().is_some()
+        && related::Preview::new(self).receiver(expr).as_ref() == Some(success)
+      {
+        return Hint::Value(Some(success));
+      }
+      return Hint::Value(Some(target));
     }
     // Constructors can need both parameters even when their single
     // argument is an empty literal. A call that already returns Result
@@ -138,6 +157,9 @@ impl Builder<'_, '_> {
     label: Option<&str>,
     span: Span,
   ) -> Result<Value> {
+    if let ExprKind::Catch(operand, filter) = &inner.value {
+      return self.catch_expression(operand, filter.as_deref(), None, Some((inner, span)));
+    }
     let input = self.expr(inner, None)?;
     if input.ty == Ty::Never {
       return Ok(input);
@@ -154,7 +176,7 @@ impl Builder<'_, '_> {
       (ExprKind::Var(id), _) if id.value.len() <= MAX_PROPAGATION_LABEL_BYTES => &id.value,
       _ => "value",
     };
-    self.forward_failure(&input, &source, name, span)?;
+    self.forward_failure(&input.ty, &source, Failure::Test(input.reg, name), span)?;
     if input.ty == Ty::NoneType {
       return Ok(Value::never());
     }
@@ -173,16 +195,20 @@ impl Builder<'_, '_> {
     if let Some(source) = value.ty.outcome()
       && source.error.is_some()
     {
-      self.forward_failure(value, &source, "", span)?;
+      self.forward_failure(&value.ty, &source, Failure::Test(value.reg, ""), span)?;
     }
     Ok(())
   }
 
+  pub(super) fn forward_caught(&mut self, ty: &Ty, payload: Reg, span: Span) -> Result<()> {
+    self.forward_failure(ty, &ty.outcome().unwrap(), Failure::Caught(payload), span)
+  }
+
   fn forward_failure(
     &mut self,
-    input: &Value,
+    input: &Ty,
     source: &crate::types::Outcome<'_>,
-    name: &str,
+    mode: Failure<'_>,
     span: Span,
   ) -> Result<()> {
     if let Some(handler) = &mut self.handler {
@@ -204,13 +230,11 @@ impl Builder<'_, '_> {
     let mismatch = || {
       if local && let Some((_, error)) = ret.result_parts() {
         return span.error(format!(
-          "cannot propagate {} to context manager `exit` expecting Result<(), {error}>",
-          input.ty
+          "cannot propagate {input} to context manager `exit` expecting Result<(), {error}>"
         ));
       }
       span.error(format!(
-        "cannot propagate {} from a function returning {ret}",
-        input.ty
+        "cannot propagate {input} from a function returning {ret}"
       ))
     };
     // The singleton can be tested and always propagates as an operand.
@@ -227,14 +251,16 @@ impl Builder<'_, '_> {
         (Some(_), None) => return Err(mismatch().help(
           "Return a compatible Result, or explicitly discard the error with `.ok()!`."
         )),
-        (Some(from), Some(to)) if from == to => input.reg,
+        (Some(from), Some(to)) if from == to && let Failure::Test(reg, _) = mode => reg,
         (from, Some(to)) => {
-          let value = match from {
-            Some(ty) => b.value(ty.clone(), Op::Field(input.reg, 1)),
-            None => {
+          let value = match (&mode, from) {
+            (Failure::Caught(reg), Some(ty)) => Value { reg: *reg, ty: ty.clone() },
+            (Failure::Test(reg, _), Some(ty)) => b.value(ty.clone(), Op::Field(*reg, 1)),
+            (Failure::Test(_, name), None) => {
               let message = b.op(Op::Str(format!("{name} is None")));
               b.value(Ty::none_error(), Op::Pack(vec![message]))
             }
+            (Failure::Caught(_), None) => unreachable!(),
           };
           let error = b.coerce(value, Some(to), span).map_err(|err| {
             if from.is_none() {
@@ -245,18 +271,19 @@ impl Builder<'_, '_> {
               mismatch().help(err.message)
             }
           })?;
-          let tag = b.op(Op::Int(1));
-          b.op(Op::Pack(vec![tag, error.reg]))
+          b.op(Op::MakeResult { failed: true, payload: error.reg })
         }
       };
       b.fail(reg);
       Ok(())
     })?;
-    if input.ty == Ty::NoneType {
-      self.code.extend(failure);
-    } else {
-      let failed = self.failure_test(input.reg, source);
+    if let Failure::Test(reg, _) = mode
+      && *input != Ty::NoneType
+    {
+      let failed = self.failure_test(reg, source);
       self.emit(Inst::If(failed, failure, vec![]));
+    } else {
+      self.code.extend(failure);
     }
     Ok(())
   }

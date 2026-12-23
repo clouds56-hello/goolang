@@ -550,7 +550,8 @@ impl Builder<'_, '_> {
       let tag = b.op(Op::Int(1));
       b.emit(Inst::Set(dest, Op::Pack(vec![tag, error])));
     });
-    self.emit(Inst::TryPython {
+    self.emit(Inst::Catch {
+      filter: Ty::PyObject,
       body,
       error,
       handler,

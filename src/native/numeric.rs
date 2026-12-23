@@ -15,7 +15,7 @@ pub(super) fn eligible(f: &Function) -> bool {
       Inst::If(_, yes, no) => supported(yes) && supported(no),
       Inst::Loop(body) => supported(body),
       Inst::With(..)
-      | Inst::TryPython { .. }
+      | Inst::Catch { .. }
       | Inst::Finally(..)
       | Inst::Push(..)
       | Inst::PushByte(..)
@@ -37,7 +37,7 @@ pub(super) fn expression(op: &Op) -> Option<String> {
     Op::Copy(r) => Some(format!("r[{r}]")),
     Op::Apply(p, a, b) => primitive(*p, *a, *b),
     Op::Int(_) | Op::Unit | Op::Bool(_) | Op::Binary(..) | Op::Unary(..) => {
-      Some(format!("(W)({})", ops::expression(op)))
+      Some(format!("(W)({})", ops::expression(op, false)))
     }
     _ => None,
   }

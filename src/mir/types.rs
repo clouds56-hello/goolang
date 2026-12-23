@@ -77,7 +77,18 @@ pub(super) fn infer(
   for block in blocks {
     match &block.terminator {
       Terminator::Return { value, .. } => hints.record(*value, &signature.result),
-      Terminator::EnterPython { body: e, .. } | Terminator::CatchPython { handler: e, .. } => {
+      Terminator::Catch {
+        handler, filter, ..
+      } => {
+        if let Some(r) = blocks[handler.target].input {
+          let raw = match filter {
+            Ty::Union(_) => Ty::Exception(goo_runtime::ExceptionKind::Exception),
+            ty => ty.clone(),
+          };
+          hints.record(r, &raw);
+        }
+      }
+      Terminator::EnterPython { body: e, .. } => {
         if let Some(r) = blocks[e.target].input {
           hints.record(r, &Ty::PyObject);
         }
@@ -145,6 +156,8 @@ fn operation_type(op: &Op, hints: &[Option<Ty>], signatures: &[Signature]) -> Op
     | Op::PrevCursor(..)
     | Op::ByteIndex(..) => Ty::I32,
     Op::Str(_)
+    | Op::ExceptionName(_)
+    | Op::ExceptionMessage(_)
     | Op::IntToStr(_)
     | Op::StrIndex(..)
     | Op::ReadScalar(..)
@@ -155,6 +168,7 @@ fn operation_type(op: &Op, hints: &[Option<Ty>], signatures: &[Signature]) -> Op
     Op::ArrayFromList(_) | Op::ArrayWithPrefix(..) => Ty::ByteArray,
     Op::Unit => Ty::NoneType,
     Op::Bool(_)
+    | Op::ExceptionIs(..)
     | Op::StrEqual(..)
     | Op::Classify(..)
     | Op::Unary(Unary::Not, _)

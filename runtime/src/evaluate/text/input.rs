@@ -215,6 +215,7 @@ pub(in crate::evaluate) fn parse_digits(
   unicode: bool,
   base: crate::Scalar,
   kind: crate::Kind,
+  error: &mut crate::ExceptionKind,
 ) -> Option<crate::Scalar> {
   let source = if unicode {
     TextSource::Str
@@ -223,8 +224,16 @@ pub(in crate::evaluate) fn parse_digits(
   };
   let input = Input::host(ptr, source)?;
   let mut reader = crate::scalar::radix::Reader::new(base, kind).ok()?;
-  input.blocks(|block| reader.push(block, unicode).ok())?;
-  reader.finish().ok()
+  input.blocks(|block| {
+    reader
+      .push(block, unicode)
+      .inspect_err(|reason| *error = crate::evaluate::scalar_error(reason))
+      .ok()
+  })?;
+  reader
+    .finish()
+    .inspect_err(|reason| *error = crate::evaluate::scalar_error(reason))
+    .ok()
 }
 
 pub(in crate::evaluate) fn parse_integer(

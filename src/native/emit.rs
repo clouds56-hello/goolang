@@ -21,9 +21,10 @@ struct Body<'code> {
   lines: String,
   depth: usize,
   loops: Vec<(usize, usize)>,
-  managers: Vec<Context<'code>>,
+  // None protects an expression. Every outward transfer pops it, even
+  // when there is no manager or cleanup hook to run.
+  managers: Vec<Option<Context<'code>>>,
   hosted: bool,
-  protected: usize,
   next: usize,
   frame: Frame,
 }
@@ -36,16 +37,55 @@ impl<'code> Body<'code> {
   fn leave_contexts(&mut self, keep: usize, python: &mut python::Conversions) {
     for i in (keep..self.managers.len()).rev() {
       match self.managers[i] {
-        Context::Python(..) => self.line("py_leave_context();"),
-        Context::Goo(cleanup) => {
-          // An exception from a normal exit belongs to the outer scope.
-          if self.hosted {
-            self.line("py_pop_context();");
+        Some(Context::Python(..)) => self.line("py_leave_context();"),
+        context => {
+          self.line(if self.hosted {
+            "py_pop_context();"
+          } else {
+            "pop_context();"
+          });
+          if let Some(Context::Goo(cleanup)) = context {
+            self.instructions(cleanup, python);
           }
-          self.instructions(cleanup, python);
         }
       }
     }
+  }
+
+  fn protect(&mut self, context: Option<Context<'code>>) {
+    let id = self.next;
+    self.next += 1;
+    if self.hosted {
+      let enter = match context {
+        Some(Context::Python(manager, binding)) => {
+          let dst = binding.map_or_else(|| "NULL".to_owned(), |r| format!("&r[{r}]"));
+          format!("py_enter_context(r[{manager}], {dst})")
+        }
+        _ => "py_enter_cleanup()".to_owned(),
+      };
+      self.line(format_args!("{{ GooContext *ctx{id} = {enter};"));
+    } else {
+      self.line(format_args!(
+        "{{ GooContext local{id}, *ctx{id} = &local{id};"
+      ));
+      self.line(format_args!("  enter_cleanup(ctx{id});"));
+    }
+    self.line(format_args!("  if (setjmp(ctx{id}->failure) == 0) {{"));
+    self.depth += 2;
+    self.managers.push(context);
+  }
+
+  fn recover(&mut self, python: &mut python::Conversions) {
+    self.leave_contexts(self.managers.len() - 1, python);
+    self.managers.pop();
+    self.depth -= 1;
+    self.line("} else {");
+  }
+
+  fn end_protection(&mut self) {
+    self.line("}");
+    self.depth -= 1;
+    self.line("}");
   }
 
   fn context(
@@ -54,41 +94,23 @@ impl<'code> Body<'code> {
     context: Context<'code>,
     python: &mut python::Conversions,
   ) {
-    // Only hosted code can receive a Python exception. A standalone
-    // program needs just the ordinary calls along each outgoing path.
-    if self.hosted {
-      let id = self.next;
-      self.next += 1;
-      let enter = match context {
-        Context::Python(manager, binding) => {
-          let dst = binding.map_or_else(|| "NULL".to_owned(), |r| format!("&r[{r}]"));
-          format!("py_enter_context(r[{manager}], {dst})")
-        }
-        Context::Goo(_) => "py_enter_cleanup()".to_owned(),
-      };
-      self.line(format_args!("{{ GooContext *ctx{id} = {enter};"));
-      self.line(format_args!("  if (setjmp(ctx{id}->failure) == 0) {{"));
-      self.depth += 2;
-    }
-    self.managers.push(context);
+    self.protect(Some(context));
     self.instructions(body, python);
-    self.leave_contexts(self.managers.len() - 1, python);
-    self.managers.pop();
-    if self.hosted {
-      self.depth -= 1;
-      self.line("} else {");
-      match context {
-        Context::Python(..) => self.line("  py_context_error();"),
-        Context::Goo(cleanup) => {
-          self.line("  py_cleanup_error();");
-          self.block(cleanup, python);
-          self.line("  py_rethrow_cleanup();");
-        }
+    self.recover(python);
+    match context {
+      Context::Python(..) => self.line("  py_context_error();"),
+      Context::Goo(cleanup) if self.hosted => {
+        self.line("  py_cleanup_error();");
+        self.block(cleanup, python);
+        self.line("  py_rethrow_cleanup();");
       }
-      self.line("}");
-      self.depth -= 1;
-      self.line("}");
+      Context::Goo(cleanup) => {
+        self.line("  W kind = pop_context();");
+        self.block(cleanup, python);
+        self.line("  fail(kind, exception_message(kind));");
+      }
     }
+    self.end_protection();
   }
 
   // Keep long integer literals in read-only data. Thousands of individual
@@ -133,7 +155,7 @@ impl<'code> Body<'code> {
     let length = code.len();
     // An exceptional exit can observe a slot before its next write.
     // Keep all handles under a local handler or cleanup rooted.
-    let mut release = if self.hosted && self.managers.is_empty() && self.protected == 0 {
+    let mut release = if self.hosted && self.managers.is_empty() {
       temporaries::releases(code)
     } else {
       Default::default()
@@ -160,7 +182,7 @@ impl<'code> Body<'code> {
         Inst::Set(dest, op) => {
           let value = match self.frame {
             Frame::Numeric { .. } => numeric::expression(op).expect("validated scalar operation"),
-            _ => expression(op),
+            _ => expression(op, self.hosted),
           };
           self.line(format_args!("r[{dest}] = {value};"));
           if let Op::TakePayload(src) = op {
@@ -185,24 +207,43 @@ impl<'code> Body<'code> {
         Inst::With(manager, binding, body) => {
           self.context(body, Context::Python(*manager, *binding), python);
         }
-        Inst::TryPython {
+        Inst::Catch {
+          filter,
           body,
           error,
           handler,
         } => {
-          self.line("{ GooContext *call = py_enter_cleanup();");
-          self.line("  if (setjmp(call->failure) == 0) {");
-          self.depth += 1;
-          self.protected += 1;
-          self.block(body, python);
-          self.protected -= 1;
-          self.line("  py_pop_context();");
-          self.line("} else {");
-          self.line(format_args!("  r[{error}] = py_caught_error();"));
+          self.protect(None);
+          self.instructions(body, python);
+          self.recover(python);
+          let catch = if self.hosted {
+            "py_caught_error"
+          } else {
+            "pop_context"
+          };
+          self.line(format_args!("  r[{error}] = {catch}();"));
+          let kinds = filter.exception_kinds();
+          if !kinds.is_empty() && !kinds.contains(&goo_runtime::ExceptionKind::Exception) {
+            let matches = kinds
+              .iter()
+              .map(|&kind| exceptions::matches(*error, kind, self.hosted))
+              .collect::<Vec<_>>()
+              .join(" || ");
+            self.line(format_args!("  if (!({matches})) {{"));
+            if self.hosted {
+              self.line(format_args!(
+                "    PyErr_SetRaisedException(Py_NewRef(py_get(r[{error}])));"
+              ));
+              self.line("    py_error();");
+            } else {
+              self.line(format_args!(
+                "    fail(r[{error}], exception_message(r[{error}]));"
+              ));
+            }
+            self.line("  }");
+          }
           self.block(handler, python);
-          self.line("}");
-          self.depth -= 1;
-          self.line("}");
+          self.end_protection();
         }
         Inst::Finally(body, cleanup) => self.context(body, Context::Goo(cleanup), python),
         Inst::Loop(body) => {
@@ -251,13 +292,16 @@ impl<'code> Body<'code> {
           self.line(format_args!("push_buffer(r[{dst}], r[{src}], {view});"));
         }
         Inst::CheckIndex(i, n) => self.line(format_args!(
-          "require(r[{i}] < r[{n}], \"index out of bounds\");"
+          "if (r[{i}] >= r[{n}]) fail(GOO_IndexError, \"index out of bounds\");"
         )),
         Inst::RequirePosition(i) => self.line(format_args!(
-          "require((int32_t)r[{i}] >= 0, \"value not found\");"
+          "if ((int32_t)r[{i}] < 0) fail(GOO_ValueError, \"value not found\");"
         )),
         Inst::Write(r) => self.line(format_args!("write_text(r[{r}]);")),
-        Inst::Trap(reason) => self.line(format_args!("trap({});", escape(reason.as_bytes()))),
+        Inst::Trap(reason) => self.line(format_args!(
+          "fail(GOO_AssertionError, {});",
+          escape(reason.as_bytes())
+        )),
       }
       for slot in last {
         self.line(format_args!("py_clear(&r[{slot}]);"));
@@ -293,7 +337,7 @@ fn needs_roots(code: &[Inst]) -> bool {
     ),
     Inst::If(_, yes, no) => needs_roots(yes) || needs_roots(no),
     Inst::Loop(body) => needs_roots(body),
-    Inst::With(..) | Inst::Finally(..) | Inst::TryPython { .. } => true,
+    Inst::With(..) | Inst::Finally(..) | Inst::Catch { .. } => true,
     _ => false,
   })
 }
@@ -420,7 +464,7 @@ fn export(out: &mut String, name: &str, params: &[Ty], result: &Ty, value: &str)
 pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   fn has_contexts(code: &[Inst]) -> bool {
     code.iter().any(|inst| match inst {
-      Inst::With(..) | Inst::Finally(..) | Inst::TryPython { .. } => true,
+      Inst::With(..) | Inst::Finally(..) | Inst::Catch { .. } => true,
       Inst::Loop(body) => has_contexts(body),
       Inst::If(_, yes, no) => has_contexts(yes) || has_contexts(no),
       _ => false,
@@ -434,12 +478,16 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   let program = program.as_ref();
   let hosted = program.python_imports.is_some() || matches!(mode, Mode::Extension { .. });
   let callbacks = program.python_callbacks();
-  let contexts = hosted && program.functions.iter().any(|f| has_contexts(&f.body));
+  let contexts = program.functions.iter().any(|f| has_contexts(&f.body));
   // CPython's assertion macros embed __FILE__. Give the generated
   // translation unit a stable name independent of its temporary path.
   let mut out = String::from("#line 1 \"module.c\"\n");
   if contexts {
-    out.push_str("#define GOO_CONTEXTS 1\n");
+    out.push_str(if hosted {
+      "#define GOO_CONTEXTS 1\n"
+    } else {
+      "#define GOO_PORTABLE_CONTEXTS 1\n"
+    });
   }
   if !callbacks.is_empty() {
     out.push_str("#define GOO_CALLBACKS 1\n");
@@ -448,7 +496,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   if files {
     out.push_str("#define _POSIX_C_SOURCE 200809L\n#define _FILE_OFFSET_BITS 64\n");
   }
-  out.push_str(include_str!("runtime.c"));
+  exceptions::runtime(&mut out, hosted);
   if let Mode::Extension {
     version: Some(version),
     ..
@@ -493,7 +541,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> String {
   } else {
     ("", "0")
   };
-  if contexts {
+  if hosted && contexts {
     out.push_str(include_str!("contexts.c"));
   }
   if !callbacks.is_empty() || matches!(mode, Mode::Extension { .. }) {

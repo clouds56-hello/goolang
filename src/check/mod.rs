@@ -11,6 +11,7 @@ mod control;
 mod data;
 mod display;
 mod equality;
+mod exceptions;
 mod generated;
 mod inspect;
 mod kernels;
@@ -114,7 +115,8 @@ pub fn check(module: &Module) -> Result<Program> {
 
 pub(crate) fn prelude_module(name: &str) -> Option<&'static str> {
   match name {
-    "None" | "NoneType" | "NoneError" | "Option" | "Result" => Some("core"),
+    "None" | "NoneType" | "NoneError" | "Option" | "Result" | "try" => Some("core"),
+    _ if goo_runtime::ExceptionKind::named(name).is_some() => Some("core"),
     _ => Builder::operation_module(name),
   }
 }
@@ -425,6 +427,17 @@ impl<'p, 'a> Builder<'p, 'a> {
     if value.ty == *target || value.ty == Ty::Never {
       return Ok(value);
     }
+    if value.ty.widens_exception_to(target) {
+      let reg = if matches!(value.ty, Ty::Union(_)) {
+        self.op(Op::Field(value.reg, 1))
+      } else {
+        value.reg
+      };
+      return Ok(Value {
+        ty: target.clone(),
+        reg,
+      });
+    }
     if matches!(target, Ty::Interface(..)) {
       return self.interface_value(value, target, span);
     }
@@ -437,7 +450,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         ..value
       });
     }
-    if value.ty == Ty::PyObject && target.python_class().is_some() {
+    if value.ty == Ty::PyObject && target.python_reference() {
       return Ok(self.check_python_result(value.reg, target, format!("expected {target}")));
     }
     if let Ty::Union(members) = target
@@ -454,7 +467,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       if let Ty::Union(source) = &value.ty {
         return Ok(self.retag(value.reg, source, members));
       }
-      let tag = members.binary_search(&value.ty).unwrap();
+      let tag = crate::types::union_index(&value.ty, members).unwrap();
       let tag = self.op(Op::Int(tag as i32));
       return Ok(self.value(target.clone(), Op::Pack(vec![tag, value.reg])));
     }
@@ -480,7 +493,7 @@ impl<'p, 'a> Builder<'p, 'a> {
   fn retag(&mut self, reg: Reg, source: &[Ty], target: &[Ty]) -> Value {
     let ty = Ty::Union(target.to_owned());
     let changes = source.iter().enumerate().filter_map(|(i, member)| {
-      let j = target.binary_search(member).ok()?;
+      let j = crate::types::union_index(member, target)?;
       (i != j).then_some((i, j))
     });
     Value {
@@ -814,6 +827,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),
       E::Match(..) => unreachable!(),
       E::Try(inner, label) => self.propagate(inner, label.as_deref(), span),
+      E::Catch(inner, filter) => self.catch_expression(inner, filter.as_deref(), expected, None),
       E::Safe(receiver, access) => self.safe_access(receiver, access, expected),
       E::Variant(path, name) => self.qualified_value(path, name, &[], hint, span),
       E::Record(name, fields, base) => self.record(name, fields, base.as_deref(), expected),

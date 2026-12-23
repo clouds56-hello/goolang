@@ -15,9 +15,6 @@ fn fallible_functions(program: &Program) -> Vec<bool> {
 
 pub(super) fn identify(program: &mut Program) {
   let returns = fallible_functions(program);
-  if !returns.contains(&true) {
-    return;
-  }
   for (id, function) in program.functions.iter_mut().enumerate() {
     identify_locals(function, &returns, returns[id]);
   }
@@ -27,6 +24,7 @@ fn identify_locals(function: &mut Function, returns: &[bool], fallible: bool) {
   let mut roots = Vec::new();
   walk(&mut function.body, &mut |inst| match inst {
     Inst::Set(dest, Op::Call(id, _)) if returns[*id] => roots.push(*dest),
+    Inst::Set(dest, Op::MakeResult { .. }) => roots.push(*dest),
     Inst::Return(value) if fallible => roots.push(*value),
     _ => (),
   });
@@ -48,7 +46,7 @@ fn identify_locals(function: &mut Function, returns: &[bool], fallible: bool) {
       copies[*out as usize].push(*value);
       copies[*value as usize].push(*out);
     }
-    Inst::Set(dest, _) | Inst::TryPython { error: dest, .. } | Inst::With(_, Some(dest), _) => {
+    Inst::Set(dest, _) | Inst::Catch { error: dest, .. } | Inst::With(_, Some(dest), _) => {
       opaque[*dest as usize] = true;
     }
     _ => (),

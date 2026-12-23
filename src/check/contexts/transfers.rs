@@ -135,7 +135,8 @@ impl Handler {
       }
       Ok(())
     })?;
-    Ok(vec![Inst::TryPython {
+    Ok(vec![Inst::Catch {
+      filter: Ty::PyObject,
       body,
       error: caught,
       handler,

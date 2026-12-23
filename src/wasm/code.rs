@@ -3,13 +3,16 @@ use crate::{
   ir::{self, Reg},
   syntax::{Binary, Unary},
 };
+use goo_runtime::ExceptionKind;
 use wasm_encoder::BlockType::Empty;
 
 pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) -> Function {
   // Each live call gets a stable frame of roots parallel to its locals.
   let frame = func.locals;
   let packed = func.params.len() > DIRECT_ARGS;
-  let nlocals = func.locals - internal_arity(func.params.len()) as u32 + 1;
+  let nlocals = func.locals - internal_arity(func.params.len()) as u32
+    + 1
+    + if layout.exceptions { 2 } else { 0 };
   let mut body = Function::new([(nlocals, ValType::I32)]);
   let w = &mut body.instructions();
   if packed {
@@ -36,7 +39,16 @@ pub(super) fn function(func: &ir::Function, layout: &Layout, types: &mut Types) 
     loops: vec![],
     cleanups: vec![],
   };
+  if layout.exceptions {
+    exceptions::protect(w);
+  }
   emitter.block(w, &func.body, 0);
+  if layout.exceptions {
+    // A throw from a callee bypasses the normal return instruction.
+    w.unreachable();
+    exceptions::caught(w);
+    w.call(layout.runtime["gc_leave"]).throw(0);
+  }
   // All well-typed paths return explicitly, including both arms of a
   // diverging conditional. The validator still needs a polymorphic tail.
   w.unreachable().end();
@@ -55,27 +67,87 @@ struct Codegen<'a, 'code> {
   types: &'a mut Types,
   frame: Reg,
   loops: Vec<(u32, usize)>,
-  cleanups: Vec<&'code [Inst]>,
+  cleanups: Vec<Option<&'code [Inst]>>,
 }
 
 impl<'code> Codegen<'_, 'code> {
   fn leave(&mut self, w: &mut InstructionSink<'_>, depth: u32, keep: usize) {
     for i in (keep..self.cleanups.len()).rev() {
-      self.block(w, self.cleanups[i], depth);
+      if let Some(cleanup) = self.cleanups[i] {
+        // The emitted cleanup is still physically inside the try tables
+        // being left. A failure in the hook must skip those handlers.
+        w.i32_const((self.cleanups.len() - i) as i32)
+          .local_set(self.frame + 1);
+        self.block(w, cleanup, depth);
+        w.i32_const(0).local_set(self.frame + 1);
+      }
     }
+  }
+
+  fn protected(
+    &mut self,
+    w: &mut InstructionSink<'_>,
+    body: &'code [Inst],
+    cleanup: Option<&'code [Inst]>,
+    depth: u32,
+    error: Reg,
+  ) {
+    exceptions::protect(w);
+    self.cleanups.push(cleanup);
+    self.block(w, body, depth + 2);
+    self.cleanups.pop();
+    if cleanup.is_some() {
+      // Zero is the success sentinel. Both paths share one cleanup.
+      w.i32_const(0).br(1);
+    } else {
+      w.br(2);
+    }
+    exceptions::caught(w);
+    let skip = self.frame + 1;
+    w.local_set(error)
+      .local_get(skip)
+      .if_(Empty)
+      .local_get(skip)
+      .i32_const(1)
+      .i32_sub()
+      .local_set(skip)
+      .local_get(error)
+      .throw(0)
+      .end();
   }
 
   fn block(&mut self, w: &mut InstructionSink<'_>, code: &'code [Inst], depth: u32) {
     for inst in code {
       match inst {
-        Inst::With(..) | Inst::TryPython { .. } => {
+        Inst::With(..) => {
           unreachable!("Python imports require a Python host")
         }
+        Inst::Catch {
+          body,
+          error,
+          filter,
+          handler,
+        } => {
+          w.block(Empty);
+          self.protected(w, body, None, depth + 1, *error);
+          let kinds = filter.exception_kinds();
+          if !kinds.contains(&ExceptionKind::Exception) {
+            exceptions::matches(w, *error, &kinds);
+            w.i32_eqz().if_(Empty).local_get(*error).throw(0).end();
+          }
+          self.block(w, handler, depth + 1);
+          w.end();
+        }
         Inst::Finally(body, cleanup) => {
-          self.cleanups.push(cleanup);
-          self.block(w, body, depth);
-          self.cleanups.pop();
+          let error = self.frame + 2;
+          self.protected(w, body, Some(cleanup), depth, error);
+          w.local_get(error);
           self.block(w, cleanup, depth);
+          w.local_tee(error)
+            .if_(Empty)
+            .local_get(error)
+            .throw(0)
+            .end();
         }
         Inst::Set(dest, op) => {
           w.local_get(self.frame);
@@ -134,26 +206,24 @@ impl<'code> Codegen<'_, 'code> {
           w.local_get(*s).call(self.layout.helpers[&Helper::Write]);
         }
         Inst::CheckIndex(index, len) => {
-          w.local_get(*index)
-            .local_get(*len)
-            .i32_ge_u()
-            .if_(Empty)
-            .unreachable()
-            .end();
+          w.local_get(*index).local_get(*len).i32_ge_u();
+          self.fail_if(w, ExceptionKind::IndexError);
         }
         Inst::RequirePosition(index) => {
-          w.local_get(*index)
-            .i32_const(0)
-            .i32_lt_s()
-            .if_(Empty)
-            .unreachable()
-            .end();
+          w.local_get(*index).i32_const(0).i32_lt_s();
+          self.fail_if(w, ExceptionKind::ValueError);
         }
         Inst::Trap(_) => {
-          w.unreachable();
+          exceptions::fail(w, self.layout.exceptions, ExceptionKind::AssertionError);
         }
       }
     }
+  }
+
+  fn fail_if(&self, w: &mut InstructionSink<'_>, kind: ExceptionKind) {
+    w.if_(Empty);
+    exceptions::fail(w, self.layout.exceptions, kind);
+    w.end();
   }
 
   fn pack(&self, w: &mut InstructionSink<'_>, dest: Reg, tag: Option<i32>, fields: &[Reg]) {
@@ -192,6 +262,10 @@ impl<'code> Codegen<'_, 'code> {
         w.call(helpers[&Helper::Host(*kind)]);
       }
       Op::Python(_) => unreachable!("Python imports were rejected before Wasm emission"),
+      Op::ExceptionIs(error, kind) => exceptions::matches(w, *error, &[*kind]),
+      Op::ExceptionName(error) | Op::ExceptionMessage(error) => {
+        exceptions::describe(w, self.layout, *error, op)
+      }
       Op::Unit => {
         w.i32_const(0);
       }
@@ -296,14 +370,9 @@ impl<'code> Codegen<'_, 'code> {
         w.local_get(*list).call(helpers[&Helper::Bytes]);
       }
       Op::ByteIndex(data, i) => {
-        w.local_get(*i)
-          .local_get(*data)
-          .i32_load(WORD)
-          .i32_ge_u()
-          .if_(Empty)
-          .unreachable()
-          .end()
-          .local_get(*data)
+        w.local_get(*i).local_get(*data).i32_load(WORD).i32_ge_u();
+        self.fail_if(w, ExceptionKind::IndexError);
+        w.local_get(*data)
           .local_get(*i)
           .i32_add()
           .i32_load8_u(MemArg { offset: 4, ..BYTE });
@@ -323,6 +392,20 @@ impl<'code> Codegen<'_, 'code> {
         w.local_get(*r).i32_const(-1).i32_xor();
       }
       Op::Binary(op, a, b) => {
+        if self.layout.exceptions && matches!(op, Binary::Div | Binary::Rem) {
+          w.local_get(*b).i32_eqz();
+          self.fail_if(w, ExceptionKind::ZeroDivisionError);
+          if *op == Binary::Div {
+            w.local_get(*a)
+              .i32_const(i32::MIN)
+              .i32_eq()
+              .local_get(*b)
+              .i32_const(-1)
+              .i32_eq()
+              .i32_and();
+            self.fail_if(w, ExceptionKind::OverflowError);
+          }
+        }
         w.local_get(*a).local_get(*b);
         match op {
           Binary::Add => w.i32_add(),
@@ -454,12 +537,8 @@ impl<'code> Codegen<'_, 'code> {
       Op::TupleIndex(tuple, index, width) => {
         // Unlike a list, a packed tuple has no leading length word.
         // The unsigned comparison also rejects negative indexes.
-        w.local_get(*index)
-          .i32_const(*width as i32)
-          .i32_ge_u()
-          .if_(Empty)
-          .unreachable()
-          .end();
+        w.local_get(*index).i32_const(*width as i32).i32_ge_u();
+        self.fail_if(w, ExceptionKind::IndexError);
         w.local_get(*tuple)
           .local_get(*index)
           .i32_const(2)

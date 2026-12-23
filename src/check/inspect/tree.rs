@@ -228,6 +228,14 @@ impl Tree<'_> {
         ("Is", Some(label))
       }
       E::Try(..) => ("Propagate", Some("!".into())),
+      E::Catch(_, filter) => (
+        "Catch",
+        Some(
+          filter
+            .as_ref()
+            .map_or_else(|| "Exception".into(), |ty| self.text(ty.span)),
+        ),
+      ),
       E::Safe(..) => ("SafeAccess", Some("?.".into())),
     };
     let mut node = self.node(kind, expr.span, label);

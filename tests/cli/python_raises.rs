@@ -111,6 +111,9 @@ fn bytecode_follows_the_result_through_bindings_maps_and_value_uses() {
       use_it(saved)
     }
     pub fn stored(n: i32) -> [Checked] { [read(n)] }
+    fn checked(n: i32) -> Result<i32, Exception> { #try(6 / n) }
+    pub fn capture(n: i32) { #try(checked(n)!)! }
+    pub fn captured(n: i32) -> bool { (6 / n).#try().is_err() }
   "#,
   )
   .check()
@@ -144,6 +147,8 @@ fn bytecode_follows_the_result_through_bindings_maps_and_value_uses() {
       "delayed",
       "inspected",
       "discarded",
+      "capture",
+      "captured",
     ] {
       assert_eq!(pairs(body(name)), 0, "{version} {name}\n{}", body(name));
     }
@@ -158,6 +163,10 @@ fn bytecode_follows_the_result_through_bindings_maps_and_value_uses() {
       );
     }
     assert!(!body("alias").contains("BUILD_TUPLE"));
+    let capture = body("capture");
+    assert_eq!(capture.matches("CHECK_EXC_MATCH").count(), 1, "{capture}");
+    assert!(!capture.contains(" args"), "{capture}");
+    assert!(capture.contains("RAISE_VARARGS"), "{capture}");
     // An immediate ! consumes the call directly, without an intermediate
     // payload slot or a write of the unused success tag.
     for name in ["direct", "alias"] {

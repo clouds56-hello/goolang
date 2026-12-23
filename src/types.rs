@@ -60,6 +60,8 @@ pub enum Ty {
   PythonSequence(Box<Ty>),
   /// A structural contract. Its arguments specialize the required methods.
   Interface(TypeName, Vec<Ty>),
+  /// A caught runtime exception. Python hosts retain its original identity.
+  Exception(goo_runtime::ExceptionKind),
   /// Keep absence last in canonical union order. Adding None preserves
   /// the tag of every present member, including a union payload.
   NoneType,
@@ -98,6 +100,38 @@ impl Outcome<'_> {
 }
 
 impl Ty {
+  /// A filter is either one exception type or a union of such types.
+  pub(crate) fn exception_kinds(&self) -> Vec<goo_runtime::ExceptionKind> {
+    match self {
+      Self::Exception(kind) => vec![*kind],
+      Self::Union(members) => members
+        .iter()
+        .map(|member| match member {
+          Self::Exception(kind) => Some(*kind),
+          _ => None,
+        })
+        .collect::<Option<_>>()
+        .unwrap_or_default(),
+      _ => vec![],
+    }
+  }
+
+  /// Widen a class or a union of classes at a value boundary. A union
+  /// drops its discriminator here, so this is distinct from a view cast.
+  pub(crate) fn widens_exception_to(&self, target: &Ty) -> bool {
+    let accepts = |ty: &Ty| match (ty, target) {
+      (Ty::Exception(actual), Ty::Exception(base)) => base.accepts(*actual),
+      (Ty::Exception(_), Ty::PyObject) => true,
+      _ => false,
+    };
+    match self {
+      Ty::Union(items) if matches!(target, Ty::Exception(_) | Ty::PyObject) => {
+        !items.is_empty() && items.iter().all(accepts)
+      }
+      _ => accepts(self),
+    }
+  }
+
   pub(crate) fn option(success: Ty) -> Self {
     match success {
       Self::NoneType => Self::NoneType,
@@ -417,6 +451,7 @@ impl Ty {
       Self::Range => write!(f, "range"),
       Self::ByteArray => write!(f, "bytearray"),
       Self::MemoryView => write!(f, "memoryview"),
+      Self::Exception(kind) => f.write_str(kind.name()),
       Self::PyObject => write!(f, "PyObject"),
       Self::PythonDynamic => write!(f, "dynamic Python value"),
       Self::PythonClass(path) | Self::PythonTypedDict(path) => write!(f, "{path}"),
@@ -674,10 +709,31 @@ pub(crate) fn match_parts(
 }
 
 /// Union members are concrete and kept in canonical order.
+// A precise arm wins. Otherwise choose the nearest exception superclass
+// so widening a union preserves the selected payload and its new tag.
+pub(crate) fn union_index(actual: &Ty, members: &[Ty]) -> Option<usize> {
+  if let Ok(tag) = members.binary_search(actual) {
+    return Some(tag);
+  }
+  let Ty::Exception(kind) = actual else {
+    return None;
+  };
+  let mut best = None;
+  for (i, ty) in members.iter().enumerate() {
+    if let Ty::Exception(base) = ty
+      && base.accepts(*kind)
+      && best.is_none_or(|j| ty.widens_exception_to(&members[j]))
+    {
+      best = Some(i);
+    }
+  }
+  best
+}
+
 pub(crate) fn fits_union(actual: &Ty, members: &[Ty]) -> bool {
   match actual {
-    Ty::Union(from) => from.iter().all(|ty| members.binary_search(ty).is_ok()),
-    _ => members.binary_search(actual).is_ok(),
+    Ty::Union(from) => from.iter().all(|ty| union_index(ty, members).is_some()),
+    _ => union_index(actual, members).is_some(),
   }
 }
 
@@ -694,6 +750,7 @@ pub(crate) fn accepts(formal: &Ty, actual: &Ty, bindings: &mut Substitution) -> 
     infer(formal, actual, bindings)
   } else {
     formal == actual
+      || actual.widens_exception_to(formal)
       || actual.widens_python_to(formal)
       || matches!(formal, Ty::Union(ts) if fits_union(actual, ts))
   }

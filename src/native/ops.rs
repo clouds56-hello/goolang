@@ -84,8 +84,17 @@ fn values(id: Option<usize>, regs: &[Reg]) -> String {
   out
 }
 
-pub(super) fn expression(op: &Op) -> String {
+pub(super) fn expression(op: &Op, hosted: bool) -> String {
   match op {
+    Op::ExceptionIs(error, kind) => exceptions::matches(*error, *kind, hosted),
+    Op::ExceptionName(error) if hosted => format!(
+      "from_py_text(PyObject_GetAttrString((PyObject *)Py_TYPE(py_get(r[{error}])), \"__name__\"))"
+    ),
+    Op::ExceptionMessage(error) if hosted => {
+      format!("from_py_text(PyObject_Str(py_get(r[{error}])))")
+    }
+    Op::ExceptionName(error) => format!("exception_text(exception_name(r[{error}]))"),
+    Op::ExceptionMessage(error) => format!("exception_text(exception_message(r[{error}]))"),
     Op::Host(kind, args) => {
       let args = args.iter().map(|r| format!("r[{r}]")).collect::<Vec<_>>();
       format!("host_{}({})", kind.name(), args.join(", "))

@@ -1,7 +1,8 @@
 //! Small routines linked on demand. All pointers address 32-bit words in
 //! linear memory. Strings store a byte length followed by their UTF-8 bytes.
 
-use super::{BYTE, WORD};
+use super::{BYTE, WORD, exceptions};
+use goo_runtime::ExceptionKind;
 use wasm_encoder::{BlockType::Empty, Function, InstructionSink, ValType::I32};
 
 pub(super) const MAX_PAGES: u64 = 32767;
@@ -129,12 +130,16 @@ impl Helper {
         out
           .call(layout.runtime["gc_eval"])
           .local_tee(result)
+          .i64_const(32)
+          .i64_shr_u()
           .i64_eqz()
-          .if_(Empty)
-          .unreachable()
-          .end()
-          .local_get(result)
-          .i32_wrap_i64();
+          .if_(Empty);
+        if layout.exceptions {
+          out.local_get(result).i32_wrap_i64().throw(0);
+        } else {
+          out.unreachable();
+        }
+        out.end().local_get(result).i32_wrap_i64();
       }
       Self::Write => write(out),
       Self::Host(super::Host::WriteFile) => {
@@ -145,7 +150,7 @@ impl Helper {
           .call(layout.host_calls[&super::Host::WriteFile]);
       }
       Self::Host(kind) => input(out, layout, kind),
-      Self::Bytes => bytes(out, alloc),
+      Self::Bytes => bytes(out, alloc, layout.exceptions),
       Self::ToStr => to_str(out, alloc),
       Self::Equal => equal(out),
       Self::Concat | Self::ConcatView => concat(out, alloc, self),
@@ -155,16 +160,21 @@ impl Helper {
       Self::StrLength => str_length(out, ids[&Self::Width]),
       Self::JoinScalars => join_scalars(out, ids[&Self::Width], alloc),
       Self::Scalar => scalar(out, ids[&Self::Width], alloc),
-      Self::StrIndex => str_index(out, ids[&Self::StrOffset], ids[&Self::Scalar]),
-      Self::StrOffset => str_offset(out, ids[&Self::Width]),
+      Self::StrIndex => str_index(
+        out,
+        ids[&Self::StrOffset],
+        ids[&Self::Scalar],
+        layout.exceptions,
+      ),
+      Self::StrOffset => str_offset(out, ids[&Self::Width], layout.exceptions),
       Self::PrevCursor => prev_cursor(out),
       Self::SeekCursor => seek_cursor(out, ids[&Self::Width], ids[&Self::PrevCursor]),
       Self::List => list(out, layout.runtime["gc_object"]),
-      Self::Index => index(out),
+      Self::Index => index(out, layout.exceptions),
       Self::Push => push(out),
       Self::ListWithPrefix => copy_prefix(out, ids[&Self::List], true),
       Self::ArrayWithPrefix => copy_prefix(out, alloc, false),
-      Self::PushByte => push_byte(out),
+      Self::PushByte => push_byte(out, layout.exceptions),
       Self::PushBuffer { view } => push_buffer(out, view),
       Self::GrowList => grow_list(out, ids[&Self::List], ids[&Self::Push]),
     }
@@ -404,15 +414,18 @@ fn join_scalars(w: &mut InstructionSink<'_>, width: u32, alloc: u32) {
 }
 
 #[rustfmt::skip]
-fn str_offset(w: &mut InstructionSink<'_>, width: u32) {
+fn str_offset(w: &mut InstructionSink<'_>, width: u32, enabled: bool) {
   // 0 string, 1 remaining scalar count, 2 byte offset, 3 byte length.
   // The boundary after the last scalar is a valid starting cursor.
-  w.local_get(1).i32_const(0).i32_lt_s().if_(Empty).unreachable().end();
+  w.local_get(1).i32_const(0).i32_lt_s().if_(Empty);
+  exceptions::fail(w, enabled, ExceptionKind::IndexError);
+  w.end();
   w.local_get(0).i32_load(WORD).local_set(3);
   w.block(Empty).loop_(Empty)
     .local_get(1).i32_eqz().br_if(1)
-    .local_get(2).local_get(3).i32_ge_u().if_(Empty).unreachable().end()
-    .local_get(1).i32_const(1).i32_sub().local_set(1)
+    .local_get(2).local_get(3).i32_ge_u().if_(Empty);
+  exceptions::fail(w, enabled, ExceptionKind::IndexError);
+  w.end().local_get(1).i32_const(1).i32_sub().local_set(1)
     .local_get(2)
     .local_get(0).i32_const(4).i32_add().local_get(2).i32_add().call(width)
     .i32_add().local_set(2)
@@ -432,13 +445,15 @@ fn seek_cursor(w: &mut InstructionSink<'_>, width: u32, previous: u32) {
     .end()
     .local_get(2).return_()
   .end();
-  str_offset(w, width);
+  str_offset(w, width, false);
 }
 
 #[rustfmt::skip]
-fn str_index(w: &mut InstructionSink<'_>, offset: u32, scalar: u32) {
+fn str_index(w: &mut InstructionSink<'_>, offset: u32, scalar: u32, enabled: bool) {
   w.local_get(0).local_get(1).call(offset).local_tee(1)
-    .local_get(0).i32_load(WORD).i32_ge_u().if_(Empty).unreachable().end();
+    .local_get(0).i32_load(WORD).i32_ge_u().if_(Empty);
+  exceptions::fail(w, enabled, ExceptionKind::IndexError);
+  w.end();
   w.local_get(0).i32_const(4).i32_add().local_get(1).i32_add().call(scalar);
 }
 
@@ -473,9 +488,11 @@ fn list(w: &mut InstructionSink<'_>, alloc: u32) {
 }
 
 #[rustfmt::skip]
-fn index(w: &mut InstructionSink<'_>) {
+fn index(w: &mut InstructionSink<'_>, enabled: bool) {
   // An unsigned comparison rejects negative indices too.
-  w.local_get(1).local_get(0).i32_load(WORD).i32_ge_u().if_(Empty).unreachable().end();
+  w.local_get(1).local_get(0).i32_load(WORD).i32_ge_u().if_(Empty);
+  exceptions::fail(w, enabled, ExceptionKind::IndexError);
+  w.end();
   w.local_get(0).local_get(1).i32_const(2).i32_shl().i32_add()
     .i32_load(wasm_encoder::MemArg { offset: 4, ..WORD });
 }
@@ -507,9 +524,11 @@ fn copy_prefix(w: &mut InstructionSink<'_>, alloc: u32, list: bool) {
 }
 
 #[rustfmt::skip]
-fn push_byte(w: &mut InstructionSink<'_>) {
+fn push_byte(w: &mut InstructionSink<'_>, enabled: bool) {
   // Only emitted for a fresh array with room for the entire traversal.
-  w.local_get(1).i32_const(255).i32_gt_u().if_(Empty).unreachable().end();
+  w.local_get(1).i32_const(255).i32_gt_u().if_(Empty);
+  exceptions::fail(w, enabled, ExceptionKind::ValueError);
+  w.end();
   w.local_get(0).local_get(0).i32_load(WORD).local_tee(2).i32_add()
     .local_get(1).i32_store8(wasm_encoder::MemArg { offset: 4, ..BYTE });
   w.local_get(0).local_get(2).i32_const(1).i32_add().i32_store(WORD);
@@ -546,7 +565,7 @@ fn grow_list(w: &mut InstructionSink<'_>, list: u32, push: u32) {
 }
 
 #[rustfmt::skip]
-fn bytes(w: &mut InstructionSink<'_>, alloc: u32) {
+fn bytes(w: &mut InstructionSink<'_>, alloc: u32, enabled: bool) {
   // 0 list, 1 length, 2 byte string, 3 cursor, 4 octet
   w.local_get(0).i32_load(WORD).local_tee(1).i32_const(4).i32_add()
     .call(alloc).local_tee(2).local_get(1).i32_store(WORD);
@@ -554,8 +573,9 @@ fn bytes(w: &mut InstructionSink<'_>, alloc: u32) {
     .local_get(3).local_get(1).i32_ge_u().br_if(1)
     .local_get(0).local_get(3).i32_const(2).i32_shl().i32_add()
     .i32_load(wasm_encoder::MemArg { offset: 4, ..WORD })
-    .local_tee(4).i32_const(255).i32_gt_u().if_(Empty).unreachable().end()
-    .local_get(2).local_get(3).i32_add().local_get(4)
+    .local_tee(4).i32_const(255).i32_gt_u().if_(Empty);
+  exceptions::fail(w, enabled, ExceptionKind::ValueError);
+  w.end().local_get(2).local_get(3).i32_add().local_get(4)
     .i32_store8(wasm_encoder::MemArg { offset: 4, ..BYTE })
     .local_get(3).i32_const(1).i32_add().local_set(3).br(0)
   .end().end();

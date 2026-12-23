@@ -2713,6 +2713,42 @@ This prints `MINA None` and `true true true`. The `?.` operator evaluates the re
 
 In a pattern, `Some(p)` binds a present value. `None` matches absence. The qualified forms `Option::Some(p)` and `Option::None` work in expressions and patterns. A stored `None`, `Some(None)` and `[None].first()` all give `None`. Use a separate tagged enum if the application needs another state. See [RFC 0298](../rfcs/0298-nullable-values.md).
 
+### Capturing a runtime exception
+
+Division, indexing and parsing give you the value directly on success.
+Use `#try(expr)` or `expr.#try()` where you want to recover from a
+runtime exception. The result has type `Result<T, Exception>`.
+
+```rust
+fn main() {
+  let settings = {"count": "many"};
+  for key in ["count", "port"] {
+    match int(settings[key]).#try(ValueError | KeyError) {
+      Result::Ok(n) => println(n),
+      Result::Err(e: ValueError) => println(key, "must be a number"),
+      Result::Err(_: KeyError) => println(key, "is missing"),
+    }
+  }
+}
+```
+
+This prints `count must be a number` and `port is missing`.
+`#try(int(settings[key]), ValueError)` handles only conversion failures
+and lets a missing key escape. The whole operand runs once, including
+the lookup. A `return`, `break`, `continue` or `!` inside it keeps its
+surrounding target.
+
+Read `e.name` for the class and `e.message` for its description. Test
+`e is LookupError` to include both `IndexError` and `KeyError`. On a
+Python host you can pass the original exception back to Python. Interrupts
+such as `KeyboardInterrupt` pass through the capture.
+
+If `read(path)` already returns a `Result`, `#try(read(path))` preserves
+both layers. A returned error becomes `Ok(Err(e))`. A raised exception
+becomes `Err(e)`. Call `.flatten()` to merge the two error paths, or
+write `#try(read(path)!)!` to propagate both. See
+[RFC 0304](../rfcs/0304-runtime-exceptions.md).
+
 ### Propagating a failure
 
 Postfix `!` evaluates its operand once. It yields a present value or the payload of `Result::Ok`. A failure leaves the current path immediately. A [Goo exit that accepts a status](#handling-a-failure-in-exit) gets the first chance to handle it. Otherwise the innermost function or lambda determines what the caller sees.

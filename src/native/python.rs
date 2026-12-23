@@ -47,12 +47,16 @@ pub(super) fn configure(command: &mut Command, extension: bool) -> Result<(), St
   Ok(())
 }
 
-pub(super) fn instance(value: &str, path: &str, message: &str) -> String {
-  format!(
-    "py_instance({value}, {}, {})",
-    escape(path.as_bytes()),
-    escape(message.as_bytes())
-  )
+pub(super) fn instance(value: &str, ty: &Ty, message: &str) -> Option<String> {
+  let message = escape(message.as_bytes());
+  if let Ty::Exception(kind) = ty {
+    return Some(format!(
+      "py_exception({value}, PyExc_{}, {message})",
+      kind.name()
+    ));
+  }
+  let path = escape(ty.python_class()?.as_bytes());
+  Some(format!("py_instance({value}, {path}, {message})"))
 }
 
 pub(super) fn exact_input(ty: &Ty) -> &'static str {
@@ -90,17 +94,25 @@ pub(super) fn union_input(
   let mut classes = String::new();
   let choices = Ty::python_choices(members);
   for (tag, (tags, ty)) in choices.iter().enumerate() {
-    if let Some(path) = ty.python_class() {
+    let check = match ty {
+      Ty::Exception(kind) => Some(format!(
+        "PyObject_TypeCheck(arg, (PyTypeObject *)PyExc_{})",
+        kind.name()
+      )),
+      _ => ty
+        .python_class()
+        .map(|path| format!("py_is_instance(arg, {})", escape(path.as_bytes()))),
+    };
+    if let Some(check) = check {
       writeln!(
         classes,
-        "  if (py_is_instance(arg, {})) {{
+        "  if ({check}) {{
     if (match >= 0) {{
       PyErr_SetString(PyExc_TypeError, \"ambiguous Python union member\");
       py_error();
     }}
     match = {tag};
-  }}",
-        escape(path.as_bytes())
+  }}"
       )
       .unwrap();
     } else {
@@ -120,7 +132,7 @@ pub(super) fn union_input(
       body.push_str("  if (match >= 0) return py_tagged((W)match, py_hold(Py_NewRef(arg)));\n");
     } else {
       for (index, (path, ty)) in choices.iter().enumerate() {
-        if ty.python_class().is_some() {
+        if ty.python_reference() {
           writeln!(
             body,
             "  if (match == {index}) return {};",
@@ -237,7 +249,7 @@ impl Conversions {
       out.push_str("    default: trap(\"invalid Result error tag\");\n    }\n");
       return;
     }
-    if *error == Ty::PyObject {
+    if matches!(error, Ty::PyObject | Ty::Exception(_)) {
       writeln!(out, "    PyObject *exception = py_get({value});").unwrap();
       out.push_str(
         "    if (PyExceptionInstance_Check(exception))
@@ -378,7 +390,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
     }
     let children = ty.parts().map(|t| self.converter(t)).collect::<Vec<_>>();
     let body = match ty {
-      ty if ty.is_python() => "return checked(Py_NewRef(py_get(value)));".into(),
+      ty if ty.python_reference() => "return checked(Py_NewRef(py_get(value)));".into(),
       Ty::NoneType => "return checked(Py_NewRef(Py_None));".into(),
       Ty::I32 => "return checked(PyLong_FromLong((int32_t)value));".into(),
       Ty::Bool => "return checked(PyBool_FromLong(value));".into(),
@@ -494,8 +506,8 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
   }
 
   fn result_value(&mut self, value: &str, ty: &Ty, message: &str) -> String {
-    if let Some(path) = ty.python_class() {
-      return instance(value, path, message);
+    if let Some(check) = instance(value, ty, message) {
+      return check;
     }
     let sequence;
     let (class, convert) = match ty {
