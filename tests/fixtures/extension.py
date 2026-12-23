@@ -90,13 +90,14 @@ fail(TypeError, m.divide, 1)
 fail(TypeError, m.divide, True, 1)
 fail(TypeError, m.flip, [True, 1])
 fail(TypeError, m.same, [("ok", [value]), ("bad", 0)])
-fail(RuntimeError, m.divide, 1, 0)
-fail(RuntimeError, m.first, [])
+fail(ZeroDivisionError, m.divide, 1, 0)
+fail(OverflowError, m.divide, -(2 ** 31), -1)
+fail(IndexError, m.first, [])
 assert m.visit(lambda xs, flag: m.identity(xs), value)[0] is value
 assert m.visit(lambda xs, flag: other.identity(xs), value)[0] is value
 assert m.visit(lambda xs, flag: other.token(), value) is fixture.current
 assert m.token() is one
-fail(RuntimeError, m.visit, lambda xs, flag: other.first([]), value)
+fail(IndexError, m.visit, lambda xs, flag: other.first([]), value)
 
 
 def nested(items, flag):

@@ -2948,7 +2948,10 @@ snapshots. Pass `PyObject` to retain Python identity and side effects.
 Expose a wrapper for any unsupported type. Check the export surface
 before building with `goo check -t extension`.
 
-An invalid argument raises `TypeError`. A Goo trap raises `RuntimeError`.
+An invalid argument raises `TypeError`. A failed assertion raises
+`AssertionError` and division by zero raises `ZeroDivisionError`.
+See [runtime exceptions](language.md#capturing-a-runtime-exception) for
+local recovery. Other Goo traps raise `RuntimeError`.
 Exceptions from Python reach the original Python caller. A callback can
 enter the extension again. Each active call has its own GC roots and
 temporary Python references. See the [tested extension example](../rfcs/0144-python-extensions.md)

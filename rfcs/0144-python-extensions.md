@@ -49,7 +49,7 @@ assert model.remember(items, batch) is batch
 assert items[0] is batch
 try:
   model.positive(0)
-except RuntimeError:
+except AssertionError:
   assert model.positive(2) == 2
 else:
   raise AssertionError("missing Goo failure")
@@ -88,8 +88,10 @@ a Goo closure from an extension still requires an explicit
   live for the duration of a call. Clean them up before returning, including
   on an exception. Give each nested call its own heap and reference scope.
   Restore the outer scope on return. Respect Python's recursion limit.
-- Forward Python exceptions, including the original instance. Translate
-  Goo traps to `RuntimeError`. An invalid argument raises `TypeError`.
+- Forward Python exceptions, including the original instance. Map
+  [recoverable Goo failures](0304-runtime-exceptions.md) to their
+  matching Python classes. Other Goo traps raise `RuntimeError`.
+  An invalid argument raises `TypeError`.
   A later call must still work. A native C library's process-level trap
   behavior remains unchanged.
 
