@@ -1084,6 +1084,12 @@ fn step(n: i32) -> Result<(), str> {
     println(12 / n);
   }
 }
+
+fn main() {
+  println(step(3));
+  println(step(-1));
+  println(step(0));
+}
 ```
 
 `step(0)` returns the error `"failed with ZeroDivisionError"`.

@@ -289,9 +289,29 @@ fn cleanup_paths_and_python_success_inputs_are_explicit() {
   "#,
   );
   assert!(catch.to_string().contains("catch_python"));
-  let goo = inspect(include_str!("../../site/examples/context_outcomes.goo"));
-  assert!(goo.to_string().contains("resume normal"));
-  assert!(goo.to_string().contains("call @Batch::finish"));
+  let cleanup = inspect(
+    r#"
+    struct Scope {}
+    impl Scope { fn enter(self) {} fn exit(self) {} }
+    pub fn run() { with (Scope {}) {} }
+  "#,
+  );
+  assert!(cleanup.to_string().contains("resume normal"));
+  let status = inspect(include_str!("../../site/examples/context_outcomes.goo")).to_string();
+  assert!(status.contains("forward_err"));
+  assert!(status.contains("call @Batch::finish"));
+  assert!(!status.contains("resume normal"));
+  let guarded = inspect(
+    r#"
+    pub fn read(settings: dict<str, str>, key: str) -> Result<int, KeyError | ValueError> {
+      int(settings[key]).#try(KeyError | ValueError)
+    }
+  "#,
+  )
+  .to_string();
+  assert!(guarded.contains("invoke dict.index"));
+  assert!(guarded.contains("catch KeyError | ValueError"));
+  assert!(guarded.contains("unwind caller"));
 }
 
 #[test]
