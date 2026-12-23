@@ -45,11 +45,17 @@ in the helper raises `TypeError`. Supply an integer instead.
   Python mutations, including those made after the original call.
 - In packages using Python, share dictionaries with any valid scalar
   key and a value that both hosts can check on the way back. Values
-  can be scalars, Python references, byte arrays, lists, tuples and
-  further shareable dictionaries. For a generic constructor, select
+  can be scalars, Python references, byte arrays, lists, tuples,
+  further shareable dictionaries and checked unions of these values.
+  For a generic constructor, select
   the contract when the dictionary reaches Python with concrete types.
   Keep snapshot conversion for other supported shapes such as a
-  dictionary of sets or of tagged unions.
+  dictionary of Goo sets.
+- Store a union's Python payload in the table. Rebuild its Goo tag
+  on a typed read. For example, Python can replace `None` with `7`
+  in a `dict<str, int?>`. A `dict<str, int | str>` can hold a count
+  and a file name. A nullable dictionary also keeps its identity
+  when present.
 - Check keys and values on subscription assignment, `update`,
   `setdefault` insertion and `|=`. Use exact scalar checks, including
   the distinction between integers and booleans. Check the range of
@@ -72,7 +78,8 @@ in the helper raises `TypeError`. Supply an integer instead.
   This includes ordinary exported parameters in packages using Python.
   A matching Goo dictionary from the same module can pass through
   unchanged. Continue taking snapshots of typed callback returns and
-  dynamically boxed aggregates. A directly boxed dictionary stays live.
+  dynamically boxed aggregates. A directly boxed dictionary stays live,
+  including when its type is nullable.
 - Lists and byte arrays stored as Goo values use checked snapshots on
   insertion and on typed reads. Python can still mutate the stored
   object. A later Goo read checks that object's current contents.
@@ -125,3 +132,7 @@ loads the corresponding code object and holds a managed reference to
 the dictionary. The [interoperability tests](../tests/cli/shared_dictionaries.rs)
 exercise both hosts with the same [Python client](../tests/fixtures/shared_dictionaries.py),
 including direct writes through `PyDict_SetItem` and retained callbacks.
+On CPython 3.12–3.14 the tests also cover bidirectional nullable values,
+mixed fields and a generic nested dictionary accessed through Python's
+raw `values()` view. The [worker test](../tests/fixtures/predictor_workers.py)
+uses two spawned PyTorch workers to send batches to their parent.

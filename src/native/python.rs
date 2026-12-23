@@ -84,7 +84,7 @@ pub(super) fn exact_input(ty: &Ty) -> &'static str {
 pub(super) fn union_input(
   members: &[Ty],
   message: &str,
-  mut convert: impl FnMut(&Ty) -> String,
+  mut convert: impl FnMut(&Ty) -> (Option<usize>, String),
 ) -> String {
   let tagged = |path: &[usize], mut value: String| {
     for tag in path.iter().rev() {
@@ -118,13 +118,16 @@ pub(super) fn union_input(
       )
       .unwrap();
     } else {
-      writeln!(
-        body,
-        "  if ({}) return {};",
-        exact_input(ty),
-        tagged(tags, convert(ty))
-      )
-      .unwrap();
+      let (dictionary, value) = convert(ty);
+      let mut kind = exact_input(ty).to_owned();
+      if let Some(id) = dictionary {
+        write!(
+          kind,
+          " || Py_IS_TYPE(arg, (PyTypeObject *)dictionary_class({id}))"
+        )
+        .unwrap();
+      }
+      writeln!(body, "  if ({kind}) return {};", tagged(tags, value)).unwrap();
     }
   }
   if !classes.is_empty() {
@@ -545,7 +548,8 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       return format!("result_union_{id}");
     }
     let body = union_input(members, "message", |member| {
-      self.result_value("arg", member, &format!("expected {member}"))
+      let value = self.result_value("arg", member, &format!("expected {member}"));
+      (self.dictionaries.get(member).copied(), value)
     });
     let id = self.result_converters.len();
     self.result_converters.insert(ty.clone(), id);
@@ -619,7 +623,7 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
       PythonOp::BoxValue(arg) => {
         format!(
           "py_hold(transfer({}(r[{}])))",
-          self.convert(&arg.ty, !arg.ty.shared_dictionary()),
+          self.convert(&arg.ty, !arg.ty.boxes_shared_dictionary()),
           arg.reg
         )
       }

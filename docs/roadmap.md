@@ -1179,5 +1179,23 @@ that the exception keeps its identity and traceback. The
 and standalone native builds. A [context manager](language.md#handling-a-runtime-exception-in-exit)
 can distinguish a returned error from a raised exception.
 
+### 119. Share a Goo dictionary with a Python caller
+
+A [shared dictionary](python.md#share-a-goo-dictionary-with-python)
+passes `isinstance(state, dict)`. Python can save the reference, change
+a counter and let Goo see the new value. Both Python hosts check
+ordinary insertions and validate entries on typed reads. The
+[interoperability tests](../tests/fixtures/shared_dictionaries.py)
+also exercise nullable fields, generic constructors and direct writes
+through the CPython dictionary API.
+
+### 120. Read a Python container one item at a time
+
+[`List`, `Dict` and `Set`](python.md#read-live-python-containers)
+keep the original Python object and check each requested item.
+The [NumPy and Polars example](python.md#use-numpy-and-polars)
+uses `List<(str, float)>` for ranked points. Reading the first result
+checks its name and distance without converting the other rows.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

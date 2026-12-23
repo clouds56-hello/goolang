@@ -88,7 +88,7 @@ pub(super) fn test(f: &mut Builder, ty: &Ty, slot: u32) {
   }
 }
 
-fn test_exact(f: &mut Builder, slot: u32, name: &str) {
+pub(super) fn test_exact(f: &mut Builder, slot: u32, name: &str) {
   f.global("$type", true);
   f.load(slot);
   f.asm.op(Call, 1);
@@ -129,6 +129,7 @@ impl Inputs {
           self.prepare(module, members)?;
           let name = format!("$sequence{}", self.sequences.len());
           let mut f = Builder::new(module.asm.version, &name, 1, 1, false);
+          f.dictionaries = module.dictionaries.clone();
           if ty.checked_python_value() {
             f.union_input(INPUT, members, &format!("expected {ty}"), |f, member| {
               self.check(f, member, INPUT);
@@ -228,6 +229,8 @@ impl Inputs {
     self.check(&mut f, &entries, CHECKED);
     if module.dictionaries.contains(ty) {
       f.global(&dictionaries::class_name(ty), true);
+      f.dictionary_entries(ty, |f| f.load(CHECKED));
+      module.link_python_results(&f)?;
     } else {
       f.load(ORIGINAL);
       f.load(CHECKED);
@@ -238,8 +241,8 @@ impl Inputs {
       f.asm.op(ReturnValue, 0);
       f.asm.mark(changed);
       f.global("$dict", true);
+      f.load(CHECKED);
     }
-    f.load(CHECKED);
     f.asm.op(Call, 1);
     f.asm.op(ReturnValue, 0);
     module.define(&name, f.finish()?);

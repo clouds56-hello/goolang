@@ -1,6 +1,8 @@
 use python::PyObject;
 
 type State = dict<str, int>;
+type Scores = dict<str, int?>;
+type Fields = dict<str, int | str>;
 
 fn one<K, V>(key: K, value: V) -> dict<K, V> { {key: value} }
 fn lookup<K, V>(state: dict<K, V>, key: K) -> V { state[key] }
@@ -40,6 +42,75 @@ pub fn snapshot(source, change) -> int {
 }
 
 pub fn exported() -> State { one("n", 1n) }
+
+pub fn scores() -> Scores { one::<str, int?>("n", None) }
+
+pub fn nullable(change) -> [int?] {
+  let state: Scores = {"n": None};
+  let other = one::<str, int?>("n", 4n);
+  change(state, state);
+  change(other, other);
+  assert(lookup(state, "n") == 7n);
+  assert(other.values() == [7n]);
+  [state["n"], other["n"]]
+}
+
+pub fn replace_score(state: Scores, change) -> Scores {
+  change(state, state);
+  assert(state["n"] == 7n);
+  state
+}
+
+pub fn checked_scores(state) -> Scores { state$Scores }
+
+fn boxed(value) { value }
+
+pub fn optional(state: State?, change) -> State? {
+  if state is None { return None; }
+  let wrapper: State? = state;
+  change(state, wrapper);
+  change(state, boxed(wrapper));
+  wrapper
+}
+
+pub fn checked_optional(state) -> State? { state$State? }
+
+pub fn optional_child(change) -> State? {
+  let child = one("n", 4n);
+  let parent: dict<str, State?> = {"inner": child};
+  change(parent, child);
+  assert(child["n"] == 5n);
+  parent["inner"]
+}
+
+pub fn fields(change) -> Fields {
+  let row: Fields = {"file": "train.txt", "n": 0};
+  change(row, row);
+  assert(row["n"] is str);
+  assert(row["file"] is int);
+  row
+}
+
+pub fn mixed_lists(change) -> [int?] {
+  let state: dict<str, [int?]> = {"ids": [1n, None]};
+  change(state, state);
+  state["ids"]
+}
+
+pub fn generic_children(change) -> (int, int, int) {
+  let child = one("n", 2n);
+  let ids = [1n];
+  let outer = one("inner", child);
+  let rows = one("ids", ids);
+  change(outer, rows);
+  (child["n"], rows["ids"][0], ids[0])
+}
+
+pub fn bad_score(change) -> bool {
+  let state: Scores = {"n": 1n};
+  change(state);
+  state["n"].#try(TypeError).is_err() && state.values().#try(TypeError).is_err()
+}
 
 pub fn use_state(state: State, change) -> int {
   change(state, state);

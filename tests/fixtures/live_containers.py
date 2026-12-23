@@ -152,3 +152,14 @@ def change(state, xs):
 
 
 assert client.nested([7], change)
+
+
+def add_tag(state, tags):
+  assert state["tags"] is tags
+  fails(TypeError, state.update, {"tags": ["bad"]})
+  state["tags"].add("seen")
+
+
+tags = set()
+assert client.shared_set(tags, add_tag) == ["seen"]
+assert tags == {"seen"}

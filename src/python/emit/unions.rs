@@ -32,6 +32,17 @@ impl Builder {
         classes.push((index, ty));
         continue;
       }
+      if self.dictionaries.contains(ty) {
+        // A matching shared table is already a Goo value. Leave the
+        // exact built-in check below for incoming plain dictionaries.
+        let plain = self.asm.label();
+        inputs::test_exact(self, value, &dictionaries::class_name(ty));
+        self.asm.jump(PopJumpIfFalse, plain);
+        self.load(value);
+        self.union_tags(path);
+        self.asm.jump(JumpForward, done);
+        self.asm.mark(plain);
+      }
       let next = self.asm.label();
       inputs::test(self, ty, value);
       self.asm.jump(PopJumpIfFalse, next);

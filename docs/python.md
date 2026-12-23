@@ -2236,10 +2236,15 @@ read it without importing the generated Goo class. Repeated references
 in the message still refer to one table on the receiving side.
 
 All Goo dictionary keys work. Values can be scalars, Python references,
-byte arrays, tuples, lists or further shareable dictionaries. A typed
-Goo list or byte array is copied and checked as a field. A Python
-reference stays live. Dictionaries with other supported values, such
-as sets, cross through snapshot conversion. See
+byte arrays, tuples, lists, further shareable dictionaries or checked
+unions of these types. A `dict<str, int?>` stores plain Python integers
+and `None`. A `dict<str, int | str>` can store both a count and a file
+name. Passing a `dict<str, int>?` keeps the same table when present.
+
+A typed Goo list or byte array is copied and checked as a field. A
+Python reference stays live. Dictionaries of Goo sets cross through
+snapshot conversion. Use a [Python `Set<T>`](#read-live-python-containers)
+field to keep a Python set and its enclosing dictionary live. See
 [RFC 0305](../rfcs/0305-shared-python-dictionaries.md).
 
 ## Check string dictionaries

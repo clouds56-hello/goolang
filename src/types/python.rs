@@ -12,20 +12,27 @@ static LIST: LazyLock<TypeName> = LazyLock::new(|| "builtins.list".into());
 static SET: LazyLock<TypeName> = LazyLock::new(|| "builtins.set".into());
 
 impl Ty {
-  // Only use Python storage when both hosts can read an entry back with
-  // the same representation. In particular, a tagged Goo union is not
-  // the untagged value that Python callers see.
+  // Both hosts must be able to reconstruct the Goo value on each read.
+  // A checked union gets its internal tag back at the read boundary.
   pub(crate) fn shared_dictionary(&self) -> bool {
     fn field(ty: &Ty) -> bool {
       match ty {
         Ty::Dict(..) => ty.shared_dictionary(),
         Ty::Tuple(fields) => fields.iter().all(field),
         Ty::List(item) => field(item),
+        Ty::Union(_) => ty.checked_python_value() && ty.parts().all(field),
         Ty::ByteArray => true,
         _ => ty.python_reference() || ty.scalar().is_some(),
       }
     }
     matches!(self, Ty::Dict(k, v) if k.scalar().is_some() && field(v))
+  }
+
+  // An omitted annotation boxes a dictionary directly even when a
+  // nullable type wraps it. Other aggregates retain snapshot semantics.
+  pub(crate) fn boxes_shared_dictionary(&self) -> bool {
+    self.shared_dictionary()
+      || matches!(self.present_members(), Some([ty]) if ty.shared_dictionary())
   }
 
   pub(crate) fn python_mapping(key: Self, value: Self) -> Self {

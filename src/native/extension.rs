@@ -65,7 +65,10 @@ impl Inputs {
           python::union_input(
             members,
             &escape(format!("expected {ty}").as_bytes()),
-            |member| format!("{}(arg)", self.converter(out, member)),
+            |member| {
+              let value = format!("{}(arg)", self.converter(out, member));
+              (self.dictionaries.get(member).copied(), value)
+            },
           )
         }
       }

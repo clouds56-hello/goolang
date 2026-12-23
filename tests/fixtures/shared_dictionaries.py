@@ -76,6 +76,80 @@ for protocol in (0, pickle.HIGHEST_PROTOCOL):
   assert exported["n"] == 2
 
 
+def score(state, alias):
+  assert state is alias and state["n"] in (None, 4)
+  fails(TypeError, state.update, n=False)
+  state["n"] = 7
+
+
+assert goo.nullable(score) == [7, 7]
+scores = goo.scores()
+assert scores == {"n": None}
+assert goo.replace_score(scores, score) is scores and scores["n"] == 7
+original_scores = {"n": 4, "other": None}
+assert goo.replace_score(original_scores, score) == {"n": 7, "other": None}
+assert original_scores["n"] == 4
+assert goo.checked_scores(scores) is scores
+assert goo.checked_scores(original_scores) == original_scores
+fails(TypeError, goo.checked_scores, {"n": False})
+assert goo.bad_score(lambda d: dict.__setitem__(d, "n", "invalid"))
+
+
+def increment(row, alias):
+  assert row is alias
+  row["n"] += 1
+
+
+optional = goo.exported()
+assert goo.optional(None, increment) is None
+assert goo.optional(optional, increment) is optional and optional["n"] == 3
+assert goo.checked_optional(optional) is optional
+assert goo.checked_optional(None) is None
+plain = {"n": 3}
+assert goo.optional(plain, increment) == {"n": 5} and plain["n"] == 3
+fails(TypeError, goo.checked_optional, {"n": False})
+
+
+def edit_optional(parent, child):
+  assert parent["inner"] is child
+  child["n"] += 1
+  parent["inner"] = None
+  fails(TypeError, parent.update, inner={"n": False})
+
+
+assert goo.optional_child(edit_optional) is None
+
+
+def swap(row, alias):
+  assert row is alias and row == {"file": "train.txt", "n": 0}
+  fails(TypeError, row.update, n=None)
+  row["n"], row["file"] = row["file"], row["n"]
+
+
+assert goo.fields(swap) == {"file": 0, "n": "train.txt"}
+
+
+def replace(ids, alias):
+  assert ids is alias and ids["ids"] == [1, None]
+  fails(TypeError, ids.update, ids=[None, False])
+  ids["ids"][1] = 9
+  ids["ids"][0] = None
+
+
+assert goo.mixed_lists(replace) == [None, 9]
+
+
+def edit_children(outer, rows):
+  # A values view reads the raw item without going through __getitem__.
+  child, = outer.values()
+  fails(TypeError, child.update, n=False)
+  child["n"] = 3
+  rows["ids"][0] = 4
+
+
+assert goo.generic_children(edit_children) == (3, 4, 1)
+
+
 def echo(state):
   saved.append(state)
   state["n"] += 1

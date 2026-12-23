@@ -94,3 +94,9 @@ pub fn nested(xs: List<int>, change) -> bool {
   change(view, xs);
   state["ids"][0].#try(TypeError).is_err()
 }
+
+pub fn shared_set(tags: Set<str>, change) -> [str] {
+  let state: dict<str, Set<str>> = {"tags": tags};
+  change(state, tags);
+  [item for item in state["tags"]]
+}

@@ -176,6 +176,10 @@ impl Builder {
         }
         f.check_entry(2, value, "value");
         if write {
+          if value.has_python_union() {
+            f.shared_argument(2, value);
+            f.asm.op(StoreFast, 2);
+          }
           f.base_item(method, 3);
         } else {
           f.load(2);
@@ -190,13 +194,15 @@ impl Builder {
       self.start_dictionary("GooDict");
       self.text("__setitem__");
       self.load_name(&format!("{name}.__setitem__"));
-      // Python indexing must keep returning the stored list or byte
-      // array. Goo indexing takes a checked snapshot of that field.
-      self.text(if value.live_python_read() || value.shared_dictionary() {
-        "__getitem__"
-      } else {
-        "$read"
-      });
+      // Python reads the stored object. Goo may also need to rebuild
+      // a union tag or take a checked snapshot of a mutable field.
+      self.text(
+        if (value.live_python_read() && !value.has_python_union()) || value.shared_dictionary() {
+          "__getitem__"
+        } else {
+          "$read"
+        },
+      );
       self.load_name(&format!("{name}.__getitem__"));
       self.text("__ior__");
       self.load_name("$dict_merge");
@@ -227,6 +233,20 @@ impl Builder {
     self.asm.op(BuildTuple, 0);
   }
 
+  // A shared table always stores the Python payload. Only Goo reads
+  // rebuild union tags, including for nullable values in a list or tuple.
+  pub(super) fn dictionary_entries(&mut self, ty: &Ty, load: impl FnOnce(&mut Self)) {
+    if !ty.has_python_union() {
+      return load(self);
+    }
+    let pair = Ty::tuple(ty.parts().cloned().collect());
+    self.global("$map", true);
+    self.global(&Transfer::Argument.converter(&pair), false);
+    self.result_types.insert((Transfer::Argument, pair));
+    load(self);
+    self.asm.op(Call, 2);
+  }
+
   pub(super) fn bind_dictionary(&mut self, slot: Reg, ty: &Ty) {
     self.global("$type", true);
     self.load(slot);
@@ -239,6 +259,21 @@ impl Builder {
     self.load(slot);
     let id = self.name("__class__");
     self.asm.op(StoreAttr, id);
+    let Ty::Dict(_, value) = ty else {
+      unreachable!()
+    };
+    if value.has_python_union() || !value.live_python_read() {
+      // Reinsert under the existing keys through the typed writer.
+      // Even a raw Python values() view must see bound children, plain
+      // union payloads and private snapshots of mutable Goo fields.
+      self.callable(|f| {
+        f.load(slot);
+        f.attr("update");
+      });
+      self.dictionary_entries(ty, |f| f.dictionary_items(slot));
+      self.asm.op(Call, 1);
+      self.asm.op(PopTop, 0);
+    }
     self.asm.mark(ready);
   }
 

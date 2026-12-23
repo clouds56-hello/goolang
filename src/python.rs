@@ -346,13 +346,13 @@ fn wrapper(
   } else {
     call(&mut f);
   }
-  if result.has_python_union() {
-    f.snapshot_result(result);
-  } else if f.contains_shared_dictionary(result) {
+  if f.contains_shared_dictionary(result) {
     let slot = f.code.locals;
     f.code.locals += 1;
     f.asm.op(StoreFast, slot);
-    f.share_dictionaries(slot, result);
+    f.shared_argument(slot, result);
+  } else if result.has_python_union() {
+    f.snapshot_result(result);
   }
   f.asm.op(ReturnValue, 0);
   f

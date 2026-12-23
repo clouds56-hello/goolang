@@ -309,7 +309,7 @@ impl Builder {
       PythonOp::BoxValue(arg) => self.box_python_value(arg),
       PythonOp::Dictionary { entries, ty } => {
         self.global(&dictionaries::class_name(ty), true);
-        self.load(*entries);
+        self.dictionary_entries(ty, |f| f.load(*entries));
         self.asm.op(Call, 1);
       }
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
