@@ -192,6 +192,7 @@ such as `#[protocol(enter)]`.
 | [Dataset indexes](examples/shard_paths.goo) | `goo run examples/shard_paths.goo` | Map a training shard to its cache file using [lexical paths](docs/standard_library.md#lexical-paths) |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use a pair of [context managers](docs/language.md#context-managers) in one header to close each tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
+| [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo -t python` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
 | [Turnstile](examples/turnstile.goo) | `goo run examples/turnstile.goo` | Trace each passenger count with [expression labels](docs/language.md#expression-labels) |

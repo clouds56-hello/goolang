@@ -2,7 +2,7 @@ import { decode, type Artifacts, type Request, type Response } from "./compiler.
 import { defaultTab, type Example } from "./examples.ts";
 import { icon } from "./icons.ts";
 import { bytecode, entryDeclaration, instructions, mirMarkup, treeMarkup, typedTree, type TypedRow } from "./listing.ts";
-import { highlight, lineNumbers } from "./syntax.ts";
+import { escape, highlight, lineNumbers } from "./syntax.ts";
 import { copy, get, notice } from "./ui.ts";
 
 const tabs = ["output", "hir", "mir", "ir", "bytecode"] as const;
@@ -333,9 +333,11 @@ export function playground() {
     const help = get("python-help");
     help.hidden = !selected.python;
     if (selected.python) {
-      help.innerHTML = `<p>Download <code>${selected.id}.pyc</code> from Bytecode. In the same folder, run this with CPython 3.${version.value}${selected.id === "tensors" ? " and PyTorch installed" : ""}.</p>
+      const { code, packages } = selected.python;
+      const requires = packages ? ` and ${escape(packages)} installed` : "";
+      help.innerHTML = `<p>Download <code>${selected.id}.pyc</code> from Bytecode. In the same folder, run this with CPython 3.${version.value}${requires}.</p>
         <div class="code-block"><button class="icon-button" data-copy title="Copy code" aria-label="Copy code">${icon("copy", 18)}</button>
-          <pre tabindex="0"><code>${highlight(selected.python, "python")}</code></pre></div>`;
+          <pre tabindex="0"><code>${highlight(code, "python")}</code></pre></div>`;
     }
   }
 

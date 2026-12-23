@@ -43,6 +43,37 @@ fn python_imports_guide_and_target_selection() {
 }
 
 #[test]
+fn numpy_polars_example_builds_without_optional_packages() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let file = "numpy_polars.goo";
+  write(root, file, include_str!("../../examples/numpy_polars.goo"));
+  for target in ["python", "pyi"] {
+    success(root, &["build", file, "-t", target]);
+  }
+  let stub = fs::read_to_string(root.join("build/numpy_polars.pyi")).unwrap();
+  assert!(stub.contains("def throughput("));
+  assert!(stub.contains("def rank_by_distance("));
+}
+
+#[test]
+#[ignore = "requires NumPy and Polars in the selected CPython environment"]
+fn numpy_polars_example_reports() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let (_, guide) = include_str!("../../docs/python.md")
+    .split_once("## Use NumPy and Polars")
+    .unwrap();
+  for target in ["python", "native"] {
+    if target == "native" && goolang::native::check_host().is_err() {
+      continue;
+    }
+    let output = success(root, &["run", "examples/numpy_polars.goo", "-t", target]);
+    assert_eq!(output, rfc_sample(guide, "text"), "{target}");
+    success(root, &["test", "examples/numpy_polars.goo", "-t", target]);
+  }
+}
+
+#[test]
 fn python_imports_run_only_when_the_artifact_loads() {
   let temp = tempdir().unwrap();
   let root = temp.path();

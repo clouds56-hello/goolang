@@ -57,6 +57,66 @@ The generated file's temporary directory stays off the default search
 path. Installed packages and the interpreter's configured paths are
 available. Only load modules you trust. Portable programs keep `-I -S`.
 
+## Use NumPy and Polars
+
+The [NumPy and Polars example](../examples/numpy_polars.goo) imports
+both libraries with `use python::{numpy as np, polars as pl};`. It
+passes tuples like `("tiny", 128, 0.5)` to `pl::DataFrame`. With
+`orient: "row"` and a list of column names, Polars infers a separate
+type for each column.
+
+From the repository root, use an environment with both packages or
+create one with `uv`. Set `GOO_PYTHON` to the environment's interpreter.
+
+```sh
+uv venv --python 3.14 target/numpy_polars
+export GOO_PYTHON="$PWD/target/numpy_polars/bin/python"
+uv pip install --python "$GOO_PYTHON" numpy polars
+goo run examples/numpy_polars.goo -t python
+goo test examples/numpy_polars.goo -t python
+```
+
+The program prints two reports.
+
+```text
+model batches median_tokens_per_second
+base 1 64.0
+tiny 2 176.0
+name distance
+ash 2.0
+willow 2.0
+oak 5.0
+```
+
+`throughput` keeps batches with positive, finite durations. It calls
+`.to_numpy()` on each numeric column, divides the arrays and adds the
+rates back to the table with `pl::Series`. Polars groups the rates by
+model. The two `tiny` batches ran at 256 and 96 tokens per second,
+so their median is 176.
+
+`rank_by_distance` passes both coordinate columns to NumPy as a matrix.
+Subtracting the query `[1.0, 1.0]` from each row and calling
+`np::linalg.norm(..., axis: 1)` gives one distance per point. Polars
+sorts by distance and then by name, putting `ash` before `willow`.
+
+Both functions accept and return `pl::DataFrame` objects. The query
+is a one-dimensional `np::ndarray` with two coordinates. These types
+check the Python classes. The caller supplies the expected columns
+and array shape. Converting between Polars and NumPy can copy data.
+
+To use these functions in a Python project, build the module and its
+[type declarations](#generate-type-declarations-for-python-callers).
+
+```sh
+goo build examples/numpy_polars.goo -t python -o target/numpy_polars.pyc
+goo build examples/numpy_polars.goo -t pyi -o target/numpy_polars.pyi
+PYTHONPATH=target "$GOO_PYTHON" -c 'from numpy_polars import throughput, rank_by_distance'
+```
+
+For `-t native`, use [matching CPython development files](native.md#host-python-in-a-native-executable)
+and set `GOO_PYTHON_CONFIG` if your default `python3-config` belongs to
+another interpreter.
+
 ## Accelerate wrapping addition
 
 Goo compiles `a + b` on two `i32` values to a private operation in the

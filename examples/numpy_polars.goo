@@ -1,0 +1,83 @@
+use python::{numpy as np, polars as pl};
+
+fn main() {
+  println("model batches median_tokens_per_second");
+  for (model, count, median) in throughput(batches()).iter_rows() {
+    println(str(model), int(count), float(median));
+  }
+
+  println("name distance");
+  let query = np::array([1.0, 1.0]);
+  for (name, distance) in rank_by_distance(points(), query).head(3).iter_rows() {
+    println(str(name), float(distance));
+  }
+}
+
+pub fn throughput(batches: pl::DataFrame) -> pl::DataFrame {
+  let seconds = pl::col("seconds");
+  let timed = batches.filter(seconds.is_finite(), seconds > 0);
+  let tokens: np::ndarray = timed["tokens"].to_numpy();
+  let durations: np::ndarray = timed["seconds"].to_numpy();
+  timed
+    .with_columns(pl::Series("tokens_per_second", tokens / durations))
+    .group_by("model")
+    .agg(
+      pl::len().alias("batches"),
+      pl::col("tokens_per_second").median().alias("median_tokens_per_second"),
+    )
+    .sort("model")
+}
+
+pub fn rank_by_distance(points: pl::DataFrame, query: np::ndarray) -> pl::DataFrame {
+  let vectors = points.select("x", "y").to_numpy();
+  // Subtract the same query from each row, then take one norm per row.
+  let distances = np::linalg.norm(vectors - query, axis: 1);
+  points
+    .with_columns(pl::Series("distance", distances))
+    .sort(["distance", "name"])
+    .select("name", "distance")
+}
+
+fn batches() -> pl::DataFrame {
+  pl::DataFrame([
+    ("tiny", 128, 0.5),
+    ("base", 64, 1.0),
+    ("base", 32, 0.0),
+    ("tiny", 96, 1.0),
+  ], schema: ["model", "tokens", "seconds"], orient: "row")
+}
+
+fn points() -> pl::DataFrame {
+  pl::DataFrame([
+    ("oak", 4.0, 5.0),
+    ("willow", 1.0, 3.0),
+    ("elm", 7.0, 9.0),
+    ("ash", 3.0, 1.0),
+  ], schema: ["name", "x", "y"], orient: "row")
+}
+
+#[test]
+fn median_of_individual_batch_rates() {
+  let rows = throughput(batches()).rows()$[(str, int, float)];
+  assert(rows == [("base", 1, 64.0), ("tiny", 2, 176.0)]);
+}
+
+#[test]
+fn no_timed_batches() {
+  let invalid = pl::Series("seconds", [0.0, -1.0, float("inf"), float("nan")]);
+  let untimed = batches().with_columns(invalid);
+  assert(throughput(untimed).is_empty()$bool);
+}
+
+#[test]
+fn equal_distances_break_ties_by_name() {
+  let ranked = rank_by_distance(points(), np::array([1.0, 1.0]));
+  let rows = ranked.head(3).rows()$[(str, float)];
+  assert(rows == [("ash", 2.0), ("willow", 2.0), ("oak", 5.0)]);
+}
+
+#[test]
+fn exact_match_has_zero_distance() {
+  let ranked = rank_by_distance(points(), np::array([7.0, 9.0]));
+  assert(ranked.row(0)$(str, float) == ("elm", 0.0));
+}

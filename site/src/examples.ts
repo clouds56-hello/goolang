@@ -9,7 +9,7 @@ export interface Example {
   source: string;
   output: string | null;
   guide: string;
-  python?: string;
+  python?: { code: string; packages?: string };
   preview?: { hir: Artifacts["hir"]; declaration: number };
 }
 
@@ -21,7 +21,7 @@ export function defaultTab(example: Example, compact = false) {
 }
 
 type Definition = [
-  id: string, title: string, group: string, summary: string, guide: string, python?: string,
+  id: string, title: string, group: string, summary: string, guide: string, python?: Example["python"],
 ];
 
 export const examples: Definition[] = [
@@ -30,7 +30,7 @@ export const examples: Definition[] = [
   ["hello", "Hello, Goo!", "Basics", "Start with a main function and print a line of text.", "language/#source-and-values"],
   ["ssa", "Branches and loops", "Basics", "Change the limit to sum odd or even numbers. In MIR, follow the first value into the loop and see how the running total changes.", "compiler/#typed-ssa-mir"],
   ["add", "Gradual typing", "Python", "Choose add, add_integers or add_i32 to see how the same + uses Python dispatch, arbitrary precision or wrapping arithmetic.", "python/#accelerate-wrapping-addition",
-    'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(2147483647, 1))\nprint(add.add_i32(2147483647, 1))'],
+    { code: 'import add\nprint(add.add("go", "o"))\nprint(add.add_integers(2147483647, 1))\nprint(add.add_i32(2147483647, 1))' }],
   ["nullable", "Nullable values", "Types", "Check None directly and use ?. to greet a user only when a name is available.", "language/#nullable-values"],
   ["propagation", "Returning a failure", "Types", "Compare two uses of n! + 1. Select advance to see its inferred Result in HIR and RAISE_VARARGS in Python bytecode.", "language/#propagating-a-failure"],
   ["saved_result", "Saving a result", "Types", "Choose delayed in MIR and find the print before branch_result. Switch to Bytecode to see when Python raises the saved failure.", "language/#saving-a-result"],
@@ -44,11 +44,24 @@ export const examples: Definition[] = [
   ["grades", "Matching ranges", "Types", "Match scores against ranges and handle missing and invalid grades.", "language/#named-data-and-matching"],
   ["primitives", "Python primitives", "Basics", "Calculate with large integers, complex numbers and UTF-8 bytes.", "primitives/"],
   ["patterns", "Matching events", "Collections", "Read an event stream with enum patterns and skip missing readings.", "language/#named-data-and-matching"],
+  ["numpy_polars", "NumPy and Polars", "Python", "Calculate batch throughput and find the nearest points. Follow a Polars table into NumPy and back.", "python/#use-numpy-and-polars", {
+    packages: "NumPy and Polars",
+    code: `import numpy as np
+import polars as pl
+from numpy_polars import rank_by_distance
+
+points = pl.DataFrame({
+  "name": ["oak", "ash"],
+  "x": [4.0, 3.0],
+  "y": [5.0, 1.0],
+})
+print(rank_by_distance(points, np.array([1.0, 1.0])).rows())`,
+  }],
   ["tensors", "PyTorch models", "Python", "Describe a model with a forward method and return the original tensor.", "python/#call-a-model-through-an-interface",
-    "import tensors, torch\nx = torch.tensor([1.0])\nassert tensors.run(torch.nn.Identity(), x) is x"],
+    { packages: "PyTorch", code: "import tensors, torch\nx = torch.tensor([1.0])\nassert tensors.run(torch.nn.Identity(), x) is x" }],
   ["records", "Binary records", "Collections", "Split UTF-8 labels from a binary payload and handle an absent separator.", "language/#ranges-slices-and-buffers"],
   ["context", "Context managers", "Python", "Write to a Python text stream and let with close it on return.", "python/#use-a-python-context-manager",
-    'import context\nprint(context.greeting("Goo"))'],
+    { code: 'import context\nprint(context.greeting("Goo"))' }],
   ["badges", "Mutable byte arrays", "Collections", "Turn a byte literal into a bytearray and replace a slice with a formatted badge number.", "language/#ranges-slices-and-buffers"],
   ["trace_training", "Tracing a training step", "Types", "Watch a batch enter and exit a with block, even when an empty batch skips the update.", "macros/"],
 ];

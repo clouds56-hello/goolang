@@ -128,6 +128,10 @@ async function testEditor(page: Page) {
     if (example.python) {
       assert.match(await finish(page), /RESUME/, example.file);
       assert(await page.locator("#python-help").isVisible());
+      assert.equal(await page.textContent("#python-help pre code"), example.python.code);
+      if (example.python.packages) {
+        assert((await page.innerText("#python-help p")).includes(example.python.packages + " installed"));
+      }
     } else {
       await page.click("#run");
       assert.equal((await finish(page)).trimEnd(), example.output!.trimEnd(), example.file);
