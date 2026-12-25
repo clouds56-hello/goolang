@@ -568,8 +568,7 @@ impl<'p> Builder<'p, '_> {
       Selection::Sequence(op, ty) => (Op::Sequence(op, vec![value.reg]), ty),
       Selection::Numeric(op, _) => return self.primitive(op, value, None, name.span),
       Selection::Method(targets) => {
-        let choice = targets.reference(self, name, calls::Reference::BoundMethod, hint)?;
-        return self.resolved_method(value, choice, name.span);
+        return targets.value(self, name, Some(value), hint);
       }
     };
     Ok(self.value(ty, op))

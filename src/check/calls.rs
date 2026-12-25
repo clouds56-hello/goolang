@@ -191,11 +191,9 @@ impl Builder<'_, '_> {
     if !args.is_empty() && Self::builtin(&operation.value) && self.env.overloads(name).is_none() {
       return self.prelude_reference(&operation, PreludeTarget::Function(args), hint);
     }
-    let choice =
-      self
-        .function_targets(name, args)?
-        .reference(self, name, Reference::Function, hint)?;
-    self.resolved_function(choice, name.span)
+    self
+      .function_targets(name, args)?
+      .value(self, name, None, hint)
   }
 
   pub(super) fn qualified_value(
@@ -210,8 +208,7 @@ impl Builder<'_, '_> {
       return self.prelude_reference(name, PreludeTarget::Member(path, builtin), hint);
     }
     if let Some(targets) = self.associated_targets(path, name, types)? {
-      let choice = targets.reference(self, name, Reference::Function, hint)?;
-      return self.resolved_function(choice, name.span);
+      return targets.value(self, name, None, hint);
     }
     if !types.is_empty() {
       return Err(

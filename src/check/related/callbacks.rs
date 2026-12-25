@@ -15,7 +15,7 @@ impl Preview<'_, '_, '_> {
     inputs: Option<&[&Ty]>,
   ) -> Option<Ty> {
     self.remaining = self.remaining.checked_sub(targets.choices.len())?;
-    if targets.fixed() {
+    if targets.fixed() && !inputs.is_some_and(|i| targets.dynamic_reference(self.builder, i)) {
       return Some(
         targets
           .reference(self.builder, name, kind, Hint::Value(None))

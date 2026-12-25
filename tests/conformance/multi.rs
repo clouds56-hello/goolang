@@ -6,6 +6,77 @@ fn multi_guide() {
 }
 
 #[test]
+fn saved_groups_use_the_callers_input_and_keep_the_bound_receiver() {
+  expect(
+    r#"
+    type Cell = i32 | str;
+    multi fn label(x: i32) -> str { f"n{x}" }
+    multi fn label(x: str) -> str { f"s{x}" }
+    fn apply<T>(x: T, using label: (T) => str) -> str { x.label() }
+    fn forward<T, R>(x: T, using label: (T) => R) -> R { label(x) }
+    fn context<T>(x: T, using label: (T) => str) -> str { apply(x) }
+
+    struct Row { name: str }
+    impl Row {
+      multi fn write(self, x: i32) -> str { f"{self.name}={x}" }
+      multi fn write(self, x: str) -> str { f"{self.name}:{x}" }
+    }
+    fn row() -> Row { println("created"); Row { name: "r" } }
+    fn saved() -> (Cell) => str { row().write }
+
+    fn main() {
+      let f: (Cell) => str = label;
+      let g = saved();
+      let h: (Row, Cell) => str = Row::write;
+      let xs: [Cell] = [3, "y"];
+      for x in xs {
+        println(f(x), g(x), h(Row { name: "t" }, x), forward(x), context(x));
+      }
+      println(xs.map(label));
+    }
+    "#,
+    "created\nn3 r=3 t=3 n3 n3\nsy r:y t:y sy sy\n[\"n3\", \"sy\"]\n",
+  );
+}
+
+#[test]
+fn an_erased_parameter_requires_the_operation_to_be_passed_for_caller_dispatch() {
+  expect(
+    r#"
+    multi fn label(x: i32) -> str { "number" }
+    multi fn label<T>(x: T) -> str { "fallback" }
+    fn erased<T>(x: T) -> str { label(x) }
+    fn inferred<T>(x: T, using label: (T) => str) -> str { label(x) }
+    fn main() {
+      let x: i32 | str = 4;
+      println(erased(x), inferred(x), inferred(4), inferred("x"));
+    }
+    "#,
+    "fallback number number fallback\n",
+  );
+}
+
+#[test]
+fn references_require_every_parameter_and_check_the_full_result() {
+  for (contract, expected) in [
+    ("(i32 | str) => str", "no matching reference"),
+    ("(i32 | str, bool) => str", "expected callback result str"),
+  ] {
+    let source = format!(
+      r#"
+      multi fn act(x: i32, flag: bool = true) -> i32 {{ x }}
+      multi fn act(x: str, flag: bool = true) -> str {{ x }}
+      fn main() {{ let f: {contract} = act; }}
+      "#
+    );
+    let package = Package::single(&source);
+    let error = package.check().unwrap_err();
+    let message = package.render(&error);
+    assert!(message.contains(expected), "{message}");
+  }
+}
+
+#[test]
 fn dispatch_uses_every_input_once_and_only_the_selected_defaults() {
   expect(
     r#"

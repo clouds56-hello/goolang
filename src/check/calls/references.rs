@@ -1,5 +1,6 @@
-//! A named function becomes a closure only after one signature is known.
-//! Checking a reference never inserts conversions or calls a default.
+//! A named function needs one callback signature. When a multi group
+//! needs the actual inputs, use that signature for a dispatching closure.
+//! A reference always includes the full arity, including defaults.
 
 use super::targets::Target;
 use super::*;
@@ -151,6 +152,34 @@ impl Builder<'_, '_> {
 }
 
 impl Targets<'_> {
+  pub(in crate::check) fn value(
+    &self,
+    builder: &mut Builder<'_, '_>,
+    name: &Ident,
+    receiver: Option<Value>,
+    hint: Hint<'_>,
+  ) -> Result<Value> {
+    if let Some(callback) = Callback::new(hint)
+      && self.dynamic_reference(builder, &callback.inputs)
+      && let Some(value) = builder.multi_callback(
+        name,
+        self,
+        receiver.as_ref(),
+        &callback.inputs,
+        callback.result,
+      )?
+    {
+      return Ok(value);
+    }
+    if let Some(receiver) = receiver {
+      let choice = self.reference(builder, name, Reference::BoundMethod, hint)?;
+      builder.resolved_method(receiver, choice, name.span)
+    } else {
+      let choice = self.reference(builder, name, Reference::Function, hint)?;
+      builder.resolved_function(choice, name.span)
+    }
+  }
+
   pub(in crate::check) fn fixed(&self) -> bool {
     matches!(self.choices.as_slice(), [target] if target.slots == self.initial.len())
   }
@@ -213,6 +242,9 @@ impl Targets<'_> {
   ) -> Option<Ty> {
     let callback = Callback::complete(inputs.to_vec(), None)?;
     let captured = usize::from(matches!(kind, Reference::BoundMethod));
+    if self.dynamic_reference(builder, inputs) {
+      return self.preview_multi_callback(builder, name, captured, inputs);
+    }
     Some(
       self
         .select_reference(builder, name, captured, callback)

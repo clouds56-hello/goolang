@@ -49,6 +49,59 @@ fn assert_module_order(modules: [(&str, Vec<&str>); 2]) {
 }
 
 #[test]
+fn multi_calls_and_callbacks_ignore_file_and_declaration_order() {
+  assert_module_order([
+    (
+      "main",
+      vec![
+        "use rows::{Cell, label};",
+        "fn through<T, R>(x: T, using label: (T) => R) -> R { label(x) }",
+        "fn main() { let x: Cell = 4; println(through(x), x.::label()); }",
+        r#"#[test] fn check() { let f: (Cell) => str = rows::label; assert(f("s") == "s"); }"#,
+      ],
+    ),
+    (
+      "rows",
+      vec![
+        "pub type Cell = i32 | str;",
+        "pub multi fn label(x: i32) -> str { str(x) }",
+        "pub multi fn label(x: str) -> str { x }",
+        r#"pub multi fn label<T>(x: T) -> str { "other" }"#,
+      ],
+    ),
+  ]);
+}
+
+#[test]
+fn python_multi_uses_the_same_class_tests_in_either_order() {
+  let compile = |reverse: bool| {
+    let mut declarations = [
+      "use python::pathlib::{Path, PurePath};",
+      "use python::PyObject;",
+      "multi fn code(x: Path) -> int { 1n }",
+      "multi fn code(x: PurePath) -> int { 2n }",
+      "multi fn code(x: PyObject) -> int { 3n }",
+      "pub fn direct(x) -> int { x.::code() }",
+      "pub fn saved(x) -> int { let f: (PyObject) => int = code; f(x) }",
+    ];
+    if reverse {
+      declarations.reverse();
+    }
+    let pkg = Package::single(&declarations.join("\n"));
+    let ir = pkg
+      .check()
+      .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));
+    [
+      python::Version::Py312,
+      python::Version::Py313,
+      python::Version::Py314,
+    ]
+    .map(|version| python::emit_for(&ir, version).unwrap())
+  };
+  assert!(compile(false) == compile(true));
+}
+
+#[test]
 fn transparent_layouts_follow_the_imported_definition() {
   assert_module_order([
     (

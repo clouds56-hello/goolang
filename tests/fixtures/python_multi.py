@@ -68,6 +68,12 @@ assert client.annotations(a) == ("tensor",) * 3
 assert client.annotations(b) == ("parameter",) * 3
 assert client.untyped(7) == "object"
 assert client.untyped(Parameter()) == "parameter"
+saved = client.saved()
+for call in (saved, client.contextual):
+  assert call(a) == "tensor"
+  assert call(b) == "parameter"
+  assert call(a) == "tensor"
+  assert call(1) == "object"
 assert client.generic(a) == "fallback"
 assert client.generic(b) == "parameter"
 error(LookupError, "failed hook", client.untyped, broken)

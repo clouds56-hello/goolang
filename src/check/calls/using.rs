@@ -41,8 +41,7 @@ impl Builder<'_, '_> {
       && let Some(method) = self.method_targets(receiver, name, &[])?
     {
       // This is an unbound method. The generic body supplies its receiver.
-      let choice = method.reference(self, name, Reference::Function, hint)?;
-      self.resolved_function(choice, name.span)
+      method.value(self, name, None, hint)
     } else if self.lookup_call(name) == Lookup::Missing {
       Err(self.missing_callback(name, hint))
     } else {

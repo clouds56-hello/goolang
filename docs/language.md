@@ -2297,7 +2297,15 @@ The first line prints `Row C Row C`. Both direct calls choose the receiver metho
 
 - Write `rows.map(Row::label)` to select the unbound method. Write `let title = row.label;` to save a method with its receiver. The [seat labels example](../examples/seat_labels/src/main.goo) also passes a bound overload to `map`.
 - For `fn identity<T>(x: T) -> T`, use `items.map(identity)` or `let f: (int) => int = identity;`. You can always supply the type directly with `identity::<int>`.
-- Without context, `let sign = label;` is ambiguous. The compiler needs a single most specific signature that accepts the exact callback inputs and any known result. A stored function includes every parameter, even one with a default. Use a lambda to adapt the call, for example `rows.map(row => row.label())`. See [RFC 0105](../rfcs/0105-named-callbacks.md) for details.
+- With `let f: (Row | i32) => str = label;`, each invocation selects the implementation for the active member. The same rule applies to a list of union values passed to `map`. A saved bound method evaluates its receiver once.
+- Without context, `let sign = label;` is ambiguous. The callback needs a known input signature and a result compatible with every possible selection. A stored function includes every parameter, even one with a default. Use a lambda to adapt the call, for example `rows.map(row => row.label())`. See [RFC 0105](../rfcs/0105-named-callbacks.md) for details.
+
+An unconstrained `T` carries no runtime type tag. In a generic function
+`fn show<T>(x: T) -> str { label(x) }`, the group in scope must accept
+`T` itself. A generic fallback would handle every call. To choose at
+the caller, write `fn show<T>(x: T, using label: (T) => str) -> str { label(x) }`.
+The caller can supply a specific implementation, a group that dispatches
+on a union or Python object, or an explicit callback.
 
 ### Prelude callbacks
 

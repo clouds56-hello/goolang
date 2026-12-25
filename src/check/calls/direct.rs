@@ -1,6 +1,7 @@
 //! Match labels to declaration slots before type inference. The caller sees
 //! actual and formal types in source order throughout overload resolution.
 
+mod callback;
 mod dispatch;
 mod runtime;
 mod specificity;
@@ -453,8 +454,11 @@ impl Builder<'_, '_> {
     let mut regs = vec![0; values.len() + selected.layout.omitted.len()];
     for (index, (value, ty)) in values.iter().cloned().zip(&selected.params).enumerate() {
       let argument = self.coerce(value, Some(ty), span)?;
-      if direct && let Some(facts) = &mut self.generated.inspection {
-        facts.coercion(inputs[index], &argument.ty, self.generics);
+      if direct
+        && let Some(input) = inputs.get(index)
+        && let Some(facts) = &mut self.generated.inspection
+      {
+        facts.coercion(input, &argument.ty, self.generics);
       }
       regs[selected.layout.slot(index)] = argument.reg;
     }

@@ -7,13 +7,21 @@ use std::collections::BTreeSet;
 // Bound the product, including when each argument has only two choices.
 const MAX_CASES: usize = 256;
 
-enum Plan<'a> {
+pub(super) enum Plan<'a> {
   Direct(Candidate<'a>),
   Union { slot: usize, arms: Vec<Self> },
   Python(Vec<Candidate<'a>>),
 }
 
 impl Plan<'_> {
+  pub(super) fn result(&self, span: Span) -> Result<Ty> {
+    let mut leaves = Vec::new();
+    self.leaves(&mut leaves);
+    let result = Ty::union(leaves.iter().map(|call| call.result.clone()).collect());
+    result.validate(false, span)?;
+    Ok(result)
+  }
+
   fn leaves<'a>(&'a self, out: &mut Vec<&'a Candidate<'a>>) {
     match self {
       Self::Direct(call) => out.push(call),
@@ -50,6 +58,37 @@ impl Builder<'_, '_> {
     mut values: Vec<Value>,
   ) -> Result<Value> {
     let mut actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
+    let plan = self.plan_call(site, layouts, &mut actual)?;
+    if let Plan::Direct(call) = plan {
+      return self.selected_call(site, &call, &values, true);
+    }
+    let result = plan.result(site.span)?;
+    let dest = self.new_reg();
+    self.hints.record(dest, &result);
+    let output = Value {
+      reg: dest,
+      ty: result,
+    };
+    self.emit_plan(site, &plan, &mut values, &output)?;
+    if let Some(facts) = &mut self.generated.inspection {
+      let mut leaves = Vec::new();
+      plan.leaves(&mut leaves);
+      let mut choices = BTreeSet::new();
+      for call in leaves {
+        let types = site.targets.declaration_types(&call.bound, site.span)?;
+        choices.insert((call.layout.id, types));
+      }
+      facts.multi(site.span, choices.into_iter(), self.env, self.generics);
+    }
+    Ok(output)
+  }
+
+  pub(super) fn plan_call<'a>(
+    &mut self,
+    site: &Site<'_>,
+    layouts: &'a [Layout<'a>],
+    actual: &mut [Ty],
+  ) -> Result<Plan<'a>> {
     let mut slots = Vec::new();
     let mut count = 1;
     for (slot, ty) in actual.iter().enumerate() {
@@ -79,30 +118,7 @@ impl Builder<'_, '_> {
       count *= members.len();
       slots.push(slot);
     }
-    let plan = self.dispatch_plan(site, layouts, &mut actual, &slots)?;
-    if let Plan::Direct(call) = plan {
-      return self.selected_call(site, &call, &values, true);
-    }
-    let mut leaves = Vec::new();
-    plan.leaves(&mut leaves);
-    let result = Ty::union(leaves.iter().map(|call| call.result.clone()).collect());
-    result.validate(false, site.span)?;
-    let dest = self.new_reg();
-    self.hints.record(dest, &result);
-    let output = Value {
-      reg: dest,
-      ty: result,
-    };
-    self.emit_plan(site, &plan, &mut values, &output)?;
-    if let Some(facts) = &mut self.generated.inspection {
-      let mut choices = BTreeSet::new();
-      for call in leaves {
-        let types = site.targets.declaration_types(&call.bound, site.span)?;
-        choices.insert((call.layout.id, types));
-      }
-      facts.multi(site.span, choices.into_iter(), self.env, self.generics);
-    }
-    Ok(output)
+    self.dispatch_plan(site, layouts, actual, &slots)
   }
 
   fn dispatch_plan<'a>(

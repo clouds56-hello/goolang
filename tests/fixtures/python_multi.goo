@@ -13,6 +13,16 @@ pub fn annotations(x: Tensor) -> (str, str, str) {
 
 pub fn untyped(x) -> str { label(x) }
 
+fn apply<T, R>(x: T, using label: (T) => R) -> R { label(x) }
+pub fn saved() -> PyObject {
+  let f: (PyObject) => str = label;
+  PyObject::callback(f)
+}
+pub fn contextual(x) -> str {
+  let result = apply(x);
+  result
+}
+
 multi fn combine(x: Tensor, y: Tensor) -> str { "both" }
 multi fn combine(x: Parameter, y: Tensor) -> str { "left" }
 multi fn combine(x: Tensor, y: Parameter) -> str { "right" }
