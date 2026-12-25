@@ -6,9 +6,10 @@ use python::builtins as py;
 type Batch<T> = Rows<T>;
 type Numbers = Batch<int>;
 
-multi fn kind(value: int) -> str { "int" }
-multi fn kind(value: str) -> str { "str" }
-multi fn kind(value: PyObject) -> str { "dynamic" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [int]) -> str { "int" }
+multi fn inferred(_: [str]) -> str { "str" }
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
 
 pub fn keep(xs: Numbers) -> Sequence<int> { api::mirror(xs) }
 pub fn checked(xs) -> Numbers { api::mirror(xs) }
@@ -57,5 +58,5 @@ pub fn literals() -> (int, int, int, int) {
   (api::count([]), api::count([1, 2]), api::count((1, 2, 3)), api::lengths([[4, 5]]))
 }
 pub fn choices(xs: Numbers, other) -> [str] {
-  [kind(api::choose(xs)), kind(api::choose(("a", "b"))), kind(api::choose(other))]
+  [inferred([api::choose(xs)]), inferred([api::choose(("a", "b"))]), inferred([api::choose(other)])]
 }

@@ -329,9 +329,53 @@ An instance hook can run Python code and raise its own error.
 Static types use the full import path. Goo rejects `filename("file")`
 and also keeps distinct Python class paths separate. Use a postfix
 check to request a more specific class on a Python reference. Passing
-an instance back to `PyObject` keeps its identity. Overloads dispatch
-on the static type. Check an unknown object first to select a specific
-class overload. See [RFC 0256](../rfcs/0256-python-class-types.md).
+an instance back to `PyObject` keeps its identity. See
+[RFC 0256](../rfcs/0256-python-class-types.md).
+
+## Dispatch on Python objects
+
+A `multi fn` group can distinguish live Python objects. Save this
+example as `arrays.goo` and build it with
+`goo build arrays.goo -t python -o arrays.pyc` in a NumPy environment.
+
+```rust
+use python::{PyObject, numpy as np};
+
+multi fn array(x: np::ndarray) -> np::ndarray { x }
+multi fn array(x: PyObject) -> np::ndarray { np::asarray(x)$np::ndarray }
+
+pub fn add(a, b) {
+  np::add(array(a), array(b))
+}
+```
+
+```python
+import numpy as np
+import arrays
+
+assert arrays.add([1, 2], np.array([3, 4])).tolist() == [4, 6]
+```
+
+Both parameters enter Goo as `PyObject`. Each call to `array` checks
+whether the object is already an array. Only the fallback converts it.
+An array subclass keeps its identity and its `__array_ufunc__` hook.
+The same function handles two arrays, two lists or either mixed pair.
+
+Goo uses Python's `isinstance` on the value. If two class overloads
+match, `issubclass` can establish which is more specific. For example,
+`torch.nn.Parameter` can win over `torch.Tensor` even through a parameter
+typed as `Tensor`. A custom instance check can give different answers
+for two objects of one class. Goo checks each call. A missing or
+ambiguous runtime choice raises `TypeError`, which `.#try(TypeError)`
+can catch. Errors from a class hook propagate normally.
+
+An exact Python `int` matches Goo `int`. It supplies no evidence of
+`i32` width. A raw list can match `List<int>` by its outer class, and
+the handle checks individual elements on read. Faced with both
+`List<int>` and `List<str>`, Goo cannot choose from the class alone.
+Use `items$List<int>` to give the call an item contract. Dispatch
+never reads or copies elements to guess. See
+[RFC 0307](../rfcs/0307-multiple-dispatch.md).
 
 ## Call a model through an interface
 

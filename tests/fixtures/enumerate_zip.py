@@ -10,7 +10,7 @@ assert client.nested(["a"], [2]) == (0, ("a", 2))
 assert client.nested([], []) is None
 client.declared(["a"], [3])
 
-assert client.types(["x"], [2], (["one"],)) == ["pairs", "positions"] + ["dynamic"] * 7
+assert client.types(["x"], [2], (["one"],)) == ["pairs", "positions", "single"] + ["dynamic"] * 6
 assert client.shadow(["x"], lambda rows: rows[0]) == "x"
 assert client.positions(["a", "b"], 2**96) == [(2**96, "A"), (2**96 + 1, "B")]
 assert client.positions(["a", "b"], -2**80) == [(-2**80, "A"), (-2**80 + 1, "B")]

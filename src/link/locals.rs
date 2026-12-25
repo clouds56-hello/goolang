@@ -15,7 +15,7 @@ macro_rules! input_visitor {
         Op::Python(op) => match &$($access)? **op {
           PythonOp::BoxValue(value) => visit(&$($access)? value.reg),
           PythonOp::Dictionary { entries, .. } => visit(entries),
-          PythonOp::Imported(_) | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {}
+          PythonOp::Imported(_) | PythonOp::Subclass { .. } | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {}
           PythonOp::CallKeywords { function, mapping } => {
             visit(function);
             visit(&$($access)? mapping.reg);
@@ -50,6 +50,8 @@ macro_rules! input_visitor {
           | PythonOp::Unary(_, r)
           | PythonOp::Convert(_, r)
           | PythonOp::RequireCallable(r)
+          | PythonOp::Matches { value: r, .. }
+          | PythonOp::RequireOverload { choice: r, .. }
           | PythonOp::Checked { value: r, .. }
           | PythonOp::Repr(r) => visit(r),
           PythonOp::Callback {

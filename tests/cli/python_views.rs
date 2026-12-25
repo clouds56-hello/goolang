@@ -80,24 +80,25 @@ impl Box {
   fn plain(self) -> Self;
 }
 
-multi fn kind(x: PyObject) -> str { "dynamic" }
-multi fn kind(x: Box) -> str { "box" }
-multi fn kind(x: Text) -> str { "text" }
-multi fn kind(x: Tally) -> str { "count" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
+multi fn inferred(_: [Box]) -> str { "box" }
+multi fn inferred(_: [Text]) -> str { "text" }
+multi fn inferred(_: [Tally]) -> str { "count" }
 multi fn base_kind(x: PyObject) -> str { "dynamic" }
 multi fn base_kind(x: Box) -> str { "box" }
 
 fn generic<T>(x: T) -> T { x }
 pub fn check(t: Text, n: Tally, raw: Box, obj: PyObject) -> str {
-  assert(kind(t) == "text" && kind(n) == "count");
-  assert(kind(raw) == "box" && kind(obj) == "dynamic");
+  assert(inferred([t]) == "text" && inferred([n]) == "count");
+  assert(inferred([raw]) == "box" && inferred([obj]) == "dynamic");
   assert(base_kind(t) == "box" && base_kind(n) == "box");
   let base: Box = n;
   let untyped: PyObject = t;
   assert(base is n && untyped is t);
-  assert(kind(t.plain()) == "box" && kind(t.base()) == "box");
-  assert(kind(t.select(1)) == "text" && kind(n.select("x")) == "count");
-  assert(kind(raw.select(1)) == "box");
+  assert(inferred([t.plain()]) == "box" && inferred([t.base()]) == "box");
+  assert(inferred([t.select(1)]) == "text" && inferred([n.select("x")]) == "count");
+  assert(inferred([raw.select(1)]) == "box");
   assert(api::accept(t) && api::optional(n) && api::optional(None));
   assert(api::describe(t).upper() == "TEXT");
   assert(t.note == "ok" && n.note == "ok");
@@ -106,7 +107,7 @@ pub fn check(t: Text, n: Tally, raw: Box, obj: PyObject) -> str {
   assert(n.current.label + 1n == 5n);
   let maybe = t.through();
   if maybe is None { return "-"; }
-  assert(kind(maybe) == "text");
+  assert(inferred([maybe]) == "text");
   let newer = t.update(value: "GOO");
   assert(newer is t && newer("!") == "GOO!");
   assert(n.run() + 1n == 9n);

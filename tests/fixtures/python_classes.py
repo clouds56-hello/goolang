@@ -23,7 +23,8 @@ class ModelFile(type(Path())):
 
 
 path = ModelFile("models/input.bin")
-assert api.dispatch_types(path, path) == ("path", "object", "python")
+assert api.dispatch_types(path, path) == ("path", "path", "python")
+assert api.dispatch_types(path, "name") == ("path", "object", "python")
 assert api.same(path) is path
 assert api.erased(path) is path
 assert api.downcast(path) is path

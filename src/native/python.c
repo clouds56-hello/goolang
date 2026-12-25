@@ -175,15 +175,34 @@ static W py_callable(PyObject *value) {
 
 // Check the class before invoking its instance protocol. A tuple of
 // types is a valid isinstance argument but is not a class declaration.
-static bool py_is_instance(PyObject *value, const char *path) {
+static PyObject *py_class(const char *path) {
   PyObject *cls = PyDict_GetItemString(imports, path);
   if (!cls || !PyType_Check(cls)) {
     PyErr_Format(PyExc_TypeError, "expected a Python class at %s", path);
     py_error();
   }
-  int ok = PyObject_IsInstance(value, cls);
+  return cls;
+}
+
+static bool py_is_instance(PyObject *value, const char *path) {
+  int ok = PyObject_IsInstance(value, py_class(path));
   if (ok < 0) py_error();
   return ok != 0;
+}
+
+static bool py_is_subclass(const char *child, const char *parent) {
+  int ok = PyObject_IsSubclass(py_class(child), py_class(parent));
+  if (ok < 0) py_error();
+  return ok != 0;
+}
+
+static W py_require_overload(W choice, const char *name) {
+  if (choice == (W)-1 || choice == (W)-2) {
+    const char *why = choice == (W)-1 ? "no matching overload of" : "ambiguous call to";
+    PyErr_Format(PyExc_TypeError, "%s `%s`", why, name);
+    py_error();
+  }
+  return choice;
 }
 
 static W py_instance(PyObject *value, const char *path, const char *message) {

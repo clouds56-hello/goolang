@@ -204,14 +204,15 @@ use python::PyObject;
   fn __getitem__(self, _: str) -> PyObject;
 }
 
-multi fn kind(x: Marked) -> int { 1n }
-multi fn kind(x: Child) -> int { 2n }
-multi fn kind(x: PyObject) -> int { 3n }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [Marked]) -> int { 1n }
+multi fn inferred(_: [Child]) -> int { 2n }
+multi fn inferred(_: [PyObject]) -> int { 3n }
 
 pub fn read(x: Marked, plain: Child, unknown: PyObject) -> (str, str) {
-  assert(kind(x[0]) == 1n && kind(plain[0]) == 2n);
-  assert(kind(x[unknown]) == 3n);
-  assert(kind(x.__getitem__("hello")) == 3n);
+  assert(inferred([x[0]]) == 1n && inferred([plain[0]]) == 2n);
+  assert(inferred([x[unknown]]) == 3n);
+  assert(inferred([x.__getitem__("hello")]) == 3n);
   (x[1].tag.upper(), plain["goo"].upper())
 }
 
@@ -224,7 +225,7 @@ pub fn maybe(box: Optional) -> Child | None { box["value"] }
 
 pub fn pair(xs: Pairs) -> int {
   let (child, n) = xs[0];
-  kind(child) + n
+  inferred([child]) + n
 }
 "#;
   write(root, "client.goo", source);

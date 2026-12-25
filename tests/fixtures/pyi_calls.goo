@@ -1,16 +1,17 @@
 use python::{PyObject, pyi_support as lib};
 use python::pyi_support::{Layer, Tensor, adjust as scale};
 
-multi fn kind(value: PyObject) -> str { "unknown" }
-multi fn kind(value: Tensor) -> str { "tensor" }
-multi fn kind(value: Layer) -> str { "layer" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [PyObject]) -> str { "unknown" }
+multi fn inferred(_: [Tensor]) -> str { "tensor" }
+multi fn inferred(_: [Layer]) -> str { "layer" }
 
 pub fn infer(n: int) -> (str, str, str, int, int, str) {
   let layer = Layer(3, 2);
   let x = Tensor(n);
   let y = layer.forward(x);
   let z = layer(input: x);
-  (kind(layer), kind(x), kind(z), y.item() + 2n, z.item(), kind(layer.dynamic()))
+  (inferred([layer]), inferred([x]), inferred([z]), y.item() + 2n, z.item(), inferred([layer.dynamic()]))
 }
 
 pub fn chain(x: PyObject) -> int {

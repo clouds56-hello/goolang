@@ -10,18 +10,19 @@ type Numbers = Iterator<int>;
   #[protocol(iter)] fn scores(self) -> Numbers;
 }
 
-multi fn kind(x: int) -> str { "int" }
-multi fn kind(x: str) -> str { "str" }
-multi fn kind(x: Batch) -> str { "batch" }
-multi fn kind(x: Numbers) -> str { "cursor" }
-multi fn kind(x: PyObject) -> str { "dynamic" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred_kind(_: [int]) -> str { "int" }
+multi fn inferred_kind(_: [str]) -> str { "str" }
+multi fn inferred_kind(_: [Batch]) -> str { "batch" }
+multi fn inferred_kind(_: [Numbers]) -> str { "cursor" }
+multi fn inferred_kind(_: [PyObject]) -> str { "dynamic" }
 
 pub fn start(xs: Iterable<int>) -> Numbers { cursor(xs) }
 pub fn read(xs: Numbers) -> int { step(xs) }
 pub fn maybe(xs: Numbers) -> int | None { py::next(xs, None) }
 pub fn default_value(xs: Numbers, value: i32) -> int {
   let n = step(xs, value);
-  assert(kind(n) == "int");
+  assert(inferred_kind([n]) == "int");
   n
 }
 pub fn mixed(xs: Numbers, value: i32 | None) -> int | None { step(xs, value) }
@@ -50,12 +51,12 @@ pub fn pair(xs: Iterator<(str, Batch)>) -> (str, int) {
 pub fn peek(xs: Iterable<Batch>) -> Batch | None {
   let row = step(cursor(xs), None);
   if row is None { return None; }
-  assert(kind(row) == "batch" && kind(row["label"]) == "str");
+  assert(inferred_kind([row]) == "batch" && inferred_kind([row["label"]]) == "str");
   row
 }
 pub fn calls(xs: Numbers) -> [str] {
-  [kind(cursor(xs)), kind(py::next(xs)), kind(step(cursor(xs), 1)),
-    kind(py::next(xs, 1n)), kind(py::next(cursor(xs)))]
+  [inferred_kind([cursor(xs)]), inferred_kind([py::next(xs)]), inferred_kind([step(cursor(xs), 1)]),
+    inferred_kind([py::next(xs, 1n)]), inferred_kind([py::next(cursor(xs))])]
 }
 pub fn apply(xs: [Numbers]) -> [int] { [step(it, 0) + 1n for it in xs] }
 
@@ -70,5 +71,5 @@ pub fn keywords(xs: Numbers) -> PyObject { step(xs, default: 1) }
 pub fn extra(xs: Numbers) -> PyObject { step(xs, 1, 2) }
 pub fn missing() -> PyObject { step() }
 pub fn raw(xs: PyObject) -> [str] {
-  [kind(py::iter(xs)), kind(py::next(xs)), kind(step(xs, "empty")), kind(py::iter([1]))]
+  [inferred_kind([py::iter(xs)]), inferred_kind([py::next(xs)]), inferred_kind([step(xs, "empty")]), inferred_kind([py::iter([1])])]
 }

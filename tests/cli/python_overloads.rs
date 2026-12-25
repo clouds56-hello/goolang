@@ -92,26 +92,27 @@ fn implementation_is_live_and_type_evidence_preserves_evaluation_order() {
 use python::pkg::{Model, pick, report};
 use python::PyObject;
 
-multi fn kind(x: PyObject) -> str { "unknown" }
-multi fn kind(x: Model) -> str { "model" }
-multi fn kind(x: int) -> str { "int" }
-multi fn kind(x: str) -> str { "str" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [PyObject]) -> str { "unknown" }
+multi fn inferred(_: [Model]) -> str { "model" }
+multi fn inferred(_: [int]) -> str { "int" }
+multi fn inferred(_: [str]) -> str { "str" }
 
 pub fn infer(m: Model, fetch: PyObject) -> (str, int, str, int) {
   let a = pick(fetch("first")$int, step: fetch("second")$int);
   let changed = m.adapt(Model("3"));
-  assert(kind(changed) == "model" && changed is m);
-  assert(kind(pick("a")) == "str");
-  assert(kind(m.adapt(1)) == "int");
-  assert(kind(m()) == "int");
+  assert(inferred([changed]) == "model" && changed is m);
+  assert(inferred([pick("a")]) == "str");
+  assert(inferred([m.adapt(1)]) == "int");
+  assert(inferred([m()]) == "int");
   let forward = changed.adapt(Model(2));
   (forward(pick("b", end: "?")).upper(), a + forward(step: 3), pick("x").upper(), m.n + m.adapt(2))
 }
 
 pub fn dynamic(x: PyObject, args: PyObject) -> (str, str, str, str, str, int) {
   (
-    kind(pick(x)), kind(report(x)), kind(pick(*args)),
-    report(*args).upper(), kind(pick(false)), pick(x, step: 3) + 1n
+    inferred([pick(x)]), inferred([report(x)]), inferred([pick(*args)]),
+    report(*args).upper(), inferred([pick(false)]), pick(x, step: 3) + 1n
   )
 }
 

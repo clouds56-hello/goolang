@@ -61,20 +61,20 @@ pub(super) fn instance(value: &str, ty: &Ty, message: &str) -> Option<String> {
   Some(format!("py_instance({value}, {path}, {message})"))
 }
 
-pub(super) fn exact_input(ty: &Ty) -> &'static str {
+pub(super) fn exact_input(ty: &Ty, arg: &str) -> String {
   match ty {
-    Ty::NoneType => "arg == Py_None",
-    Ty::PyObject => "arg != Py_None",
-    Ty::I32 | Ty::Int => "PyLong_CheckExact(arg)",
-    Ty::Bool => "PyBool_Check(arg)",
-    Ty::Float => "PyFloat_CheckExact(arg)",
-    Ty::Complex => "PyComplex_CheckExact(arg)",
-    Ty::Str => "PyUnicode_CheckExact(arg)",
-    Ty::Bytes => "PyBytes_CheckExact(arg)",
-    Ty::ByteArray => "PyByteArray_CheckExact(arg)",
-    Ty::List(_) => "PyList_CheckExact(arg)",
-    Ty::Dict(..) => "PyDict_CheckExact(arg)",
-    Ty::Tuple(_) => "PyTuple_CheckExact(arg)",
+    Ty::NoneType => format!("{arg} == Py_None"),
+    Ty::PyObject => format!("{arg} != Py_None"),
+    Ty::I32 | Ty::Int => format!("PyLong_CheckExact({arg})"),
+    Ty::Bool => format!("PyBool_Check({arg})"),
+    Ty::Float => format!("PyFloat_CheckExact({arg})"),
+    Ty::Complex => format!("PyComplex_CheckExact({arg})"),
+    Ty::Str => format!("PyUnicode_CheckExact({arg})"),
+    Ty::Bytes => format!("PyBytes_CheckExact({arg})"),
+    Ty::ByteArray => format!("PyByteArray_CheckExact({arg})"),
+    Ty::List(_) => format!("PyList_CheckExact({arg})"),
+    Ty::Dict(..) => format!("PyDict_CheckExact({arg})"),
+    Ty::Tuple(_) => format!("PyTuple_CheckExact({arg})"),
     _ => unreachable!("expected a Python built-in kind"),
   }
 }
@@ -119,7 +119,7 @@ pub(super) fn union_input(
       .unwrap();
     } else {
       let (dictionary, value) = convert(ty);
-      let mut kind = exact_input(ty).to_owned();
+      let mut kind = exact_input(ty, "arg");
       if let Some(id) = dictionary {
         write!(
           kind,
@@ -651,6 +651,32 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
         )
       }
       PythonOp::Imported(path) => format!("py_imported({})", escape(path.as_bytes())),
+      PythonOp::Matches { value, ty } => {
+        let arg = format!("py_get(r[{value}])");
+        if let Some(path) = ty.python_class() {
+          format!("py_is_instance({arg}, {})", escape(path.as_bytes()))
+        } else if let Ty::Exception(kind) = ty {
+          format!(
+            "PyObject_TypeCheck({arg}, (PyTypeObject *)PyExc_{})",
+            kind.name()
+          )
+        } else if let Some(id) = self.dictionaries.get(ty) {
+          format!("Py_IS_TYPE({arg}, (PyTypeObject *)dictionary_class({id}))")
+        } else {
+          exact_input(ty, &arg)
+        }
+      }
+      PythonOp::Subclass { child, parent } => format!(
+        "py_is_subclass({}, {})",
+        escape(child.as_bytes()),
+        escape(parent.as_bytes())
+      ),
+      PythonOp::RequireOverload { choice, name } => {
+        format!(
+          "py_require_overload(r[{choice}], {})",
+          escape(name.as_bytes())
+        )
+      }
       PythonOp::Iter(source) => format!("py_hold(PyObject_GetIter(py_get(r[{source}])))"),
       PythonOp::Unpack(source, width) => format!("py_unpack(r[{source}], {width}, 0, 0)"),
       PythonOp::UnpackRest(source, before, after) => {

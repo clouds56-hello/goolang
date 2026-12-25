@@ -31,7 +31,9 @@ pub(crate) fn types(program: &Program, python_source: bool) -> BTreeSet<Ty> {
     // An erased constructor can reach its first concrete use at a
     // Python argument. Include that contract even without a literal.
     match &**op {
-      PythonOp::Dictionary { ty, .. } | PythonOp::Checked { ty, .. } => include(ty, &mut types),
+      PythonOp::Dictionary { ty, .. }
+      | PythonOp::Checked { ty, .. }
+      | PythonOp::Matches { ty, .. } => include(ty, &mut types),
       PythonOp::BoxValue(arg)
       | PythonOp::Index(_, arg)
       | PythonOp::Contains(_, arg)

@@ -71,14 +71,15 @@ use python::package::{Model, Local};
 use python::package::layers::Layer;
 use python::PyObject;
 
-multi fn kind(x: PyObject) -> str { "dynamic" }
-multi fn kind(x: Layer) -> str { "layer" }
-multi fn kind(x: Local) -> str { "local" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
+multi fn inferred(_: [Layer]) -> str { "layer" }
+multi fn inferred(_: [Local]) -> str { "local" }
 pub fn run(m: Model, change: PyObject) -> (Layer, int, int, str) {
   let saved = m.first;
-  assert(kind(saved) == "layer" && kind(m.second) == "layer");
-  assert(kind(m.local) == "local" && m.flag);
-  assert(kind(m.extra) == "dynamic" && kind(m.explicit) == "dynamic");
+  assert(inferred([saved]) == "layer" && inferred([m.second]) == "layer");
+  assert(inferred([m.local]) == "local" && m.flag);
+  assert(inferred([m.extra]) == "dynamic" && inferred([m.explicit]) == "dynamic");
   change();
   (saved, saved(5), m.first(6) + m.second.factor, m.local.value.upper())
 }

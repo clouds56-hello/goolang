@@ -1,0 +1,102 @@
+use python::{PyObject, Dict, List, dispatch_api as api};
+use python::dispatch_api::{Tensor, Parameter, Left, Right};
+use python::collections::abc::Sequence;
+
+multi fn label(x: PyObject) -> str { "object" }
+multi fn label(x: Tensor) -> str { "tensor" }
+multi fn label(x: Parameter) -> str { "parameter" }
+
+pub fn annotations(x: Tensor) -> (str, str, str) {
+  let erased: PyObject = x;
+  (label(x), label(erased), erased.::label())
+}
+
+pub fn untyped(x) -> str { label(x) }
+
+multi fn combine(x: Tensor, y: Tensor) -> str { "both" }
+multi fn combine(x: Parameter, y: Tensor) -> str { "left" }
+multi fn combine(x: Tensor, y: Parameter) -> str { "right" }
+multi fn combine(x: Parameter, y: Parameter) -> str { "pair" }
+multi fn combine<A, B>(x: A, y: B) -> str { "other" }
+
+pub fn pair(a, b) -> str { combine(a, b) }
+
+multi fn choose(x: Left, n: int = api::record(1)$int) -> int { n }
+multi fn choose(x: Right, n: int = api::record(2)$int) -> int { n }
+
+pub fn pick(x) -> int { choose(api::save(x)) }
+pub fn failed(x) -> bool { choose(x).#try(TypeError).is_err() }
+
+multi fn count(x: int, n: i32) -> int { x + 2n }
+multi fn count(x: bool, n: i32) -> bool { !x }
+multi fn count(x: str, n: str) -> str { x + n }
+multi fn count(x: PyObject, n: i32) -> str { "other" }
+multi fn count(x: PyObject, n: str) -> str { "text" }
+
+pub fn changed(x: PyObject, flag: i32 | str) -> int | bool | str {
+  count(x, flag)
+}
+
+multi fn numbers(xs: List<int>) -> int { xs[0] }
+multi fn numbers(x: PyObject) -> int { -1n }
+pub fn first(x) -> int { numbers(x) }
+
+multi fn rows(xs: List<int>) -> str { "numbers" }
+multi fn rows(xs: List<str>) -> str { "names" }
+pub fn ambiguous(x) -> str { rows(x) }
+pub fn known(x: List<int>) -> str { rows(x) }
+
+type State = dict<str, int>;
+multi fn origin(x: State) -> str { "goo" }
+multi fn origin(x: Dict<str, int>) -> str { "python" }
+multi fn origin(x: PyObject) -> str { "other" }
+
+pub fn shared() -> (str, str, str) {
+  let state: State = {"steps": 0};
+  let view: Dict<str, int> = state;
+  let raw: PyObject = view;
+  (origin(state), origin(view), origin(raw))
+}
+pub fn plain(x) -> str { origin(x) }
+
+multi fn what(x: Parameter) -> str { "parameter" }
+multi fn what<T>(x: T) -> str { "fallback" }
+pub fn generic(x) -> str { what(x) }
+
+multi fn classify(x: Parameter | str) -> str {
+  if x is str { "text" } else { "parameter" }
+}
+multi fn classify(x: PyObject) -> str { "other" }
+pub fn category(x) -> str { classify(x) }
+
+multi fn echo(n: int) -> int { n }
+multi fn echo(s: str, suffix: str) -> str { s + suffix }
+pub fn unary(x) -> int { echo(x) }
+
+multi fn by_label(n: int) -> int { n }
+multi fn by_label(s: str) -> str { s }
+pub fn labeled(x) -> int { by_label(n: x) }
+
+multi fn narrow(x: PyObject) -> str { "other" }
+multi fn narrow(x: Tensor) -> bool { false }
+multi fn narrow(x: Parameter) -> bool { true }
+pub fn is_parameter(x: Tensor) -> bool { narrow(x) }
+
+multi fn crossed(x: Parameter, y: Tensor) -> int { 1n }
+multi fn crossed(x: Tensor, y: Parameter) -> int { 2n }
+pub fn side(x, y) -> int { crossed(x, y) }
+
+multi fn parent(x: Tensor | str) -> str { "base" }
+multi fn parent(x: Parameter) -> str { "special" }
+multi fn parent(x: PyObject) -> str { "other" }
+pub fn inherited(x) -> str { parent(x) }
+
+multi fn seq(x: str) -> str { "text" }
+multi fn seq(x: Sequence<str>) -> str { "sequence" }
+multi fn seq(x: PyObject) -> str { "unknown" }
+pub fn raw_seq(x) -> str { seq(x) }
+pub fn typed_seq(x: List<int>) -> str { seq(x) }
+
+multi fn single(x: int?) -> int? { x }
+pub fn nullable(x: PyObject?) -> int? { single(x) }
+pub fn from_item(x) -> int? { single([x][0]) }

@@ -102,7 +102,7 @@ batch["count"] = 5
 assert client.counts(stream) == [5]
 stream.batches = [False]
 rejected(lambda: client.counts(stream))
-assert client.local([[1]]) == ["dynamic", "dynamic"]
+assert client.local([[1]]) == ["list", "dynamic"]
 
 failure = RuntimeError("next failed")
 

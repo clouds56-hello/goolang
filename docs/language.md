@@ -2107,7 +2107,9 @@ the integer implementation for `7` and the string implementation for
 `"SAVE"`. Each argument runs once. The compiler checks that every possible
 combination of union members has a unique most specific implementation.
 When several implementations are possible, the active tags select the
-call and its defaults. Different result types form a union.
+call and its defaults. Different result types form a union. A
+[Python object](python.md#dispatch-on-python-objects) can also select
+an overload by its runtime class, even after widening to `PyObject`.
 
 Declaration order and the expected result never break a tie. See
 [RFC 0007](../rfcs/0007-union-dispatch.md) for specificity and

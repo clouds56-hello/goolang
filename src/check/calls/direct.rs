@@ -2,6 +2,8 @@
 //! actual and formal types in source order throughout overload resolution.
 
 mod dispatch;
+mod runtime;
+mod specificity;
 
 use super::*;
 use crate::resolve::{Signature, unique};
@@ -160,6 +162,9 @@ struct Candidate<'a> {
   params: Vec<Ty>,
   result: Ty,
   bound: Substitution,
+  // Positions requiring a test on a live Python handle. Checking
+  // applicability must never convert an operand or inspect its items.
+  guards: Vec<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -169,23 +174,6 @@ struct Site<'a> {
   inputs: &'a [&'a Expr],
   implicit: usize,
   span: Span,
-}
-
-impl Candidate<'_> {
-  fn better_than(&self, other: &Self, env: &Environment<'_>, span: Span) -> bool {
-    let covers = |general: &[Ty], specific: &[Ty]| {
-      let mut bindings = Substitution::new();
-      general.iter().zip(specific).all(|(a, b)| {
-        env
-          .transparent
-          .accepts_argument(a, b, &mut bindings, span)
-          .unwrap_or(false)
-      })
-    };
-    let a = &self.layout.formal;
-    let b = &other.layout.formal;
-    covers(b, a) && (!covers(a, b) || self.layout.omitted.len() < other.layout.omitted.len())
-  }
 }
 
 impl Builder<'_, '_> {
@@ -311,9 +299,11 @@ impl Builder<'_, '_> {
     let unique_layout = candidates.len() == 1;
     'candidate: for layout in candidates {
       let sig = &self.env.functions[layout.id];
+      let multi = sig.source.is_multi();
       let mut bound = targets.initial.clone();
+      let mut guards = Vec::new();
       if infer_args {
-        for (param, a) in layout.formal.iter().zip(actual) {
+        for (slot, (param, a)) in layout.formal.iter().zip(actual).enumerate() {
           if unique_layout && matches!(param, Ty::Interface(..)) && a != &Ty::Never {
             self.infer_interface(param, a, &mut bound, span)?;
             continue;
@@ -324,7 +314,11 @@ impl Builder<'_, '_> {
               .transparent
               .accepts_argument(param, a, &mut bound, span)?
           {
-            continue 'candidate;
+            if multi && runtime::testable(a, param) {
+              guards.push(slot);
+            } else if !self.shares_dictionary_as(a, param, span) {
+              continue 'candidate;
+            }
           }
         }
       }
@@ -423,7 +417,11 @@ impl Builder<'_, '_> {
           && !matches!(&ty, Ty::Union(ts) if crate::types::fits_union(a, ts))
           && self.env.transparent.injection(&ty, a, span)?.is_none()
         {
-          continue 'candidate;
+          if multi && runtime::testable(a, &ty) {
+            guards.push(params.len());
+          } else {
+            continue 'candidate;
+          }
         }
         params.push(ty);
       }
@@ -432,6 +430,7 @@ impl Builder<'_, '_> {
         params,
         result,
         bound,
+        guards,
       });
     }
     Ok(viable)
@@ -521,6 +520,7 @@ impl Builder<'_, '_> {
   ) -> Result<Vec<Value>> {
     let infer_args = targets.infer;
     let mut bound = targets.initial.clone();
+    let mut hints = related::SharedHints::default();
     let mut pending = (infer_args
       && (inputs.len() > 1
         || !layout.omitted.is_empty()
@@ -532,6 +532,25 @@ impl Builder<'_, '_> {
     let mut values = Vec::with_capacity(inputs.len());
     for (source, arg) in inputs.iter().enumerate() {
       let formal = &layout.formal[source];
+      // Argument names or count can leave just one overload. A dynamic
+      // operand still requires the same applicability test, including
+      // scalar decoding and subclass checks, as a larger group.
+      if self.env.functions[layout.id].source.is_multi()
+        && self.env.scopes.python_imports.is_some()
+        && runtime::testable(&Ty::PyObject, formal)
+      {
+        values.push(match first.take() {
+          Some(value) => value,
+          None
+            if let Some(expected) = context::literal(&arg.value, Some(formal))
+              && hints.needs(self, arg, expected) =>
+          {
+            self.lower_expr(arg, Hint::Value(Some(expected)), false)?
+          }
+          None => self.expr(arg, None)?,
+        });
+        continue;
+      }
       let shape = if let Some(hints) = &mut pending
         && first.is_none()
         && formal.has_param()

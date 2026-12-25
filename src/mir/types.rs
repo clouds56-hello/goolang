@@ -257,7 +257,12 @@ fn operation_type(op: &Op, hints: &[Option<Ty>], signatures: &[Signature]) -> Op
     Op::Python(op) => match &**op {
       PythonOp::Convert(kind, _) => (*kind).into(),
       PythonOp::Checked { ty, .. } | PythonOp::Dictionary { ty, .. } => ty.clone(),
-      PythonOp::IsEnd(..) | PythonOp::Identical(..) | PythonOp::Contains(..) => Ty::Bool,
+      PythonOp::IsEnd(..)
+      | PythonOp::Identical(..)
+      | PythonOp::Contains(..)
+      | PythonOp::Matches { .. }
+      | PythonOp::Subclass { .. } => Ty::Bool,
+      PythonOp::RequireOverload { .. } => Ty::I32,
       PythonOp::Repr(_) => Ty::Str,
       PythonOp::SetItem(..)
       | PythonOp::SetAttribute(..)

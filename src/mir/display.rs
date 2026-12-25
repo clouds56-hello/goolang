@@ -333,6 +333,9 @@ fn python(op: &PythonOp) -> String {
     Convert(kind, _) => format!("convert.{}", opcode(kind)),
     Callback { adapter, .. } => format!("callback[{adapter}]"),
     RequireCallable(_) => "require_callable".into(),
+    Matches { ty, .. } => format!("matches[{ty}]"),
+    Subclass { child, parent } => format!("issubclass[{child}, {parent}]"),
+    RequireOverload { name, .. } => format!("require_overload[{name}]"),
     Checked { ty, .. } => format!("check[{ty}]"),
     Repr(_) => "repr".into(),
   }

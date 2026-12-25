@@ -44,14 +44,15 @@ type Numbers = Stream<int>;
 }
 #[pyi] type Label: Child { label: str; }
 
-multi fn kind(x: Label) -> int { 1n }
-multi fn kind(x: Row) -> int { 2n }
-multi fn kind(x: Entry) -> int { 3n }
-multi fn kind(x: PyObject) -> int { 4n }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [Label]) -> int { 1n }
+multi fn inferred(_: [Row]) -> int { 2n }
+multi fn inferred(_: [Entry]) -> int { 3n }
+multi fn inferred(_: [PyObject]) -> int { 4n }
 
 pub fn first(make: PyObject, visit: PyObject) -> Row | None {
   for row in make()$Items {
-    assert(kind(row) == 2n);
+    assert(inferred([row]) == 2n);
     visit(row);
     return row;
   }
@@ -61,12 +62,12 @@ pub fn positive(t: Items, guard: PyObject) -> [int] {
   [row.value for row in t if bool(guard(row))]
 }
 pub fn total(t: Table) -> int { sum([n for n in t]) }
-pub fn untyped(t: PyObject) -> [int] { [kind(row) for row in t] }
+pub fn untyped(t: PyObject) -> [int] { [inferred([row]) for row in t] }
 pub fn inherited(child: Label) -> [str] {
-  [x.label.upper() for x in child if kind(x) == 1n]
+  [x.label.upper() for x in child if inferred([x]) == 1n]
 }
 pub fn generated(data: PyObject) -> [(str, Entry)] {
-  [(key.upper(), value) for (key, value) in api::pairs(data) if kind(value) == 3n]
+  [(key.upper(), value) for (key, value) in api::pairs(data) if inferred([value]) == 3n]
 }
 pub fn numbers() -> [int] { [n + 1n for n in api::numbers(3)] }
 pub fn add_one(ns: Numbers) -> [int] { [n + 1n for n in ns] }
@@ -90,7 +91,7 @@ pub fn optional(stream: Iterator<int | None>) -> [int | None] {
 }
 pub fn wrong() -> PyObject { api::wrong() }
 pub fn dynamic(xs: PyObject) -> [int] {
-  [kind(x) for x in api::uncertain(xs)]
+  [inferred([x]) for x in api::uncertain(xs)]
 }
 pub fn update(row: PyObject) -> PyObject {
   for xs in api::rows(row) {
@@ -423,17 +424,17 @@ use python::collections::abc::Iterator;
 #[pyi] type Numbers: Positions {
   #[protocol(iter)] fn generate(self) -> Iterator<int>;
 }
-multi fn kind(x: int) -> int { 1n }
-multi fn kind(x: str) -> int { 2n }
-multi fn kind(x: bool) -> int { 3n }
-multi fn kind(x: PyObject) -> int { 4n }
+multi fn inferred(_: [int]) -> int { 1n }
+multi fn inferred(_: [str]) -> int { 2n }
+multi fn inferred(_: [bool]) -> int { 3n }
+multi fn inferred(_: [PyObject]) -> int { 4n }
 
 pub fn probe(names: Names, a: Positions, b: Missing, c: Old, d: Uncertain, data: Box) -> [int] {
   let ns = streams::maybe();
   if ns is None { return []; };
-  [kind(x) for x in names] + [kind(names[x]) for x in names] +
-    [kind(x) for x in a] + [kind(x) for x in b] + [kind(x) for x in c] +
-    [kind(x) for x in d] + [n + 1n for n in data.values] +
+  [inferred([x]) for x in names] + [inferred([names[x]]) for x in names] +
+    [inferred([x]) for x in a] + [inferred([x]) for x in b] + [inferred([x]) for x in c] +
+    [inferred([x]) for x in d] + [n + 1n for n in data.values] +
     [n + 2n for n in streams::numbers()] + [n for n in ns]
 }
 

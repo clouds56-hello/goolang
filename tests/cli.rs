@@ -60,6 +60,8 @@ mod python_keywords;
 mod python_membership;
 #[path = "cli/python_methods.rs"]
 mod python_methods;
+#[path = "cli/python_multi.rs"]
+mod python_multi;
 #[path = "cli/python_operators.rs"]
 mod python_operators;
 #[path = "cli/python_raises.rs"]

@@ -313,6 +313,31 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       PythonOp::Imported(path) => self.global(&format!("$python.{path}"), false),
+      PythonOp::Matches { value, ty } => {
+        if ty.shared_dictionary() {
+          inputs::test_exact(self, *value, &dictionaries::class_name(ty));
+        } else {
+          inputs::test(self, ty, *value);
+        }
+      }
+      PythonOp::Subclass { child, parent } => {
+        self.global("$issubclass", true);
+        self.global(&format!("$python.{child}"), false);
+        self.global(&format!("$python.{parent}"), false);
+        self.asm.op(Call, 2);
+      }
+      PythonOp::RequireOverload { choice, name } => {
+        for (flag, why) in [(-1, "no matching overload of"), (-2, "ambiguous call to")] {
+          let next = self.asm.label();
+          self.load(*choice);
+          self.int(flag);
+          self.asm.op(CompareOp, EQ);
+          self.asm.jump(PopJumpIfFalse, next);
+          self.raise("$TypeError", &format!("{why} `{name}`"));
+          self.asm.mark(next);
+        }
+        self.load(*choice);
+      }
       PythonOp::Callback {
         adapter,
         closure,

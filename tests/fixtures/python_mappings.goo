@@ -5,9 +5,10 @@ use python::typing::Mapping as Table;
 type ByName<T> = Table<str, T>;
 type Counts = ByName<int>;
 
-multi fn kind(x: int) -> str { "int" }
-multi fn kind(x: str) -> str { "str" }
-multi fn kind(x: PyObject) -> str { "dynamic" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [int]) -> str { "int" }
+multi fn inferred(_: [str]) -> str { "str" }
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
 
 pub fn keep(row: Counts) -> Counts { api::mirror(row) }
 pub fn checked(row) -> Counts { api::mirror(row) }
@@ -61,5 +62,5 @@ pub fn literals() -> (int, int, int, int) {
     api::total([{"steps": 1}, {"steps": 2}]))
 }
 pub fn choices(row: Counts, other) -> [str] {
-  [kind(api::choose(row)), kind(api::choose({"x": "ok"})), kind(api::choose(other))]
+  [inferred([api::choose(row)]), inferred([api::choose({"x": "ok"})]), inferred([api::choose(other)])]
 }

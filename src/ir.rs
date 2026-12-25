@@ -80,7 +80,9 @@ impl Program {
             classes.insert(*kind);
           }
           Inst::Set(_, Op::Python(op))
-            if let PythonOp::Checked { ty, .. } | PythonOp::Dictionary { ty, .. } = op.as_ref() =>
+            if let PythonOp::Checked { ty, .. }
+            | PythonOp::Dictionary { ty, .. }
+            | PythonOp::Matches { ty, .. } = op.as_ref() =>
           {
             include(ty, classes);
           }
@@ -234,6 +236,22 @@ pub enum PythonOp {
   },
   /// Retain a Python callable for a Goo closure without invoking it.
   RequireCallable(Reg),
+  /// Non-converting runtime applicability test for a multi argument.
+  Matches {
+    value: Reg,
+    ty: Ty,
+  },
+  /// Compare two matched classes using the host's actual hierarchy.
+  Subclass {
+    child: String,
+    parent: String,
+  },
+  /// Validate the selected index. Negative sentinels denote a missing
+  /// or ambiguous implementation and raise a catchable TypeError.
+  RequireOverload {
+    choice: Reg,
+    name: String,
+  },
   /// Validate a built-in result or imported Python class instance.
   Checked {
     value: Reg,

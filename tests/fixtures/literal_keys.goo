@@ -17,8 +17,9 @@ type Mapping = py::dict;
   "name": str;
 }
 
-multi fn kind(x: int) -> str { "int" }
-multi fn kind(x: PyObject) -> str { "dynamic" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [int]) -> str { "int" }
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
 
 pub fn live(row: PyObject) -> Entry { row$Entry }
 pub fn count(row: Entry) -> int { row["count"] }
@@ -48,7 +49,7 @@ pub fn order(make: PyObject, supply: PyObject) -> int {
   (make()$Entry).get("count", supply()$int)
 }
 pub fn dispatch(row: Entry, key: str) -> (str, str, str, str) {
-  return (kind(row["count"]), kind(row[key]), kind(row.get("count", 0)), kind(row.get(key, 0)));
+  return (inferred([row["count"]]), inferred([row[key]]), inferred([row.get("count", 0)]), inferred([row.get(key, 0)]));
 }
 pub fn other(row: Entry) -> PyObject { row["unknown"] }
 pub fn unknown(row: Entry) -> PyObject { row.get("unknown", 0) }

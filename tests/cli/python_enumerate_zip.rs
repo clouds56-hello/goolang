@@ -54,11 +54,11 @@ use python::typing::Iterable;
 #[pyi] fn py::enumerate(_: Iterable<str>) -> PyObject;
 #[pyi] fn py::zip(_: Iterable<str>, _: Iterable<int>) -> PyObject;
 
-multi fn known(x: PyObject) -> bool { false }
-multi fn known(x: str) -> bool { true }
+multi fn known(_: [PyObject]) -> bool { false }
+multi fn known(_: [str]) -> bool { true }
 pub fn declared(a: Iterable<str>, b: Iterable<int>) {
-  for (_, x) in py::enumerate(a) { assert(!known(x)); }
-  for (x, _) in py::zip(a, b) { assert(!known(x)); }
+  for (_, x) in py::enumerate(a) { assert(!known([x])); }
+  for (x, _) in py::zip(a, b) { assert(!known([x])); }
 }
 "#,
   );

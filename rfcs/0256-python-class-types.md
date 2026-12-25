@@ -55,6 +55,8 @@ denotes the imported callable.
   Reject an implicit assignment between distinct known classes.
   A deliberate `$OtherClass` on a Python reference can test another
   view of the object, for example a more specific subclass.
+  [RFC 0307](0307-multiple-dispatch.md) also permits a `multi fn`
+  group to select a class using the live object.
 - The runtime checks that the imported member is a class, then uses
   Python's instance test. Subclasses and Python's normal instance
   hooks work. A mismatch raises `TypeError`. An exception from a hook

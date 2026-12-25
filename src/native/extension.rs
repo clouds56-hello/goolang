@@ -96,8 +96,8 @@ impl Inputs {
     }
     let check = match ty {
       Ty::Union(_) | Ty::PyObject => None,
-      Ty::Float => Some("PyFloat_CheckExact(arg) || PyLong_CheckExact(arg)"),
-      _ => Some(python::exact_input(ty)),
+      Ty::Float => Some("PyFloat_CheckExact(arg) || PyLong_CheckExact(arg)".to_owned()),
+      _ => Some(python::exact_input(ty, "arg")),
     };
     if let Some(check) = check {
       writeln!(

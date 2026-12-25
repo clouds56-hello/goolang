@@ -10,12 +10,14 @@ const MAX_CASES: usize = 256;
 enum Plan<'a> {
   Direct(Candidate<'a>),
   Union { slot: usize, arms: Vec<Self> },
+  Python(Vec<Candidate<'a>>),
 }
 
 impl Plan<'_> {
   fn leaves<'a>(&'a self, out: &mut Vec<&'a Candidate<'a>>) {
     match self {
       Self::Direct(call) => out.push(call),
+      Self::Python(calls) => out.extend(calls),
       Self::Union { arms, .. } => {
         for arm in arms {
           arm.leaves(out);
@@ -54,7 +56,9 @@ impl Builder<'_, '_> {
       let Ty::Union(members) = ty else { continue };
       // A common fixed input never changes applicability or inference.
       let first = &layouts[0].formal[slot];
-      if layouts.len() == 1
+      if (layouts.len() == 1
+        && (!self.env.functions[layouts[0].id].source.is_multi()
+          || !runtime::testable(&Ty::PyObject, first)))
         || (!first.has_param()
           && crate::types::accepts(first, ty, &mut Substitution::new())
           && layouts.iter().all(|l| l.formal[slot] == *first))
@@ -133,18 +137,27 @@ impl Builder<'_, '_> {
       return Ok(Plan::Union { slot, arms });
     }
     let mut viable = self.applicable(site, layouts, actual)?;
-    let mut best = viable.iter().enumerate().filter(|(_, c)| {
-      !viable
-        .iter()
-        .any(|other| other.better_than(c, self.env, site.span))
-    });
-    let Some((index, _)) = best.next() else {
-      return Err(site.selection_error(actual, false));
-    };
-    if best.next().is_some() {
-      return Err(site.selection_error(actual, true));
+    // A guaranteed match rules out strictly less specific implementations,
+    // including their result types. Use the same ordering for static and
+    // runtime calls. No declaration order tie-break is permitted.
+    let mut dominated = BTreeSet::new();
+    for known in viable.iter().filter(|c| c.guards.is_empty()) {
+      for candidate in &viable {
+        if known.layout.id != candidate.layout.id
+          && known.better_than(candidate, self, site.span)?
+        {
+          dominated.insert(candidate.layout.id);
+        }
+      }
     }
-    Ok(Plan::Direct(viable.swap_remove(index)))
+    viable.retain(|c| !dominated.contains(&c.layout.id));
+    if viable.iter().any(|c| !c.guards.is_empty()) {
+      return Ok(Plan::Python(viable));
+    }
+    if viable.len() != 1 {
+      return Err(site.selection_error(actual, !viable.is_empty()));
+    }
+    Ok(Plan::Direct(viable.pop().unwrap()))
   }
 
   fn emit_plan(
@@ -155,11 +168,8 @@ impl Builder<'_, '_> {
     output: &Value,
   ) -> Result<()> {
     match plan {
-      Plan::Direct(call) => {
-        let result = self.selected_call(site, call, values, false)?;
-        let value = self.coerce(result, Some(&output.ty), site.span)?;
-        self.emit(Inst::Set(output.reg, Op::Copy(value.reg)));
-      }
+      Plan::Direct(call) => self.emit_choice(site, call, values, output)?,
+      Plan::Python(calls) => self.emit_python_dispatch(site, calls, values, output)?,
       Plan::Union { slot, arms } => {
         let input = values[*slot].clone();
         let Ty::Union(members) = &input.ty else {
@@ -190,9 +200,22 @@ impl Builder<'_, '_> {
     Ok(())
   }
 
+  pub(super) fn emit_choice(
+    &mut self,
+    site: &Site<'_>,
+    call: &Candidate<'_>,
+    values: &[Value],
+    output: &Value,
+  ) -> Result<()> {
+    let result = self.selected_call(site, call, values, false)?;
+    let value = self.coerce(result, Some(&output.ty), site.span)?;
+    self.emit(Inst::Set(output.reg, Op::Copy(value.reg)));
+    Ok(())
+  }
+
   // Balanced tests keep deeply populated overload groups out of the
   // recursion limits of the checker, CFG builder and bytecode emitters.
-  fn case_tree(
+  pub(super) fn case_tree(
     &mut self,
     tag: Reg,
     lo: usize,

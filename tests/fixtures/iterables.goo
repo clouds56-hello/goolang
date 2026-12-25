@@ -1,14 +1,16 @@
-use python::{iterable_api as api, PyObject};
+use python::{iterable_api as api, PyList, PyObject};
 use python::collections::abc::Iterator;
 use python::typing::Iterable as Rows;
 
 type Series<T> = Rows<T>;
 type Numbers = Series<int>;
 
-multi fn kind(x: int) -> str { "int" }
-multi fn kind(x: str) -> str { "str" }
-multi fn kind(x: api::Batch) -> str { "batch" }
-multi fn kind(x: PyObject) -> str { "dynamic" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [int]) -> str { "int" }
+multi fn inferred(_: [str]) -> str { "str" }
+multi fn inferred(_: [api::Batch]) -> str { "batch" }
+multi fn inferred(_: [PyList<int>]) -> str { "list" }
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
 
 pub fn keep(xs: Numbers) -> Numbers { api::echo(xs) }
 pub fn checked(xs: PyObject) -> Numbers { api::echo(xs) }
@@ -38,7 +40,7 @@ pub fn batch(rows: Rows<api::Batch>) -> api::Batch | None {
 }
 pub fn label(rows: PyObject) -> [(str, int)] {
   [(name.upper(), row["count"] + 1n) for (name, row) in api::generated(rows)
-    if kind(row) == "batch"]
+    if inferred([row]) == "batch"]
 }
 pub fn counts(stream: api::Stream) -> [int] {
   [batch["count"] for batch in stream.batches]
@@ -47,7 +49,7 @@ pub fn inherited(stream: api::Child) -> [str] {
   [other.name.upper() for other in stream.more()]
 }
 pub fn local(xs: PyObject) -> [str] {
-  [kind(x) for x in api::mutable(xs)] + [kind(x) for x in api::unknown(xs)]
+  [inferred([x]) for x in api::mutable(xs)] + [inferred([x]) for x in api::unknown(xs)]
 }
 pub fn wrong() -> PyObject { api::wrong() }
 pub fn other(x: api::Other) -> Numbers { api::echo(x) }
@@ -64,6 +66,6 @@ pub fn keys() -> str {
   api::names({"a": 1, "b": 2}) + api::names("cd") + api::names(("e", "f"))
 }
 pub fn select(ns: Numbers, other: api::Other) -> [str] {
-  [kind(api::select(ns)), kind(api::select([1])), kind(api::select("ab")),
-    kind(api::select({"x": 1})), kind(api::select(other))]
+  [inferred([api::select(ns)]), inferred([api::select([1])]), inferred([api::select("ab")]),
+    inferred([api::select({"x": 1})]), inferred([api::select(other)])]
 }

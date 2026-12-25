@@ -5,17 +5,18 @@ use python::collections::abc::Iterator;
 
 type Batch = api::Batch;
 
-multi fn kind(x: PyObject) -> str { "dynamic" }
-multi fn kind(x: Mapping) -> str { "dict" }
-multi fn kind(x: Batch) -> str { "batch" }
-multi fn kind(x: Token) -> str { "token" }
-multi fn kind(x: int) -> str { "int" }
-multi fn kind(x: str) -> str { "str" }
+// A list preserves the inferred item type for this assertion.
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
+multi fn inferred(_: [Mapping]) -> str { "dict" }
+multi fn inferred(_: [Batch]) -> str { "batch" }
+multi fn inferred(_: [Token]) -> str { "token" }
+multi fn inferred(_: [int]) -> str { "int" }
+multi fn inferred(_: [str]) -> str { "str" }
 
 pub fn direct(batch: Batch) -> Batch {
   let raw: Mapping = batch;
-  assert(kind(raw) == "dict");
-  assert(kind(batch) == "batch");
+  assert(inferred([raw]) == "dict");
+  assert(inferred([batch]) == "batch");
   assert(raw is batch);
   batch
 }
@@ -33,7 +34,7 @@ pub fn fields(batch: Batch) -> (str, int, Token) {
   let source = api::echo(batch)["source"].upper();
   let count = api::pick(batch);
   let value = batch["value"];
-  assert(kind(count) == "int" && kind(value) == "token");
+  assert(inferred([count]) == "int" && inferred([value]) == "token");
   (source, value.scale(count), value)
 }
 pub fn pair(batch: Batch) -> (str, Token) { batch["pair"] }
@@ -57,8 +58,8 @@ pub fn label(batch: Batch) -> str | None { batch["label"] }
 pub fn items(batch: Batch) -> int { batch["items"] }
 pub fn recover(batch: Batch) -> bool { PyObject::attempt(() => batch["count"]).is_err() }
 pub fn raw(batch: Batch, key: str) -> PyObject {
-  assert(kind(batch[key]) == "dynamic");
-  assert(kind(batch["unknown"]) == "dynamic");
+  assert(inferred([batch[key]]) == "dynamic");
+  assert(inferred([batch["unknown"]]) == "dynamic");
   batch[key]
 }
 pub fn mutable(batch: Batch) -> PyObject {

@@ -142,7 +142,7 @@ def same(live, state):
 
 
 assert client.shared(same) == 4
-assert client.overloads() == ("goo", "python")
+assert client.overloads() == ("goo", "goo")
 
 
 def change(state, xs):
