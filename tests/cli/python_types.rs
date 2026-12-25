@@ -231,8 +231,8 @@ use python::lib::models::Tensor;
 use python::builtins as py;
 use python::PyObject;
 
-multi fn kind(x: Tensor) -> str { "typed" }
-multi fn kind(x: PyObject) -> str { "dynamic" }
+multi fn inferred(_: [Tensor]) -> str { "typed" }
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
 fn identity(x: Layer) -> Layer { x }
 fn main() {
   let n: i32 = 2;
@@ -241,7 +241,7 @@ fn main() {
   let x = Tensor();
   let y = identity(layer.copy()).forward(x);
   let (n, text) = lib::score(y, py::str("ok"), bias: false);
-  println(kind(y), n + 1n, text, y.value());
+  println(inferred([y]), n + 1n, text, y.value());
 }
 "#,
   );
@@ -559,32 +559,38 @@ use python::torch::Tensor;
 use python::torch::nn::{Linear, CrossEntropyLoss};
 use python::PyObject;
 
-multi fn typed(x: Tensor) -> bool { true }
-multi fn typed(x: Linear) -> bool { true }
-multi fn typed(x: PyObject) -> bool { false }
+// A list keeps the inferred element type available to the assertion.
+multi fn inferred(_: [Tensor]) -> bool { true }
+multi fn inferred(_: [Linear]) -> bool { true }
+multi fn inferred(_: [PyObject]) -> bool { false }
+
+multi fn is_tensor(x: Tensor) -> bool { true }
+multi fn is_tensor(x: PyObject) -> bool { false }
+
 pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
-  assert(typed(Linear(3, 2, bias: false)));
+  assert(inferred([Linear(3, 2, bias: false)]));
   let active = layer.train(mode: false);
-  assert(typed(active) && active is layer);
-  assert(typed(layer.eval()));
-  assert(!active.training && typed(active.weight));
+  assert(inferred([active]) && active is layer);
+  assert(inferred([layer.eval()]));
+  assert(!active.training && inferred([active.weight]));
   let weight = layer.eval().weight;
-  assert(weight is (layer.weight) && typed(weight));
+  assert(weight is (layer.weight) && inferred([weight]));
   assert(layer.train().training);
   layer.eval();
   let moved = layer.to(x);
-  assert(typed(moved) && moved is layer);
-  assert(typed(layer.to(tensor: x, non_blocking: false)));
+  assert(inferred([moved]) && moved is layer);
+  assert(inferred([layer.to(tensor: x, non_blocking: false)]));
   let direct = moved.eval().forward(x);
   let called = layer(x);
-  assert(typed(direct) && !typed(called));
+  assert(inferred([direct]) && !inferred([called]));
+  assert(is_tensor(direct) && is_tensor(called));
   (direct, called$Tensor)
 }
 
 pub fn loss(input: Tensor, target: Tensor, weight: Tensor | None) -> (Tensor, Tensor | None) {
   let criterion = CrossEntropyLoss(weight: weight);
   let saved = criterion.weight;
-  if saved is not None { assert(typed(saved)); };
+  if saved is not None { assert(inferred([saved])); };
   (criterion.forward(input, target), saved)
 }
 

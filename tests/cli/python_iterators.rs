@@ -160,32 +160,32 @@ fn live_iterators_obey_views_local_declarations_and_annotations() {
 const PARAMETERS: &str = r#"
 use python::PyObject;
 
-multi fn known(p: Parameter) -> bool { true }
-multi fn known(p: TransformerEncoderLayer) -> bool { true }
-multi fn known(p: Tensor) -> bool { true }
-multi fn known(p: PyObject) -> bool { false }
+multi fn inferred(_: [Parameter]) -> bool { true }
+multi fn inferred(_: [TransformerEncoderLayer]) -> bool { true }
+multi fn inferred(_: [Tensor]) -> bool { true }
+multi fn inferred(_: [PyObject]) -> bool { false }
 
 pub fn numbered(model: Encoder) -> [(int, TransformerEncoderLayer)] {
-  [(i, layer) for (i, layer) in py::enumerate(model.layers) if known(layer)]
+  [(i, layer) for (i, layer) in py::enumerate(model.layers) if inferred([layer])]
 }
 pub fn checked(model: Encoder, gradients: Iterable<Tensor>) -> [bool] {
-  [known(p) && known(g) for ((_, p), g) in py::zip(model.named_parameters(), gradients)]
+  [inferred([p]) && inferred([g]) for ((_, p), g) in py::zip(model.named_parameters(), gradients)]
 }
 
 pub fn first(model: Encoder) -> TransformerEncoderLayer | None {
   for block in model.layers {
-    assert(known(block));
+    assert(inferred([block]));
     return block;
   }
   None
 }
 
 pub fn named(model: Encoder) -> [(str, Parameter)] {
-  [(name, p) for (name, p) in model.named_parameters() if known(p)]
+  [(name, p) for (name, p) in model.named_parameters() if inferred([p])]
 }
 
 pub fn parameters(model: Encoder) -> [Parameter] {
-  [p for p in model.parameters() if known(p)]
+  [p for p in model.parameters() if inferred([p])]
 }
 "#;
 

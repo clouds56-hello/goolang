@@ -363,7 +363,7 @@ fn torch_views_keep_live_weights_hooks_and_gradients() {
     let read = if discover {
       "assert(kind(words.eval()) == 1 && kind(values.to(x).eval()) == 2);
   let layer = words.eval().embedding;
-  assert(typed(layer.weight) && typed(values.eval().embedding.weight));"
+  assert(inferred_tensor([layer.weight]) && inferred_tensor([values.eval().embedding.weight]));"
     } else {
       "let layer = words.embedding;"
     };
@@ -391,17 +391,17 @@ use python::PyObject;
 multi fn kind(x: PyObject) -> i32 {{ 0 }}
 multi fn kind(x: Tokens) -> i32 {{ 1 }}
 multi fn kind(x: Features) -> i32 {{ 2 }}
-multi fn typed(x: Tensor) -> bool {{ true }}
-multi fn typed(x: PyObject) -> bool {{ false }}
+multi fn inferred_tensor(_: [Tensor]) -> bool {{ true }}
+multi fn inferred_tensor(_: [PyObject]) -> bool {{ false }}
 
 pub fn pair(words: Tokens, values: Features, ids: Tensor, x: Tensor) -> (Tensor, Tensor, Tensor, Tensor) {{
   {read}
   let w = words.embedding.weight;
   let v = values.embedding.weight;
-  assert(typed(w) && typed(v));
+  assert(inferred_tensor([w]) && inferred_tensor([v]));
   let a = layer(ids);
   let b = values.embedding(x);
-  assert(typed(a) && typed(b));
+  assert(inferred_tensor([a]) && inferred_tensor([b]));
   (w, v, a, b)
 }}
 "#

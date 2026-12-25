@@ -8,14 +8,14 @@ use python::torch::Tensor;
 use python::torch::nn::Module;
 use python::PyObject;
 
-multi fn typed(x: Tensor) -> bool { true }
-multi fn typed(x: PyObject) -> bool { false }
+multi fn inferred(_: [Tensor]) -> bool { true }
+multi fn inferred(_: [PyObject]) -> bool { false }
 
 pub fn create() -> BytePredictor { make_model() }
 
 pub fn weight(model: BytePredictor) -> Tensor {
   let w = model.output.weight;
-  assert(typed(w));
+  assert(inferred([w]));
   w
 }
 
@@ -26,7 +26,7 @@ pub fn run(model: BytePredictor, rows: [Tensor]) -> (Tensor, Tensor, Tensor) {
   let w = model.embedding.weight;
   let invoked = model(**batch)["logits"];
   let direct = model.forward(input_ids: batch["input_ids"], attention_mask: batch["attention_mask"])["logits"];
-  assert(typed(w) && typed(invoked) && typed(direct));
+  assert(inferred([w]) && inferred([invoked]) && inferred([direct]));
   (w, invoked, direct)
 }
 "#;
@@ -192,14 +192,14 @@ fn torch_loader_keeps_live_batches_and_tensor_gradients() {
   let probe = r#"
 use python::PyObject;
 
-multi fn kind(value: Tensor) -> int { 1n }
-multi fn kind(value: Batch) -> int { 2n }
-multi fn kind(value: PyObject) -> int { 3n }
+multi fn inferred(_: [Tensor]) -> int { 1n }
+multi fn inferred(_: [Batch]) -> int { 2n }
+multi fn inferred(_: [PyObject]) -> int { 3n }
 
 pub fn first(loader: Batches) -> Batch | None {
   for batch in loader {
-    assert(kind(batch) == 2n);
-    assert(kind(batch["input_ids"]) == 1n);
+    assert(inferred([batch]) == 2n);
+    assert(inferred([batch["input_ids"]]) == 1n);
     return batch;
   }
   None
@@ -316,9 +316,9 @@ use python::PyObject;
 use python::builtins as py;
 use python::collections::abc::Iterator;
 
-multi fn known(x: Tensor) -> bool { true }
-multi fn known(x: MixedBatch) -> bool { true }
-multi fn known(x: PyObject) -> bool { false }
+multi fn inferred(_: [Tensor]) -> bool { true }
+multi fn inferred(_: [MixedBatch]) -> bool { true }
+multi fn inferred(_: [PyObject]) -> bool { false }
 
 pub fn labels(batch: MixedBatch) -> Tensor | None { batch.get("labels") }
 
@@ -328,10 +328,11 @@ pub fn first_mixed(
   let cursor = py::iter(loader);
   let batch = py::next(cursor, None);
   if batch is None { return None; }
-  assert(known(batch) && known(batch["input_ids"]) && known(batch["attention_mask"]));
-  if "labels" in batch { assert(known(batch["labels"])); }
+  assert(inferred([batch]));
+  assert(inferred([batch["input_ids"]]) && inferred([batch["attention_mask"]]));
+  if "labels" in batch { assert(inferred([batch["labels"]])); }
   let value = batch[key];
-  assert(!known(value));
+  assert(!inferred([value]));
   (batch, value, cursor)
 }
 "#;

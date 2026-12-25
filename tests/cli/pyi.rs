@@ -71,13 +71,13 @@ fn torch_call_protocol_preserves_hooks() {
         fn apply(self, input: Tensor) -> Tensor;
       }
 
-      multi fn typed(x: Tensor) -> bool { true }
-      multi fn typed(x: PyObject) -> bool { false }
+      multi fn inferred(_: [Tensor]) -> bool { true }
+      multi fn inferred(_: [PyObject]) -> bool { false }
       pub fn compare(layer: Linear, x: Tensor) -> (Tensor, Tensor) {
-        assert(typed(layer.weight));
+        assert(inferred([layer.weight]));
         let direct = layer.forward(x);
         let called = layer(x);
-        assert(typed(direct) && typed(called));
+        assert(inferred([direct]) && inferred([called]));
         (direct, called)
       }
 

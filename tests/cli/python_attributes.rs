@@ -101,15 +101,15 @@ use python::pkg::Network;
 use python::pkg::model::Layer;
 use python::PyObject;
 
-multi fn kind(x: Network) -> str { "model" }
-multi fn kind(x: Layer) -> str { "layer" }
-multi fn kind(x: PyObject) -> str { "unknown" }
+multi fn inferred(_: [Network]) -> str { "model" }
+multi fn inferred(_: [Layer]) -> str { "layer" }
+multi fn inferred(_: [PyObject]) -> str { "unknown" }
 
 pub fn run(m: Network, fetch: PyObject) -> (str, int, int) {
   assert(m.ready);
-  assert(kind(m.current) == "model");
+  assert(inferred([m.current]) == "model");
   assert(m.current is m);
-  assert(kind(m.inner_layer) == "layer");
+  assert(inferred([m.inner_layer]) == "layer");
   let first = m.count;
   m.count = "4";
   let next = m.count;
@@ -122,7 +122,7 @@ pub fn mutate(m: Network) {
   m.history[0] = 3;
   m.data[1] = 65;
   m.row.0["x"] = 19;
-  assert(kind(m.flags) == "unknown");
+  assert(inferred([m.flags]) == "unknown");
 }
 
 pub fn read(m: Network) -> int { m.count }

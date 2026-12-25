@@ -43,8 +43,8 @@ fn original(x: Model) -> (str, int, bool) { (x.count, x.history, x.inner_layer()
 use python::{model, PyObject};
 use python::model::{Model as Net, Layer};
 
-multi fn kind(layer: Layer) -> str { "layer" }
-multi fn kind(obj: PyObject) -> str { "dynamic" }
+multi fn inferred(_: [Layer]) -> str { "layer" }
+multi fn inferred(_: [PyObject]) -> str { "dynamic" }
 
 pub fn read(x: Net) -> (int, int, str, bool) {
   let before = x.count;
@@ -53,8 +53,8 @@ pub fn read(x: Net) -> (int, int, str, bool) {
   let inner = x.inner_layer;
   let (first, last) = x.shape;
   let current = x.current;
-  if current is None { return (0n, 0n, kind(inner), false); };
-  (before + x.count, first * last, kind(inner), current is x)
+  if current is None { return (0n, 0n, inferred([inner]), false); };
+  (before + x.count, first * last, inferred([inner]), current is x)
 }
 pub fn apply(x: model::Model, fetch: PyObject) -> int { x.inner_layer(fetch()$int) }
 pub fn error(x: Net) -> bool { x.error }

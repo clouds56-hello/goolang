@@ -331,16 +331,17 @@ use python::PyObject;
   #[protocol(call)] fn run(self, _: Tensor) -> Tensor;
 }}
 {fields}
-multi fn kind(x: PyObject) -> i32 {{ 0 }}
-multi fn kind(x: Tensor) -> i32 {{ 1 }}
-multi fn kind(x: TransformerEncoderLayer) -> i32 {{ 2 }}
+multi fn inferred(_: [PyObject]) -> i32 {{ 0 }}
+multi fn inferred(_: [Tensor]) -> i32 {{ 1 }}
+multi fn inferred(_: [TransformerEncoderLayer]) -> i32 {{ 2 }}
 
 pub fn probe(model: Encoder, index: int, x: Tensor) -> (Tensor, Tensor, Tensor) {{
   let block = model.layers[index];
   let attention = model.layers[index].self_attn.out_proj.weight;
   let projection = block.linear1.weight;
   let output = block(x);
-  assert(kind(block) == 2 && kind(attention) == 1 && kind(projection) == 1 && kind(output) == 1);
+  assert(inferred([block]) == 2 && inferred([attention]) == 1);
+  assert(inferred([projection]) == 1 && inferred([output]) == 1);
   (attention, projection, output)
 }}
 

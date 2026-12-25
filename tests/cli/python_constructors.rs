@@ -374,28 +374,29 @@ use python::torch::nn::{Embedding, GRU, Linear, MultiheadAttention, TransformerE
 use python::torch::Tensor;
 use python::PyObject;
 
-multi fn kind(x: PyObject) -> i32 { 0 }
-multi fn kind(x: Embedding) -> i32 { 1 }
-multi fn kind(x: GRU) -> i32 { 2 }
-multi fn kind(x: Linear) -> i32 { 3 }
-multi fn kind(x: Tensor) -> i32 { 4 }
-multi fn kind(x: MultiheadAttention) -> i32 { 5 }
+multi fn inferred(_: [PyObject]) -> i32 { 0 }
+multi fn inferred(_: [Embedding]) -> i32 { 1 }
+multi fn inferred(_: [GRU]) -> i32 { 2 }
+multi fn inferred(_: [Linear]) -> i32 { 3 }
+multi fn inferred(_: [Tensor]) -> i32 { 4 }
+multi fn inferred(_: [MultiheadAttention]) -> i32 { 5 }
 
 pub fn weights(block: TransformerEncoderLayer) -> (Tensor, Tensor) {
-  assert(kind(block.self_attn) == 5 && kind(block.linear1) == 3);
+  assert(inferred([block.self_attn]) == 5 && inferred([block.linear1]) == 3);
   let attention = block.self_attn.out_proj.weight;
   let expansion = block.linear1.weight;
-  assert(kind(attention) == 4 && kind(expansion) == 4);
+  assert(inferred([attention]) == 4 && inferred([expansion]) == 4);
   (attention, expansion)
 }
 
 pub fn run(model: BytePredictor, ids: Tensor) -> (Tensor, Tensor, Tensor, Tensor) {
   let layer = model.embedding;
-  assert(kind(layer) == 1 && kind(model.recurrent) == 2 && kind(model.output) == 3);
+  assert(inferred([layer]) == 1);
+  assert(inferred([model.recurrent]) == 2 && inferred([model.output]) == 3);
   let w = model.embedding.weight;
   let v = model.output.weight;
   let direct = layer.forward(ids);
-  assert(kind(w) == 4 && kind(v) == 4 && kind(direct) == 4);
+  assert(inferred([w]) == 4 && inferred([v]) == 4 && inferred([direct]) == 4);
   (w, v, direct, layer(ids))
 }
 "#,
