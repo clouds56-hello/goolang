@@ -142,6 +142,14 @@ assert client.shared() == ("goo",) * 3
 assert client.plain({}) == "python"
 assert client.plain(1) == "other"
 
+def change(state, mapping, keys):
+  assert state is mapping is keys
+  mapping["steps"] += 1
+
+assert client.aliases(change) == ("goo", "goo", "goo", "goo", 1)
+assert client.identify_raw({}) == "mapping"
+assert client.identify_raw([]) == "iterable"
+
 events.clear()
 assert client.category(b) == "parameter"
 assert events == ["parameter"], events

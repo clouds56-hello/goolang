@@ -1,6 +1,6 @@
 use python::{PyObject, Dict, List, dispatch_api as api};
 use python::dispatch_api::{Tensor, Parameter, Left, Right};
-use python::collections::abc::Sequence;
+use python::collections::abc::{Sequence, Mapping, Iterable};
 
 multi fn label(x: PyObject) -> str { "object" }
 multi fn label(x: Tensor) -> str { "tensor" }
@@ -69,6 +69,19 @@ pub fn shared() -> (str, str, str) {
   (origin(state), origin(view), origin(raw))
 }
 pub fn plain(x) -> str { origin(x) }
+
+multi fn identify(s: State) -> str { "goo" }
+multi fn identify(s: Mapping<str, int>) -> str { "mapping" }
+multi fn identify(s: Iterable<str>) -> str { "iterable" }
+pub fn identify_raw(x) -> str { identify(x) }
+pub fn aliases(change) -> (str, str, str, str, int) {
+  let state: State = {"steps": 0};
+  let mapping: Mapping<str, int> = state;
+  let keys: Iterable<str> = state;
+  let raw: PyObject = mapping;
+  change(state, mapping, keys);
+  (identify(state), identify(mapping), identify(keys), identify(raw), state["steps"])
+}
 
 multi fn what(x: Parameter) -> str { "parameter" }
 multi fn what<T>(x: T) -> str { "fallback" }

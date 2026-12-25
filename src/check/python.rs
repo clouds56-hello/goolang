@@ -697,17 +697,19 @@ impl Builder<'_, '_> {
     self.python_actual(expr, None, |error| error)
   }
 
-  // Only a dictionary with checked Python storage can become a live
-  // reference without a copy. Keep TypedDict's named contracts separate.
+  // A checked dictionary can share its Python storage through Dict and
+  // its Mapping and Iterable contracts. TypedDict still needs a name.
   pub(super) fn shares_dictionary_as(&self, actual: &Ty, target: &Ty, span: Span) -> bool {
-    if !target.is_python_dict() || !actual.shared_dictionary() {
-      return false;
+    match target {
+      Ty::PythonClass(_) => target.is_python_dict() && actual.shared_dictionary(),
+      Ty::PythonDict(..) | Ty::PythonMapping(..) | Ty::PythonIterable(_) => {
+        actual.shared_dictionary()
+          && supplies_collection(actual, target, &|a, b| {
+            self.env.python.accepts(self.env.scopes, span, a, b)
+          })
+      }
+      _ => false,
     }
-    matches!(target, Ty::PythonClass(_))
-      || matches!(target, Ty::PythonDict(..))
-        && supplies_collection(actual, target, &|a, b| {
-          self.env.python.accepts(self.env.scopes, span, a, b)
-        })
   }
 
   pub(super) fn dynamic_python_value(&mut self, value: Value, span: Span) -> Result<Value> {

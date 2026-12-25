@@ -974,6 +974,11 @@ The type arguments describe checked reads. Python still controls
 writes to its own containers. Use `PyObject` for a dynamic element
 such as `Dict<str, PyObject>`.
 
+A [shared Goo dictionary](#share-a-goo-dictionary-with-python)
+can supply `Dict<K, V>`, `Mapping<K, V>` or `Iterable<K>` directly.
+All three handles point to the same object. A [dispatching call](#dispatch-on-python-objects)
+can still recognize the original `dict<K, V>` through any of them.
+
 For `matrix: List<List<int>>`, `matrix[0][1]` checks the first row
 and then the requested integer. A `List<(str, float)>` checks the
 tuple length and both fields each time a row is read. Use
