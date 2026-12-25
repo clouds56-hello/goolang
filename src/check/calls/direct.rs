@@ -121,6 +121,24 @@ impl<'a> Layout<'a> {
     }
   }
 
+  // A receiver or an explicit type argument can fix an input before a
+  // multi call. Those types participate in ranking. Leave inferred slots
+  // symbolic so repeated variables still constrain the whole signature.
+  fn specialize(&mut self, initial: &Substitution, span: Span) -> Result<()> {
+    if !initial.is_empty() {
+      for i in 0..self.formal.len() {
+        let ty = &self.formal[i];
+        if ty.has_param()
+          && let Some(fixed) = substitute(ty, initial, span)?
+          && !fixed.has_param()
+        {
+          self.formal.to_mut()[i] = fixed;
+        }
+      }
+    }
+    Ok(())
+  }
+
   // Each written argument has one entry in every compatible layout.
   // Resolve only bindings already known before argument inference. Slot
   // numbers of unbound parameters in different signatures are unrelated.
@@ -216,7 +234,13 @@ impl Builder<'_, '_> {
         continue;
       }
       match sig.argument_slots(name, &inputs, named, implicit, span) {
-        Ok((slots, omitted)) => candidates.push(Layout::new(target, slots, omitted)),
+        Ok((slots, omitted)) => {
+          let mut layout = Layout::new(target, slots, omitted);
+          if sig.source.is_multi() {
+            layout.specialize(&targets.initial, span)?;
+          }
+          candidates.push(layout);
+        }
         Err(err) if choices.len() == 1 => return Err(err),
         Err(_) => continue,
       }

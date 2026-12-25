@@ -57,6 +57,46 @@ fn an_erased_parameter_requires_the_operation_to_be_passed_for_caller_dispatch()
 }
 
 #[test]
+fn generic_nullable_dispatch_uses_the_callers_layout() {
+  expect(
+    r#"
+    multi fn tag(x: None) -> str { "none" }
+    multi fn tag<T>(x: T) -> str { "some" }
+    fn maybe<T>(x: T?) -> str { tag(x) }
+    fn main() {
+      let a: i32 | str = "x";
+      let b: i32? = None;
+      let c: i32? = 2;
+      println(maybe(a), maybe::<i32 | str>(None), maybe::<i32?>(b), maybe::<i32?>(c));
+    }
+    "#,
+    "some none none some\n",
+  );
+}
+
+#[test]
+fn the_combination_limit_applies_only_to_positions_that_affect_selection() {
+  let source = |n: usize, input: &str| {
+    let repeated = |field: &str| vec![field; n].join(", ");
+    format!(
+      "type Cell = i32 | str;
+      multi fn select(_: i32, {}) {{}}
+      multi fn select(_: str, {}) {{}}
+      fn run(x: Cell) {{ select(x, {}); }}",
+      repeated(input),
+      repeated("_: Cell"),
+      repeated("x")
+    )
+  };
+  let common = Package::single(source(32, "_: Cell"));
+  common.check().unwrap();
+  let wide = Package::single(source(8, "_: i32"));
+  let error = wide.check().unwrap_err();
+  let message = wide.render(&error);
+  assert!(message.contains("more than 256 combinations"), "{message}");
+}
+
+#[test]
 fn references_require_every_parameter_and_check_the_full_result() {
   for (contract, expected) in [
     ("(i32 | str) => str", "no matching reference"),

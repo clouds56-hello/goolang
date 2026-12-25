@@ -12,6 +12,7 @@ pub fn annotations(x: Tensor) -> (str, str, str) {
 }
 
 pub fn untyped(x) -> str { label(x) }
+pub fn lookup(x: Tensor) -> (str, str) { (x.label()$str, x.::label()) }
 
 fn apply<T, R>(x: T, using label: (T) => R) -> R { label(x) }
 pub fn saved() -> PyObject {
@@ -110,3 +111,30 @@ pub fn typed_seq(x: List<int>) -> str { seq(x) }
 multi fn single(x: int?) -> int? { x }
 pub fn nullable(x: PyObject?) -> int? { single(x) }
 pub fn from_item(x) -> int? { single([x][0]) }
+
+multi fn collection(x: List<int>) -> str { "list" }
+multi fn collection(x: Sequence<int>) -> str { "sequence" }
+multi fn collection(x: PyObject) -> str { "other" }
+pub fn live_list(x: List<int>) -> str { collection(x) }
+pub fn raw_list(x) -> str { collection(x) }
+
+struct Group<T> { example: T }
+impl<T> Group<T> {
+  multi fn code(self, x: T) -> str { "same" }
+  multi fn code(self, x: PyObject) -> str { "other" }
+}
+pub fn owner(p: Parameter, x) -> (str, str) {
+  let g = Group { example: p };
+  let f: (PyObject) => str = g.code;
+  (g.code(x), f(x))
+}
+
+multi fn width(x: i32) -> str { "narrow" }
+multi fn width(x: int) -> str { "integer" }
+multi fn width(x: PyObject) -> str { "other" }
+pub fn widths(x) -> (str, str) { (width(1), width(x)) }
+
+multi fn report(x: Exception) -> str { "exception" }
+multi fn report(x: ValueError) -> str { x.message }
+multi fn report(x: PyObject) -> str { "other" }
+pub fn message(x) -> str { report(x) }

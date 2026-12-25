@@ -157,12 +157,19 @@ impl Builder<'_, '_> {
     // including their result types. Use the same ordering for static and
     // runtime calls. No declaration order tie-break is permitted.
     let mut dominated = BTreeSet::new();
-    for known in viable.iter().filter(|c| c.guards.is_empty()) {
-      for candidate in &viable {
-        if known.layout.id != candidate.layout.id
-          && known.better_than(candidate, self, site.span)?
-        {
-          dominated.insert(candidate.layout.id);
+    for (i, a) in viable.iter().enumerate() {
+      for b in &viable[..i] {
+        if !a.guards.is_empty() && !b.guards.is_empty() {
+          continue;
+        }
+        match a.compare(b, self, site.span)? {
+          specificity::Preference::First if a.guards.is_empty() => {
+            dominated.insert(b.layout.id);
+          }
+          specificity::Preference::Second if b.guards.is_empty() => {
+            dominated.insert(a.layout.id);
+          }
+          _ => (),
         }
       }
     }

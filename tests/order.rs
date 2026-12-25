@@ -87,7 +87,7 @@ fn python_multi_uses_the_same_class_tests_in_either_order() {
     if reverse {
       declarations.reverse();
     }
-    let pkg = Package::single(&declarations.join("\n"));
+    let pkg = Package::single(declarations.join("\n"));
     let ir = pkg
       .check()
       .unwrap_or_else(|err| panic!("{}", pkg.render(&err)));

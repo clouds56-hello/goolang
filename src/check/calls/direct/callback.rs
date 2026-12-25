@@ -12,12 +12,16 @@ impl Targets<'_> {
         .any(|ty| matches!(ty, Ty::Union(_)) || ty.is_python())
   }
 
-  fn callback_layouts(&self, arity: usize) -> Vec<Layout<'_>> {
+  fn callback_layouts(&self, arity: usize, span: Span) -> Result<Vec<Layout<'_>>> {
     self
       .choices
       .iter()
       .filter(|target| target.params.len() == arity)
-      .map(|target| Layout::new(target, vec![], vec![]))
+      .map(|target| {
+        let mut layout = Layout::new(target, vec![], vec![]);
+        layout.specialize(&self.initial, span)?;
+        Ok(layout)
+      })
       .collect()
   }
 
@@ -31,7 +35,7 @@ impl Targets<'_> {
     inputs: &[&Ty],
   ) -> Option<Ty> {
     let span = name.span;
-    let layouts = self.callback_layouts(inputs.len() + implicit);
+    let layouts = self.callback_layouts(inputs.len() + implicit, span).ok()?;
     let first = layouts.first()?;
     let params: Vec<_> = inputs.iter().copied().cloned().collect();
     let mut actual = params.clone();
@@ -65,7 +69,7 @@ impl Builder<'_, '_> {
     expected: Option<&Ty>,
   ) -> Result<Option<Value>> {
     let implicit = usize::from(receiver.is_some());
-    let layouts = targets.callback_layouts(inputs.len() + implicit);
+    let layouts = targets.callback_layouts(inputs.len() + implicit, name.span)?;
     if layouts.is_empty()
       || matches!(layouts.as_slice(), [layout] if Ty::callback_inputs(&layout.params[implicit..], inputs))
     {

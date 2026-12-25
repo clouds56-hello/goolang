@@ -9,6 +9,9 @@ class Tensor:
   def __init__(self, marker=False):
     self.marker = marker
 
+  def label(self):
+    return "method"
+
 
 class Marker(type):
   def __instancecheck__(cls, obj):
@@ -16,6 +19,12 @@ class Marker(type):
     if obj is broken:
       raise LookupError("failed hook")
     return isinstance(obj, Tensor) and obj.marker
+
+  def __subclasscheck__(cls, other):
+    comparisons.append((other, cls))
+    if fail_comparison:
+      raise LookupError("failed comparison")
+    return super().__subclasscheck__(other)
 
 
 class Parameter(Tensor, metaclass=Marker):
@@ -52,6 +61,8 @@ def error(kind, why, f, *args):
 
 
 events = []
+comparisons = []
+fail_comparison = False
 broken = object()
 api = ModuleType("dispatch_api")
 api.Tensor, api.Parameter = Tensor, Parameter
@@ -66,6 +77,7 @@ a, b = Tensor(), Tensor(True)
 assert type(a) is type(b)
 assert client.annotations(a) == ("tensor",) * 3
 assert client.annotations(b) == ("parameter",) * 3
+assert client.lookup(b) == ("method", "parameter")
 assert client.untyped(7) == "object"
 assert client.untyped(Parameter()) == "parameter"
 saved = client.saved()
@@ -87,6 +99,22 @@ for x, y, expected in [
   events.clear()
   assert client.pair(x, y) == expected
   assert events == ["parameter"] * 2, events
+
+comparisons.clear()
+assert client.pair(b, b) == "pair"
+assert comparisons == [(Tensor, Parameter)], comparisons
+comparisons.clear()
+events.clear()
+assert client.pair(4, broken) == "other"
+assert events == ["parameter"] and not comparisons
+fail_comparison = True
+assert client.untyped(a) == "tensor"
+error(LookupError, "failed comparison", client.untyped, b)
+fail_comparison = False
+assert client.untyped(b) == "parameter"
+b.marker = False
+assert client.untyped(b) == "tensor"
+b.marker = True
 
 events.clear()
 assert client.pick(Left()) == 1
@@ -138,3 +166,14 @@ for f in (client.nullable, client.from_item):
   assert f(3) == 3
   assert f(None) is None
   error(TypeError, "no matching overload", f, True)
+assert client.live_list(NoScan()) == "list"
+assert client.raw_list(NoScan()) == "list"
+assert client.raw_list(()) == "sequence"
+assert client.owner(b, b) == ("same", "same")
+assert client.owner(b, a) == ("other", "other")
+
+assert client.widths(1) == ("narrow", "integer")
+assert client.widths(True) == ("narrow", "other")
+assert client.message(ValueError("data")) == "data"
+assert client.message(TypeError("shape")) == "exception"
+assert client.message("hi") == "other"

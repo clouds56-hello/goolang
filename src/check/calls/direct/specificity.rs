@@ -5,13 +5,20 @@
 use super::*;
 use std::collections::BTreeSet;
 
-type ClassPair = (String, String);
+pub(super) type ClassPair = (String, String);
 
 pub(super) enum Coverage {
   Never,
   Always,
   // Each specific member must have at least one covering general member.
   Classes(BTreeSet<BTreeSet<ClassPair>>),
+}
+
+pub(super) enum Preference {
+  First,
+  Second,
+  Neither,
+  Runtime(Coverage, Coverage),
 }
 
 fn members(ty: &Ty) -> &[Ty] {
@@ -33,7 +40,7 @@ fn class_path(ty: &Ty) -> Option<String> {
 }
 
 impl Candidate<'_> {
-  pub(super) fn covers(&self, other: &Self, b: &Builder<'_, '_>, span: Span) -> Result<Coverage> {
+  fn covers(&self, other: &Self, b: &Builder<'_, '_>, span: Span) -> Result<Coverage> {
     let mut bindings = Substitution::new();
     let mut checks = BTreeSet::new();
     for (general, specific) in self.layout.formal.iter().zip(other.layout.formal.iter()) {
@@ -83,14 +90,29 @@ impl Candidate<'_> {
     })
   }
 
-  pub(super) fn better_than(&self, other: &Self, b: &Builder<'_, '_>, span: Span) -> Result<bool> {
-    if !matches!(other.covers(self, b, span)?, Coverage::Always) {
-      return Ok(false);
-    }
-    Ok(match self.covers(other, b, span)? {
-      Coverage::Never => true,
-      Coverage::Always => self.layout.omitted.len() < other.layout.omitted.len(),
-      Coverage::Classes(_) => false,
-    })
+  pub(super) fn compare(
+    &self,
+    other: &Self,
+    b: &Builder<'_, '_>,
+    span: Span,
+  ) -> Result<Preference> {
+    use Coverage::*;
+    use Preference::*;
+    use std::cmp::Ordering;
+    // A known strict inclusion such as List<int> in Sequence<int> takes
+    // precedence over evaluating a speculative reverse subclass test.
+    Ok(
+      match (self.covers(other, b, span)?, other.covers(self, b, span)?) {
+        (Always, Always) => match self.layout.omitted.len().cmp(&other.layout.omitted.len()) {
+          Ordering::Less => First,
+          Ordering::Greater => Second,
+          Ordering::Equal => Neither,
+        },
+        (Always, _) => Second,
+        (_, Always) => First,
+        (Never, Never) => Neither,
+        (a, b) => Runtime(a, b),
+      },
+    )
   }
 }

@@ -3,7 +3,8 @@
 //! Neither the type of a previous object nor a stub proves instance identity.
 
 use super::*;
-use specificity::Coverage;
+use specificity::{ClassPair, Coverage, Preference};
+use std::collections::BTreeSet;
 
 // A live handle can already carry an item contract. Preserve it even
 // across a class change such as List<int> to Sequence<int>. A raw handle
@@ -53,6 +54,10 @@ pub(super) fn testable(actual: &Ty, target: &Ty) -> bool {
 // One table per argument position, shared by all overloads and by the
 // decoding of a winning union. Multiple contracts may use the same class.
 type Tests = BTreeMap<Ty, Reg>;
+type Hierarchy = BTreeMap<ClassPair, Reg>;
+// Each user contributes its current applicability flag. None means a
+// candidate needs this test regardless of any previous arguments.
+type Requests<T> = BTreeMap<T, BTreeSet<Option<Reg>>>;
 
 fn test_key(ty: &Ty) -> Ty {
   ty.python_class()
@@ -71,54 +76,93 @@ impl Builder<'_, '_> {
     self.check_python_result(value.reg, ty, format!("expected {ty}"))
   }
 
-  fn python_test(&mut self, test: PythonOp) -> Reg {
-    self.value(Ty::Bool, Op::Python(Box::new(test))).reg
-  }
-
-  fn match_argument(&mut self, value: Reg, ty: &Ty, tests: &mut Tests) -> Reg {
-    let key = test_key(ty);
-    if let Some(&reg) = tests.get(&key) {
-      return reg;
-    }
-    let reg = if let Ty::Union(members) = ty {
-      let mut any = self.match_argument(value, &members[0], tests);
-      for member in &members[1..] {
-        let next = self.match_argument(value, member, tests);
-        any = self.op(Op::Binary(Binary::BitOr, any, next));
-      }
-      any
-    } else {
-      self.python_test(PythonOp::Matches {
-        value,
-        ty: ty.clone(),
+  fn fold_flags(&mut self, op: Binary, flags: impl Iterator<Item = Reg>) -> Reg {
+    flags
+      .reduce(|a, b| {
+        if a == b {
+          a
+        } else {
+          self.op(Op::Binary(op, a, b))
+        }
       })
-    };
-    tests.insert(key, reg);
-    reg
+      .expect("nonempty dispatch test")
   }
 
-  fn runtime_coverage(&mut self, coverage: Coverage) -> Reg {
+  // Python hooks are observable. Never run a check for a candidate that
+  // already failed an earlier argument, or compare two unrelated matches.
+  fn requested_test(&mut self, users: BTreeSet<Option<Reg>>, test: PythonOp) -> Reg {
+    let op = Op::Python(Box::new(test));
+    if users.contains(&None) {
+      return self.value(Ty::Bool, op).reg;
+    }
+    let needed = self.fold_flags(Binary::BitOr, users.into_iter().flatten());
+    let flag = self.value(Ty::Bool, Op::Bool(false)).reg;
+    self.emit(Inst::If(needed, vec![Inst::Set(flag, op)], vec![]));
+    flag
+  }
+
+  fn match_slot(
+    &mut self,
+    slot: usize,
+    value: Reg,
+    calls: &[Candidate<'_>],
+    applicable: &mut [Option<Reg>],
+  ) -> Tests {
+    let mut requests = Requests::new();
+    let mut pending = Vec::new();
+    for (call, flag) in calls.iter().zip(applicable) {
+      if call.guards.binary_search(&slot).is_err() {
+        continue;
+      }
+      let ty = &call.params[slot];
+      let members = match ty {
+        Ty::Union(items) => items.as_slice(),
+        _ => std::slice::from_ref(ty),
+      };
+      for member in members {
+        requests.entry(test_key(member)).or_default().insert(*flag);
+      }
+      pending.push((flag, ty));
+    }
+    let mut tests = Tests::new();
+    for (ty, users) in requests {
+      let test = self.requested_test(
+        users,
+        PythonOp::Matches {
+          value,
+          ty: ty.clone(),
+        },
+      );
+      tests.insert(ty, test);
+    }
+    for (flag, ty) in pending {
+      let key = test_key(ty);
+      let test = if let Some(&test) = tests.get(&key) {
+        test
+      } else {
+        let Ty::Union(items) = ty else { unreachable!() };
+        let combined = self.fold_flags(Binary::BitOr, items.iter().map(|t| tests[&test_key(t)]));
+        tests.insert(key, combined);
+        combined
+      };
+      *flag = Some(match *flag {
+        None => test,
+        Some(prev) => self.op(Op::Binary(Binary::BitAnd, prev, test)),
+      });
+    }
+    tests
+  }
+
+  fn runtime_coverage(&mut self, coverage: Coverage, hierarchy: &Hierarchy) -> Reg {
     match coverage {
       Coverage::Never => self.op(Op::Bool(false)),
       Coverage::Always => self.op(Op::Bool(true)),
-      Coverage::Classes(pairs) => {
-        let mut result = None;
-        for alternatives in pairs {
-          let mut any = None;
-          for (child, parent) in alternatives {
-            let test = self.python_test(PythonOp::Subclass { child, parent });
-            any = Some(match any {
-              None => test,
-              Some(left) => self.op(Op::Binary(Binary::BitOr, left, test)),
-            });
-          }
-          let test = any.unwrap();
-          result = Some(match result {
-            None => test,
-            Some(left) => self.op(Op::Binary(Binary::BitAnd, left, test)),
-          });
+      Coverage::Classes(checks) => {
+        let mut required = Vec::new();
+        for options in checks {
+          required.push(self.fold_flags(Binary::BitOr, options.iter().map(|pair| hierarchy[pair])));
         }
-        result.unwrap()
+        self.fold_flags(Binary::BitAnd, required.into_iter())
       }
     }
   }
@@ -130,19 +174,12 @@ impl Builder<'_, '_> {
     values: &[Value],
     output: &Value,
   ) -> Result<()> {
-    let mut tests = vec![Tests::new(); values.len()];
     let mut applicable = vec![None; calls.len()];
-    for (slot, value) in values.iter().enumerate() {
-      for (call, flag) in calls.iter().zip(&mut applicable) {
-        if call.guards.contains(&slot) {
-          let test = self.match_argument(value.reg, &call.params[slot], &mut tests[slot]);
-          *flag = Some(match *flag {
-            None => test,
-            Some(prev) => self.op(Op::Binary(Binary::BitAnd, prev, test)),
-          });
-        }
-      }
-    }
+    let tests: Vec<_> = values
+      .iter()
+      .enumerate()
+      .map(|(slot, value)| self.match_slot(slot, value.reg, calls, &mut applicable))
+      .collect();
     let mut invoke = |b: &mut Self, index: usize| {
       let call = &calls[index];
       let mut inputs = values.to_vec();
@@ -162,7 +199,7 @@ impl Builder<'_, '_> {
       for (first, other, i) in [(a, b, 0), (b, a, 1)] {
         if let Some(test) = applicable[i]
           && applicable[1 - i].is_none()
-          && first.better_than(other, self, site.span)?
+          && matches!(first.compare(other, self, site.span)?, Preference::First)
         {
           let (yes, ()) = self.region(|b| invoke(b, i))?;
           let (no, ()) = self.region(|b| invoke(b, 1 - i))?;
@@ -242,40 +279,69 @@ impl Builder<'_, '_> {
       .iter()
       .map(|&flag| self.op(Op::Copy(flag)))
       .collect::<Vec<_>>();
+    let mut requests = Requests::new();
+    let mut comparisons = Vec::new();
+    let reject = |slot| Inst::Set(best[slot], Op::Bool(false));
     for (i, a) in calls.iter().enumerate() {
       for (j, b) in calls.iter().enumerate().take(i) {
-        let ab = a.covers(b, self, site.span)?;
-        let ba = b.covers(a, self, site.span)?;
-        let defaults = a.layout.omitted.len().cmp(&b.layout.omitted.len());
-        let reject = |slot| Inst::Set(best[slot], Op::Bool(false));
-        match (&ab, &ba) {
-          (Coverage::Never, Coverage::Never) => continue,
-          (Coverage::Always, Coverage::Never) => {
+        match a.compare(b, self, site.span)? {
+          Preference::Neither => continue,
+          Preference::Second => {
             self.emit(Inst::If(applicable[j], vec![reject(i)], vec![]));
           }
-          (Coverage::Never, Coverage::Always) => {
+          Preference::First => {
             self.emit(Inst::If(applicable[i], vec![reject(j)], vec![]));
           }
-          _ => {
-            let both = self.op(Op::Binary(Binary::BitAnd, applicable[i], applicable[j]));
-            let (compare, ()) = self.scoped(|builder| {
-              let ab = builder.runtime_coverage(ab);
-              let ba = builder.runtime_coverage(ba);
-              let tie = match defaults {
-                std::cmp::Ordering::Equal => vec![],
-                std::cmp::Ordering::Less => vec![reject(j)],
-                std::cmp::Ordering::Greater => vec![reject(i)],
-              };
-              builder.emit(Inst::If(
-                ab,
-                vec![Inst::If(ba, tie, vec![reject(i)])],
-                vec![Inst::If(ba, vec![reject(j)], vec![])],
-              ));
-            });
-            self.emit(Inst::If(both, compare, vec![]));
+          Preference::Runtime(ab, ba) => {
+            let both = if a.guards.is_empty() {
+              applicable[j]
+            } else if b.guards.is_empty() {
+              applicable[i]
+            } else {
+              self.op(Op::Binary(Binary::BitAnd, applicable[i], applicable[j]))
+            };
+            for relation in [&ab, &ba] {
+              if let Coverage::Classes(checks) = relation {
+                for pair in checks.iter().flatten() {
+                  requests.entry(pair.clone()).or_default().insert(Some(both));
+                }
+              }
+            }
+            comparisons.push((i, j, both, ab, ba));
           }
         }
       }
+    }
+
+    // Repeated positions and crossed signatures can ask the same class
+    // question many times. Share only within this call, after matching.
+    let mut hierarchy = Hierarchy::new();
+    for (pair, users) in requests {
+      let (child, parent) = pair.clone();
+      let flag = self.requested_test(users, PythonOp::Subclass { child, parent });
+      hierarchy.insert(pair, flag);
+    }
+    for (i, j, both, ab, ba) in comparisons {
+      let defaults = calls[i]
+        .layout
+        .omitted
+        .len()
+        .cmp(&calls[j].layout.omitted.len());
+      let (compare, ()) = self.scoped(|builder| {
+        let ab = builder.runtime_coverage(ab, &hierarchy);
+        let ba = builder.runtime_coverage(ba, &hierarchy);
+        let tie = match defaults {
+          std::cmp::Ordering::Equal => vec![],
+          std::cmp::Ordering::Less => vec![reject(j)],
+          std::cmp::Ordering::Greater => vec![reject(i)],
+        };
+        builder.emit(Inst::If(
+          ab,
+          vec![Inst::If(ba, tie, vec![reject(i)])],
+          vec![Inst::If(ba, vec![reject(j)], vec![])],
+        ));
+      });
+      self.emit(Inst::If(both, compare, vec![]));
     }
     Ok(best)
   }
@@ -284,6 +350,10 @@ impl Builder<'_, '_> {
     let choice = self.op(Op::Int(-1));
     let missing = self.op(Op::Int(-1));
     for (index, &flag) in flags.iter().enumerate() {
+      if index == 0 {
+        self.emit(Inst::If(flag, vec![Inst::Set(choice, Op::Int(0))], vec![]));
+        continue;
+      }
       let empty = self.op(Op::Binary(Binary::Eq, choice, missing));
       self.emit(Inst::If(
         flag,
