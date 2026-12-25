@@ -38,7 +38,7 @@ The output is `4 9 blue boolean`. The narrower overload handles numbers and stri
 - Normalize `T?` and `Option<T>` as `T | None`. Keep `None` last in tag order so adding it preserves every present tag. Collapse nested unions and repeated alternatives.
 - A member enters a union implicitly. A union can widen to another if each of its members is present there. Preserve the active payload and translate its tag to the destination ordering. There is no implicit conversion between list, tuple or function types containing different unions.
 - An `if x is T` test on an immutable binding gives the true branch a value of type `T`. The false branch sees the remaining members. One remaining member becomes a plain value. Use a direct test of a single member. Keep mutable bindings at their declared type.
-- Select an overload from the static types of the arguments. First discard signatures that cannot accept them. A signature is more specific if the other would accept all of its parameter types together and the converse fails. Test this using member injection, union containment, and ordinary type parameter inference with one substitution shared by the whole signature. Use symbolic types for the candidate's own parameters.
+- For each combination of argument types considered by [RFC 0307](0307-multiple-dispatch.md), select an overload as follows. First discard signatures that cannot accept them. A signature is more specific if the other would accept all of its parameter types together and the converse fails. Test this using member injection, union containment, and ordinary type parameter inference with one substitution shared by the whole signature. Use symbolic types for the candidate's own parameters.
 - Choose a unique most specific applicable signature. Equal patterns, including equivalent renamings of generic parameters, are duplicate declarations. Incomparable best candidates are an error. A call with `1` to overloads accepting `i32 | str` and `i32 | bool | ()` is ambiguous. Neither the result nor source order breaks a tie.
 
 ## Alternatives and costs
@@ -51,7 +51,7 @@ Using declaration order breaks package semantics. Counting members is easy to im
 
 [RFC 0095](0095-nominal-type-order.md) corrects the union tag order for types with file-qualified names. Hosts using these tags should check `goo ir` when rebuilding.
 
-Calls previously selected by union size alone can become ambiguous. Define an exact overload or explicitly bind the argument at the intended union type. A generic overload accepting a list can now be distinguished from a general catch-all.
+Calls previously selected by union size alone can become ambiguous. Define an exact overload for the intersection. A wider annotation no longer forces a less specific overload. A generic overload accepting a list can now be distinguished from a general catch-all.
 
 ## Verification
 

@@ -17,6 +17,7 @@ struct Typed {
   coerced_to: Option<String>,
   dispatch: Option<Dispatch>,
   target: Option<hir::Target>,
+  alternatives: Vec<hir::Target>,
 }
 
 struct ContextHook {
@@ -41,6 +42,7 @@ pub(super) struct Facts {
   // Consume it as soon as that occurrence finishes lowering. A second
   // splice of the same argument can choose different type arguments.
   pending_target: Option<(Span, hir::Target)>,
+  pending_multi: Option<(Span, Vec<hir::Target>)>,
 }
 
 fn value_type(ty: &Ty, generics: &[Ident]) -> String {
@@ -141,6 +143,11 @@ impl Facts {
     last: Option<&Inst>,
   ) {
     use ExprKind as E;
+    let alternatives = self
+      .pending_multi
+      .take()
+      .filter(|(span, _)| *span == expr.span)
+      .map_or_else(Vec::new, |(_, targets)| targets);
     let target = self
       .pending_target
       .take()
@@ -178,12 +185,15 @@ impl Facts {
       Typed {
         ty: value_type(&value.ty, generics),
         coerced_to: None,
-        dispatch: if target.is_some() {
+        dispatch: if !alternatives.is_empty() {
+          Some(Dispatch::Multi)
+        } else if target.is_some() {
           Some(Dispatch::Function)
         } else {
           dispatch
         },
         target,
+        alternatives,
       },
     );
   }
@@ -209,18 +219,37 @@ impl Facts {
     env: &Environment<'_>,
     generics: &[Ident],
   ) {
+    self.pending_target = Some((span, Self::destination(declaration, types, env, generics)));
+  }
+
+  pub(super) fn multi(
+    &mut self,
+    span: Span,
+    targets: impl Iterator<Item = (usize, Substitution)>,
+    env: &Environment<'_>,
+    generics: &[Ident],
+  ) {
+    let alternatives = targets
+      .map(|(id, types)| Self::destination(id, &types, env, generics))
+      .collect();
+    self.pending_multi = Some((span, alternatives));
+  }
+
+  fn destination(
+    declaration: usize,
+    types: &Substitution,
+    env: &Environment<'_>,
+    generics: &[Ident],
+  ) -> hir::Target {
     let params = env.functions[declaration].generics;
     let type_arguments = types
       .iter()
       .filter_map(|(&slot, ty)| Some((params.get(slot)?.value.clone(), value_type(ty, generics))))
       .collect();
-    self.pending_target = Some((
-      span,
-      hir::Target {
-        declaration,
-        type_arguments,
-      },
-    ));
+    hir::Target {
+      declaration,
+      type_arguments,
+    }
   }
 
   pub(super) fn program(

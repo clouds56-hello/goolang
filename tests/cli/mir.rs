@@ -37,6 +37,37 @@ fn inspect(source: &str) -> mir::Program {
 }
 
 #[test]
+fn multi_branches_only_when_the_selected_implementation_can_change() {
+  let mir = inspect(
+    r#"
+    multi fn label(n: i32 | str) -> str { "common" }
+    multi fn label(n: bool) -> str { "other" }
+    pub fn known(x: i32 | str) -> str { label(x) }
+    pub fn either(x: i32 | bool) -> str { label(x) }
+    "#,
+  )
+  .to_string();
+  let known = mir
+    .split("fn known(")
+    .nth(1)
+    .unwrap()
+    .split("\n}")
+    .next()
+    .unwrap();
+  let either = mir
+    .split("fn either(")
+    .nth(1)
+    .unwrap()
+    .split("\n}")
+    .next()
+    .unwrap();
+  assert_eq!(known.matches("call @label").count(), 1);
+  assert!(!known.contains("branch"));
+  assert_eq!(either.matches("call @label").count(), 2);
+  assert!(either.contains("branch"));
+}
+
+#[test]
 fn cli_displays_a_typed_join_and_exports_the_same_graph() {
   let dir = tempdir().unwrap();
   write(dir.path(), "choose.goo", CHOOSE);

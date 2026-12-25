@@ -36,6 +36,7 @@ impl Tree<'_> {
       coerced_to: None,
       dispatch: None,
       target: None,
+      alternatives: Vec::new(),
       children: vec![],
     }
   }
@@ -244,6 +245,7 @@ impl Tree<'_> {
       node.coerced_to.clone_from(&info.coerced_to);
       node.dispatch = info.dispatch;
       node.target.clone_from(&info.target);
+      node.alternatives.clone_from(&info.alternatives);
     }
     self.children(&mut node.children, &expr.value);
     node

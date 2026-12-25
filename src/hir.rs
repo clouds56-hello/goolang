@@ -59,6 +59,9 @@ pub struct Node {
   pub dispatch: Option<Dispatch>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub target: Option<Target>,
+  /// Possible specializations of a call resolved by argument tests.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub alternatives: Vec<Target>,
   #[serde(skip_serializing_if = "Vec::is_empty")]
   pub children: Vec<Node>,
 }
@@ -70,6 +73,7 @@ pub enum Dispatch {
   WrappingI32,
   Primitive,
   Function,
+  Multi,
   Indirect,
   Concatenation,
 }

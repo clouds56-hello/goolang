@@ -150,7 +150,7 @@ fn related_literals_callbacks_and_overloads() {
       }
     }
     "#,
-    "[] [] [1, 2] false union\n[4] [4] [5, 6] true union\n[] [-1] [1, 2] true union\n",
+    "[] [] [1, 2] false union\n[4] [4] [5, 6] true integer\n[] [-1] [1, 2] true integer\n",
   );
 }
 

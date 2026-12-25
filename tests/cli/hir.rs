@@ -34,6 +34,37 @@ fn child(node: &Node) -> &Node {
 }
 
 #[test]
+fn multi_alternatives_keep_their_declarations_and_generic_arguments() {
+  let hir = inspect(
+    r#"
+    multi fn select(n: i32) -> str { str(n) }
+    multi fn select<T>(x: T) -> T { x }
+    pub fn joined(v: i32 | bool) -> bool | str { select(v) }
+    pub fn known(v: i32) -> str { select(v) }
+    "#,
+  );
+  let call = child(&function(&hir, "joined").body);
+  assert_eq!(call.dispatch, Some(Dispatch::Multi));
+  assert_eq!(call.ty.as_deref(), Some("bool | str"));
+  assert!(call.target.is_none());
+  assert_eq!(call.alternatives.len(), 2);
+  for target in &call.alternatives {
+    let f = &hir.functions[target.declaration];
+    assert_eq!(f.name, "select");
+    assert!(f.linked_function.is_some());
+    if f.params[0].ty == "T" {
+      assert_eq!(target.type_arguments["T"], "bool");
+    } else {
+      assert_eq!(f.params[0].ty, "i32");
+      assert!(target.type_arguments.is_empty());
+    }
+  }
+  let plain = child(&function(&hir, "known").body);
+  assert_eq!(plain.dispatch, Some(Dispatch::Function));
+  assert!(plain.target.is_some() && plain.alternatives.is_empty());
+}
+
+#[test]
 fn transparent_enum_inputs_keep_source_identity_in_hir() {
   let hir = inspect(
     r#"

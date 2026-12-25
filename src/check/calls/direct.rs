@@ -1,6 +1,8 @@
 //! Match labels to declaration slots before type inference. The caller sees
 //! actual and formal types in source order throughout overload resolution.
 
+mod dispatch;
+
 use super::*;
 use crate::resolve::{Signature, unique};
 use crate::types::infer;
@@ -154,16 +156,19 @@ impl<'a> Layout<'a> {
 }
 
 struct Candidate<'a> {
-  layout: Layout<'a>,
+  layout: &'a Layout<'a>,
   params: Vec<Ty>,
   result: Ty,
   bound: Substitution,
 }
 
-struct CheckedArguments<'e> {
-  inputs: Vec<&'e Expr>,
-  values: Vec<Value>,
+#[derive(Clone, Copy)]
+struct Site<'a> {
+  name: &'a Ident,
+  targets: &'a Targets<'a>,
+  inputs: &'a [&'a Expr],
   implicit: usize,
+  span: Span,
 }
 
 impl Candidate<'_> {
@@ -275,40 +280,40 @@ impl Builder<'_, '_> {
     } else {
       self.overloaded_arguments(&inputs, args.first, &candidates, &targets.initial)?
     };
-    let checked = CheckedArguments {
-      inputs,
-      values,
+    let site = Site {
+      name,
+      targets: &targets,
+      inputs: &inputs,
       implicit,
+      span,
     };
-    self.finish_call(name, &targets, candidates, checked, span)
+    self.dispatch_call(&site, &candidates, values)
   }
 
-  // Argument evaluation can nest many calls. Only build the temporary
-  // state for overload selection once all those calls have returned.
-  fn finish_call(
+  // A layout describes the original argument order. Reuse it for every
+  // combination of types without lowering the argument expressions again.
+  fn applicable<'a>(
     &mut self,
-    name: &Ident,
-    targets: &Targets<'_>,
-    candidates: Vec<Layout<'_>>,
-    checked: CheckedArguments<'_>,
-    span: Span,
-  ) -> Result<Value> {
-    let CheckedArguments {
-      inputs,
-      values,
+    site: &Site<'_>,
+    candidates: &'a [Layout<'a>],
+    actual: &[Ty],
+  ) -> Result<Vec<Candidate<'a>>> {
+    let Site {
+      name,
+      targets,
+      span,
       implicit,
-    } = checked;
-    let argc = values.len();
+      ..
+    } = *site;
     let choices = &targets.choices;
     let infer_args = targets.infer;
-    let actual: Vec<_> = values.iter().map(|v| v.ty.clone()).collect();
     let mut viable = Vec::new();
     let unique_layout = candidates.len() == 1;
     'candidate: for layout in candidates {
       let sig = &self.env.functions[layout.id];
       let mut bound = targets.initial.clone();
       if infer_args {
-        for (param, a) in layout.formal.iter().zip(&actual) {
+        for (param, a) in layout.formal.iter().zip(actual) {
           if unique_layout && matches!(param, Ty::Interface(..)) && a != &Ty::Never {
             self.infer_interface(param, a, &mut bound, span)?;
             continue;
@@ -393,7 +398,7 @@ impl Builder<'_, '_> {
         continue;
       };
       let mut params = vec![];
-      for (p, a) in layout.formal.iter().zip(&actual) {
+      for (p, a) in layout.formal.iter().zip(actual) {
         let Some(ty) = substitute(p, &bound, span)? else {
           if unique_layout && matches!(p, Ty::Interface(..)) {
             return Err(
@@ -429,29 +434,27 @@ impl Builder<'_, '_> {
         bound,
       });
     }
-    let mut best = viable.iter().filter(|c| {
-      !viable
-        .iter()
-        .any(|other| other.better_than(c, self.env, span))
-    });
-    let Some(selected) = best.next() else {
-      return Err(span.error(format!(
-        "no matching overload of `{}` for ({})",
-        name.value,
-        format_types(&actual[implicit..], ", ")
-      )));
-    };
-    if best.next().is_some() {
-      return Err(span.error(format!(
-        "ambiguous call to `{}` for ({})",
-        name.value,
-        format_types(&actual[implicit..], ", ")
-      )));
-    }
-    let mut regs = vec![0; argc + selected.layout.omitted.len()];
-    for (index, (value, ty)) in values.into_iter().zip(&selected.params).enumerate() {
+    Ok(viable)
+  }
+
+  fn selected_call(
+    &mut self,
+    site: &Site<'_>,
+    selected: &Candidate<'_>,
+    values: &[Value],
+    direct: bool,
+  ) -> Result<Value> {
+    let Site {
+      name,
+      targets,
+      inputs,
+      span,
+      ..
+    } = *site;
+    let mut regs = vec![0; values.len() + selected.layout.omitted.len()];
+    for (index, (value, ty)) in values.iter().cloned().zip(&selected.params).enumerate() {
       let argument = self.coerce(value, Some(ty), span)?;
-      if let Some(facts) = &mut self.generated.inspection {
+      if direct && let Some(facts) = &mut self.generated.inspection {
         facts.coercion(inputs[index], &argument.ty, self.generics);
       }
       regs[selected.layout.slot(index)] = argument.reg;
@@ -473,7 +476,7 @@ impl Builder<'_, '_> {
         self.default_value(id, slot, &regs, &tables)
       };
     }
-    if let Some(facts) = &mut self.generated.inspection {
+    if direct && let Some(facts) = &mut self.generated.inspection {
       facts.target(span, id, &types, self.env, self.generics);
     }
     let id = self.bound_call(id, &mut regs);
@@ -498,7 +501,7 @@ impl Builder<'_, '_> {
         && hints.needs(self, arg, expected)
       {
         // Keep the argument's own static type for overload selection.
-        // Only the selected signature can inject a union in finish_call.
+        // Only the selected signature can inject a union in selected_call.
         self.lower_expr(arg, Hint::Value(Some(expected)), false)?
       } else {
         self.expr(arg, None)?

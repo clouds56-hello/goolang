@@ -39,7 +39,7 @@ The three scores after adding the bonus are 3, 5 and 7. This prints `15`. Removi
 - Evaluate operands and call arguments left to right. `&&` and `||` short-circuit. `value.f(x)` passes the value once as the first argument. `value.f()` is the unary form.
 - `type` aliases are transparent. A union accepts its member types with a runtime tag. A typed match pattern binds the payload at the selected type. Check exhaustiveness, ignoring guarded arms for coverage.
 - Named structs and enums are nominal. Values are immutable. Lists are homogeneous. Functions can be passed as values. Arrow lambdas capture values at construction and infer parameter types from context when available.
-- A function with multiple implementations requires `multi fn` on every candidate. Use the most specific applicable parameter signature at compile time. Reject duplicate signatures and ambiguous calls. A result type alone cannot select an overload.
+- A function with multiple implementations requires `multi fn` on every candidate. Use the most specific applicable parameter signature under [RFC 0307](0307-multiple-dispatch.md). Reject duplicate signatures and ambiguous calls. A result type alone cannot select an overload.
 
 ## Alternatives and costs
 

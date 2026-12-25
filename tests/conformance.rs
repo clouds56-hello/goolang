@@ -201,7 +201,7 @@ fn nested_data_and_dispatch() {
       println(texts[0], texts[1], texts[2]);
     }
   "#,
-    "15 104 5 2\nzero ok 7\n",
+    "15 5 5 2\nzero ok 7\n",
   );
 }
 
@@ -431,7 +431,7 @@ fn union_tags_and_overload_specificity_survive_declaration_order() {
   for _ in 0..2 {
     expect(
       &items.join("\n"),
-      "3 hello true unit\n1 2 3 2\n0 3 true false\n",
+      "3 hello true unit\n1 2 3 3\n0 3 true false\n",
     );
     items.reverse();
   }
@@ -760,6 +760,8 @@ mod row_callbacks;
 #[path = "conformance/associated.rs"]
 mod associated;
 
+#[path = "conformance/multi.rs"]
+mod multi;
 #[path = "conformance/uniform.rs"]
 mod uniform;
 

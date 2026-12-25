@@ -2091,10 +2091,7 @@ If two files each declare a struct named `Seat`, the union `bank::Seat | zoo::Se
 type Credit = i32 | str;
 
 fn apply(credit: Credit) -> i32 {
-  match credit {
-    n: i32 => redeem(n),
-    code: str => redeem(code),
-  }
+  redeem(credit)
 }
 
 multi fn redeem(n: i32) -> i32 { n }
@@ -2105,7 +2102,16 @@ fn main() {
 }
 ```
 
-Every overload of a name must use `multi fn`. The static argument types select one most specific signature, independent of source order. Here the patterns make the two calls unambiguous. Passing a value typed as `Credit` directly to `redeem` would fail because neither overload accepts the whole union. See [RFC 0007](../rfcs/0007-union-dispatch.md) for subset, generic and tie rules.
+Every overload of a name must use `multi fn`. Here `redeem(credit)` calls
+the integer implementation for `7` and the string implementation for
+`"SAVE"`. Each argument runs once. The compiler checks that every possible
+combination of union members has a unique most specific implementation.
+When several implementations are possible, the active tags select the
+call and its defaults. Different result types form a union.
+
+Declaration order and the expected result never break a tie. See
+[RFC 0007](../rfcs/0007-union-dispatch.md) for specificity and
+[RFC 0307](../rfcs/0307-multiple-dispatch.md) for dispatch on values.
 
 ### Public overloads
 
