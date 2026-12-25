@@ -78,9 +78,10 @@ true
 - Keep the ordinary Python call conversions for compatible Goo inputs.
   A [shareable Goo dictionary](0305-shared-python-dictionaries.md) can
   be passed to a Python function expecting `dict`. A compatible
-  `Dict<K, V>`, `Mapping<K, V>` or `Iterable<K>` parameter or local
-  binding can also refer directly to that Goo dictionary. All aliases
-  observe the same Python writes. [RFC 0307](0307-multiple-dispatch.md)
+  `Dict<K, V>` parameter or local binding can also refer directly to
+  that Goo dictionary. Widen that handle to `Mapping<K, V>` or
+  `Iterable<K>`. All aliases observe the same Python writes.
+  [RFC 0307](0307-multiple-dispatch.md)
   uses this relationship to rank the concrete dictionary ahead of its
   more general views.
 

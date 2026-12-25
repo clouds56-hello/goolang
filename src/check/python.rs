@@ -697,9 +697,14 @@ impl Builder<'_, '_> {
     self.python_actual(expr, None, |error| error)
   }
 
-  // A checked dictionary can share its Python storage through Dict and
-  // its Mapping and Iterable contracts. TypedDict still needs a name.
+  // Bind a Dict handle before widening it to a Mapping or Iterable.
   pub(super) fn shares_dictionary_as(&self, actual: &Ty, target: &Ty, span: Span) -> bool {
+    target.is_python_dict() && self.shared_dictionary_matches(actual, target, span)
+  }
+
+  // Dispatch can see the same object through any of those handles.
+  // Compare their contracts without adding implicit assignments.
+  pub(super) fn shared_dictionary_matches(&self, actual: &Ty, target: &Ty, span: Span) -> bool {
     match target {
       Ty::PythonClass(_) => target.is_python_dict() && actual.shared_dictionary(),
       Ty::PythonDict(..) | Ty::PythonMapping(..) | Ty::PythonIterable(_) => {

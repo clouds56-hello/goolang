@@ -58,7 +58,7 @@ impl Candidate<'_> {
         let mut alternatives = BTreeSet::new();
         for parent in members(general) {
           if crate::types::accepts(parent, child, &mut Substitution::new())
-            || b.shares_dictionary_as(child, parent, span)
+            || b.shared_dictionary_matches(child, parent, span)
             || (*parent == Ty::PyObject && runtime::testable(parent, child))
           {
             continue 'member;

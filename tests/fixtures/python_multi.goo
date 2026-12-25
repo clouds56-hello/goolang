@@ -76,8 +76,9 @@ multi fn identify(s: Iterable<str>) -> str { "iterable" }
 pub fn identify_raw(x) -> str { identify(x) }
 pub fn aliases(change) -> (str, str, str, str, int) {
   let state: State = {"steps": 0};
-  let mapping: Mapping<str, int> = state;
-  let keys: Iterable<str> = state;
+  let live: Dict<str, int> = state;
+  let mapping: Mapping<str, int> = live;
+  let keys: Iterable<str> = live;
   let raw: PyObject = mapping;
   change(state, mapping, keys);
   (identify(state), identify(mapping), identify(keys), identify(raw), state["steps"])

@@ -974,8 +974,9 @@ The type arguments describe checked reads. Python still controls
 writes to its own containers. Use `PyObject` for a dynamic element
 such as `Dict<str, PyObject>`.
 
-A [shared Goo dictionary](#share-a-goo-dictionary-with-python)
-can supply `Dict<K, V>`, `Mapping<K, V>` or `Iterable<K>` directly.
+Bind a [shared Goo dictionary](#share-a-goo-dictionary-with-python)
+to `Dict<K, V>` first. You can then use that handle as
+`Mapping<K, V>` or `Iterable<K>`.
 All three handles point to the same object. A [dispatching call](#dispatch-on-python-objects)
 can still recognize the original `dict<K, V>` through any of them.
 
