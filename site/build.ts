@@ -55,7 +55,7 @@ for (const [id, title, group, summary, guide, python] of definitions) {
   if (!result.pyc || !result.bytecode.length) throw new Error(file + "\n" + result.python_error);
   const output = python ? null : await run(result);
   // Show the opening trees before the browser downloads the compiler.
-  const preview = id === "squares" || id === "add" || id === "call_selection"
+  const preview = ["squares", "add", "call_selection", "dispatch"].includes(id)
     ? { hir: result.hir, declaration: entryDeclaration(result) }
     : undefined;
   examples.push({ id, file, title, group, summary, source, output, guide, python, preview });

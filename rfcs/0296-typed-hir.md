@@ -41,6 +41,11 @@ as `std::iter::sum` gives the selected built-in name. The callee node retains
 the spelling in the source, including aliases and selectors such as
 `.::total`. Calls to Goo functions still identify their declarations.
 
+For [multiple dispatch](0307-multiple-dispatch.md), `dispatch: "multi"`
+and `alternatives` record the possible declarations and type arguments.
+The node's type joins their results. A call that resolves to one direct
+invocation keeps the existing `target` field.
+
 For a Goo [context manager](0301-context-outcomes.md), the `With` node
 shows the manager expression, the resolved `Enter` call, the body and
 the resolved `Exit` call. The exit label gives the status type when

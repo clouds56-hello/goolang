@@ -1,4 +1,4 @@
-import type { Artifacts, HirNode, SourceSpan } from "./compiler.ts";
+import type { Artifacts, HirNode, HirTarget, SourceSpan } from "./compiler.ts";
 import { escape, highlight } from "./syntax.ts";
 
 export interface TypedRow {
@@ -23,13 +23,16 @@ function shortSignature(signature: string) {
   return signature.replaceAll(": dynamic Python value", ": dynamic");
 }
 
+function signature(hir: Artifacts["hir"], target: HirTarget) {
+  const fn = hir.functions[target.declaration];
+  const args = Object.entries(target.type_arguments ?? {}).map(([name, ty]) => name + " = " + ty);
+  return shortSignature(fn.signature) + (args.length ? "  [" + args.join(", ") + "]" : "");
+}
+
 function resolution(hir: Artifacts["hir"], node: HirNode) {
-  if (node.target) {
-    const fn = hir.functions[node.target.declaration];
-    const args = Object.entries(node.target.type_arguments ?? {}).map(([name, ty]) => name + " = " + ty);
-    return shortSignature(fn.signature) + (args.length ? "  [" + args.join(", ") + "]" : "");
-  }
+  if (node.target) return signature(hir, node.target);
   switch (node.dispatch) {
+    case "multi": return "multiple dispatch";
     case "python": return "Python dispatch";
     case "primitive": return node.ty === "int" && node.kind === "Binary" ? "arbitrary-precision integer" : "primitive";
     case "wrapping_i32": return "wrapping i32";
@@ -55,6 +58,12 @@ export function typedTree(hir: Artifacts["hir"], index: number): TypedRow[] {
     const choice = resolution(hir, node);
     if (choice) text += "  // " + choice;
     rows.push({ text, span: node.span });
+    for (const target of node.alternatives ?? []) {
+      rows.push({
+        text: indent + "  " + signature(hir, target),
+        span: hir.functions[target.declaration].span,
+      });
+    }
     for (const child of node.children ?? []) visit(child, indent + "  ");
   }
   for (const param of fn.params) {

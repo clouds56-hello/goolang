@@ -194,6 +194,18 @@ async function testHir(page: Page) {
   await page.click("#tab-output");
   await page.click("#run");
   assert.equal((await finish(page)).trim(), "8 11 10\n8 11 10");
+  await page.goto(root + "playground/?example=dispatch");
+  assert.match(await finish(page), /multiple dispatch/);
+  assert.equal(page.workers().length, 0);
+  const choices = page.locator(".hir-source").filter({ hasText: "fn render(" });
+  assert.equal(await choices.count(), 3);
+  await choices.filter({ hasText: "(_: None)" }).click();
+  const target = await page.locator("#source").evaluate((el: HTMLTextAreaElement) =>
+    el.value.slice(el.selectionStart, el.selectionEnd + 9));
+  assert.equal(target, "render(_: None)");
+  await page.click("#tab-mir");
+  const render = await finish(page);
+  assert.equal(render.match(/call @render/g)?.length, 3, render);
   await page.goto(root + "playground/?example=add");
   assert.match(await finish(page), /Binary Add: PyObject +\/\/ Python dispatch/);
   assert.equal(page.workers().length, 0);

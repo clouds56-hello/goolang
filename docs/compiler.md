@@ -125,6 +125,22 @@ The parameter type `dynamic` marks an omitted annotation. Inside that
 function the parameter is a Python object. A missing result annotation that
 implicitly returns a Python object sets `implicit_python_result`.
 
+Run `goo hir site/examples/dispatch.goo` or open **Multiple dispatch**
+in the playground. The `render(reading)` call has `dispatch` set to
+`multi`. Each entry in `alternatives` identifies a declaration and
+its generic arguments. Select a signature in the typed tree to find
+its source. A known, unambiguous input still has a single `target`.
+In `goo mir site/examples/dispatch.goo`, follow the tag tests to the
+three calls to `render` and their shared `str` result.
+
+The [call planner](../src/check/calls/direct/dispatch.rs) checks union
+members before lowering. It can remove a branch when every member selects
+the same specialization. For [live Python objects](python.md#dispatch-on-python-objects),
+`matches` tests the original operand and `issubclass` compares matching
+classes. A missing or ambiguous choice can reach a `#try` handler.
+The selected branch prepares the inputs and evaluates required defaults.
+The other implementations never run.
+
 The `files` map translates a span's file index to a source path. Offsets
 are UTF-8 bytes with an exclusive end. A macro can reuse the same span
 in different expressions. The inspector records each occurrence separately.

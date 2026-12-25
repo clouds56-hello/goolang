@@ -13,6 +13,10 @@ export interface SourceSpan {
   start: number;
   end: number;
 }
+export interface HirTarget {
+  declaration: number;
+  type_arguments?: Record<string, string>;
+}
 export interface HirNode {
   kind: string;
   span: SourceSpan;
@@ -20,8 +24,9 @@ export interface HirNode {
   label?: string;
   ty?: string;
   coerced_to?: string;
-  dispatch?: "python" | "wrapping_i32" | "primitive" | "function" | "indirect" | "concatenation";
-  target?: { declaration: number; type_arguments?: Record<string, string> };
+  dispatch?: "python" | "wrapping_i32" | "primitive" | "function" | "multi" | "indirect" | "concatenation";
+  target?: HirTarget;
+  alternatives?: HirTarget[];
   children?: HirNode[];
 }
 interface TypeRequirements {

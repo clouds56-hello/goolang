@@ -47,6 +47,42 @@ test("public Python functions support inspection without a Wasm runtime", () => 
   expect(data.pyc).toBeTruthy();
 });
 
+test("multiple dispatch links possible declarations and lowers to the selected call", async () => {
+  const source = await Bun.file(new URL("../examples/dispatch.goo", import.meta.url)).text();
+  const data = checked(source);
+  const main = data.hir.functions.findIndex(fn => fn.name === "main");
+  const tree = typedTree(data.hir, main);
+  const call = tree.findIndex(row => row.text.includes("// multiple dispatch"));
+  expect(call).toBeGreaterThan(0);
+  const targets = tree.slice(call + 1, call + 4);
+  expect(targets.map(row => row.text.trim())).toEqual([
+    "fn render(n: i32) -> str",
+    "fn render(s: str) -> str",
+    "fn render(_: None) -> str",
+  ]);
+  const bytes = new TextEncoder().encode(source);
+  for (const { span } of targets) {
+    expect(new TextDecoder().decode(bytes.slice(span!.start, span!.end))).toBe("render");
+  }
+  expect(data.mir[data.hir.functions[main].linked_function!].match(/call @render/g)).toHaveLength(3);
+  expect(await run(data)).toBe("21 °C\ncalibrating\noffline\n");
+});
+
+test("Python multi calls retain live checks and generic fallback arguments", () => {
+  const data = checked(`
+    use python::pathlib::Path;
+    multi fn label(x: Path) -> str { "file" }
+    multi fn label<T>(x: T) -> str { "other" }
+    pub fn describe(x) -> str { label(x) }
+  `);
+  const index = data.hir.functions.findIndex(fn => fn.name === "describe");
+  const tree = typedTree(data.hir, index).map(row => row.text).join("\n");
+  expect(tree).toContain("multiple dispatch");
+  expect(tree).toContain("fn label<T>(x: T) -> str  [T = PyObject]");
+  expect(data.mir[data.hir.functions[index].linked_function!]).toContain("matches[");
+  expect(data.pyc).toBeTruthy();
+});
+
 test("nullable examples run with the same types and return paths shown in HIR", async () => {
   const sample = async (name: string) => {
     const file = new URL(`../examples/${name}.goo`, import.meta.url);

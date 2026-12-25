@@ -1,0 +1,12 @@
+type Reading = i32 | str | None;
+
+multi fn render(n: i32) -> str { f"{n} °C" }
+multi fn render(s: str) -> str { s }
+multi fn render(_: None) -> str { "offline" }
+
+fn main() {
+  let readings: [Reading] = [21, "calibrating", None];
+  for reading in readings {
+    println(render(reading));
+  }
+}

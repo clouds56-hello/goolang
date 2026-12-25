@@ -38,6 +38,7 @@ export const examples: Definition[] = [
   ["context_outcomes", "Handling a failed batch", "Types", "Commit a batch, skip an empty one and turn a negative size into a message. Inspect step in HIR to see the exit hook.", "language/#handling-a-failure-in-exit"],
   ["transparent", "Transparent enums", "Types", "Pass strings, bytes and None directly to an enum, then match its named variants.", "language/#transparent-enums"],
   ["readings", "Union types", "Types", "Work with numbers and strings in one list, then narrow each value with is.", "language/#unions-and-overloads"],
+  ["dispatch", "Multiple dispatch", "Types", "Render a temperature, a status message and a missing reading. Select a signature in HIR to find its implementation, then follow the branches in MIR.", "language/#unions-and-overloads"],
   ["sequence", "Structural interfaces", "Types", "Read the last item of a list or a string through the same Sequence interface.", "language/#interface-protocols"],
   ["collections", "Word counts", "Collections", "Count names with a generic dictionary. Inspect tally in the IR tab to see its inferred key requirement.", "language/#inferred-type-requirements"],
   ["closures", "Functions as values", "Basics", "Capture a value in a closure and pass it to a generic function.", "language/#collections-and-functions-as-values"],
