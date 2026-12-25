@@ -17,11 +17,7 @@ fn main() {
 }
 
 fn checkout(subtotal: i32, coupon: Coupon) -> i32 {
-  let discount = match coupon {
-    credit: i32 => credit.redeem(),
-    code: str => code.redeem(),
-  };
-  let savings = match discount {
+  let savings = match coupon.redeem() {
     Discount::Fixed(amount) if amount > subtotal => subtotal,
     Discount::Fixed(amount) => amount,
     Discount::Percent(rate) => subtotal * rate / 100,

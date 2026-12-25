@@ -64,7 +64,7 @@ The first two calls use the method. Spelling out `metrics::sum` chooses the impo
 
 ## Alternatives and costs
 
-Looking for free functions first allows an import to change existing method calls. Searching all package files for compatible declarations loses the locality established in [RFC 0082](0082-file-modules.md). Putting methods first makes adding a method observable. A module path lets callers pin a free function, and a type path selects a particular associated function. Dynamic dispatch would require a separate runtime algorithm on both backends. Both backends can continue using the statically selected call.
+Looking for free functions first allows an import to change existing method calls. Searching all package files for compatible declarations loses the locality established in [RFC 0082](0082-file-modules.md). Putting methods first makes adding a method observable. A module path lets callers pin a free function, and a type path selects a particular associated function. [RFC 0307](0307-multiple-dispatch.md) allows runtime selection within a `multi fn` group after this lookup.
 
 ## Compatibility
 

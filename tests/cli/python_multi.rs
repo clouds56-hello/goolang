@@ -43,25 +43,14 @@ for a in (plain, array):
 #[test]
 #[ignore = "requires PyTorch"]
 fn torch_parameter_uses_instance_checks_even_with_an_identical_class() {
-  let source = r#"
-use python::PyObject;
-use python::torch::Tensor;
-use python::torch::nn::Parameter;
-
-multi fn describe(x: PyObject) -> str { "other" }
-multi fn describe(x: Parameter) -> str { "parameter" }
-multi fn describe(x: Tensor) -> str { "tensor" }
-
-pub fn both(x: Tensor) -> (str, str) {
-  let y: PyObject = x;
-  (describe(x), describe(y))
-}
-"#;
-  let client = r#"
-import sys
-import torch
+  let (_, guide) = include_str!("../../rfcs/0307-multiple-dispatch.md")
+    .split_once("### Python subclasses")
+    .unwrap();
+  let source = rfc_sample(guide, "rust");
+  let client = format!(
+    r#"import sys
 sys.path.insert(0, ".")
-import multi_torch
+{}
 
 class OtherTensor(torch.Tensor):
   pass
@@ -74,8 +63,10 @@ for cls in (torch.Tensor, OtherTensor):
   for x in (a, b, a, b):
     expected = "parameter" if isinstance(x, torch.nn.Parameter) else "tensor"
     assert multi_torch.both(x) == (expected, expected)
-"#;
+"#,
+    rfc_sample(guide, "python")
+  );
   for host in python_types::hosts() {
-    python_client(host, "multi_torch", source, client);
+    python_client(host, "multi_torch", source, &client);
   }
 }

@@ -1197,5 +1197,14 @@ The [NumPy and Polars example](python.md#use-numpy-and-polars)
 uses `List<(str, float)>` for ranked points. Reading the first result
 checks its name and distance without converting the other rows.
 
+### 121. Dispatch an operation on the values it receives
+
+[Multiple dispatch](language.md#unions-and-overloads) uses every input
+to choose a `multi fn` implementation. Known calls stay direct. Union
+arguments select by tag on all targets. A [Python object](python.md#dispatch-on-python-objects)
+can select a subclass implementation through a base class or `PyObject`
+annotation. Use the [readings example](../site/examples/dispatch.goo)
+to inspect the possible declarations in HIR and follow the branches in MIR.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

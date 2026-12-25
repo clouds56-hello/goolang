@@ -100,9 +100,11 @@ TypeScript-style unions and narrowing, and [uniform calls](docs/language.md#unif
 Both `sum(items)` and `items.sum()` prefer a receiver method to a free
 function. Free functions must be in scope. Rakudo's multiple dispatch
 inspired `multi fn`. Write [`pub multi fn`](docs/language.md#public-overloads)
-to share an overload group with another package. Goolang resolves those
-calls from argument types at compile time. The [checkout package](examples/checkout/src/main.goo)
-brings these ideas together.
+to share an overload group with another package. Known inputs resolve
+directly. [Union members](site/examples/dispatch.goo) and
+[live Python objects](docs/python.md#dispatch-on-python-objects) can
+select an implementation at runtime. The [checkout package](examples/checkout/src/main.goo)
+combines overloads, unions and chained calls.
 
 ## Run a portable package
 
