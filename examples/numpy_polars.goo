@@ -1,4 +1,4 @@
-use python::{List, numpy as np, polars as pl};
+use python::{List, builtins as py, numpy as np, polars as pl};
 use python::collections::abc::Iterator;
 
 fn main() {
@@ -10,7 +10,7 @@ fn main() {
 
   println("name distance");
   let query = np::array([1.0, 1.0]);
-  let ranked = rank_by_distance(points(), query);
+  let ranked = rank_by_distance(points(), query)!;
   let rows = ranked.head(3).rows()$List<(str, float)>;
   for (name, distance) in rows {
     println(name, distance);
@@ -29,6 +29,7 @@ pub fn throughput(batches: pl::DataFrame) -> pl::DataFrame {
   let rates = np::divide(tokens, durations, dtype: np::float64);
   timed
     .with_columns(pl::Series("tokens_per_second", rates))
+    .filter(pl::col("tokens_per_second").is_finite())
     .group_by("model")
     .agg(
       pl::len().alias("batches"),
@@ -37,11 +38,23 @@ pub fn throughput(batches: pl::DataFrame) -> pl::DataFrame {
     .sort("model")
 }
 
-pub fn rank_by_distance(points: pl::DataFrame, query: np::ndarray) -> pl::DataFrame {
-  let vectors = points.select("x", "y").to_numpy();
-  // Promote before subtracting so unsigned coordinates can move left or down.
-  let delta = np::subtract(vectors, query, dtype: np::float64);
-  let distances = np::hypot(delta[.., 0], delta[.., 1]);
+fn axis_delta(axis: pl::Series, origin) -> np::ndarray {
+  // Preserve one-unit differences between large signed and unsigned coordinates.
+  if bool(axis.dtype.is_integer()) && bool(py::isinstance(origin, np::integer)) {
+    let center = pl::Series([int(origin)], dtype: pl::Int128);
+    let delta = axis.cast(pl::Int128) - center;
+    return delta.cast(pl::Float64).to_numpy();
+  }
+  np::subtract(axis.to_numpy(), origin, dtype: np::float64)
+}
+
+pub fn rank_by_distance(points: pl::DataFrame, query: np::ndarray) -> Result<pl::DataFrame, str> {
+  if bool(query.shape != (2,)) {
+    return Result::Err("expected a query with shape (2,)");
+  }
+  let dx = axis_delta(points["x"], query[0]);
+  let dy = axis_delta(points["y"], query[1]);
+  let distances = np::hypot(dx, dy);
   points
     .with_columns(pl::Series("distance", distances))
     .sort(["distance", "name"])
@@ -89,16 +102,14 @@ fn keep_zero_tokens_and_skip_invalid_counts() {
 #[test]
 fn equal_distances_break_ties_by_name() {
   let ranked = rank_by_distance(points(), np::array([1.0, 1.0]));
-  let rows = ranked.head(3).rows()$List<(str, float)>;
-  assert(rows[0] == ("ash", 2.0));
-  assert(rows[1] == ("willow", 2.0));
-  assert(rows[2] == ("oak", 5.0));
+  let rows = ranked.map(frame => frame.head(3).rows()$[(str, float)]);
+  assert(rows == Result::Ok([("ash", 2.0), ("willow", 2.0), ("oak", 5.0)]));
 }
 
 #[test]
 fn exact_match_has_zero_distance() {
   let ranked = rank_by_distance(points(), np::array([7.0, 9.0]));
-  assert(ranked.row(0)$(str, float) == ("elm", 0.0));
+  assert(ranked.map(frame => frame.row(0)$(str, float)) == Result::Ok(("elm", 0.0)));
 }
 
 #[test]
@@ -106,5 +117,10 @@ fn unsigned_differences_can_be_negative() {
   let small = points().with_columns(pl::col("x", "y").cast(pl::UInt8));
   let query = np::array([7, 9], dtype: np::uint8);
   let ranked = rank_by_distance(small, query);
-  assert(ranked.row(1)$(str, float) == ("oak", 5.0));
+  assert(ranked.map(frame => frame.row(1)$(str, float)) == Result::Ok(("oak", 5.0)));
+}
+
+#[test]
+fn reject_broadcasting_a_single_coordinate() {
+  assert(rank_by_distance(points(), np::array([2.0])).is_err());
 }

@@ -92,16 +92,18 @@ oak 5.0
 `throughput` keeps rows with a positive duration and a nonnegative
 token count. Both must be present and finite. A zero count contributes
 a rate of zero. The function calls `.to_numpy()` on each column, divides
-in `float64` and adds the rates back with `pl::Series`. Polars groups them by
-model. The two `tiny` batches ran at 256 and 96 tokens per second,
+in `float64` and adds the rates back with `pl::Series`. Polars groups
+finite rates by model. NumPy's error settings still apply to the division.
+The two `tiny` batches ran at 256 and 96 tokens per second,
 so their median is 176.
 
-`rank_by_distance` passes both coordinate columns to NumPy as a matrix.
-`np::subtract(vectors, query, dtype: np::float64)` subtracts the
-query from each row. Choosing the dtype before subtraction avoids
-wraparound when both inputs are unsigned. `np::hypot(delta[.., 0],
-delta[.., 1])` computes a distance from the two columns. Polars
-sorts by distance and then by name, putting `ash` before `willow`.
+`rank_by_distance` computes each coordinate difference separately.
+For an integer column and a NumPy integer coordinate, Polars subtracts
+in `Int128`. That leaves room for a negative offset from an unsigned
+coordinate and keeps adjacent 64-bit integers distinct. Other inputs
+use `np::subtract` in `float64`. NumPy computes distances with
+`np::hypot(dx, dy)`. Polars sorts by distance and then by name,
+putting `ash` before `willow`.
 
 The first report uses `.iter_rows()$Iterator<(str, int, float)>`.
 For the second report, Polars builds a Python list of three rows.
@@ -117,10 +119,13 @@ for (name, distance) in rows {
 The loop already has a `str` and a `float`. The [live list](#read-live-python-containers)
 keeps the Python object returned by `rows()`.
 
-Both functions accept and return `pl::DataFrame` objects. The query
-is a one-dimensional `np::ndarray` with two coordinates. These types
-check the Python classes. The caller supplies the expected columns
-and array shape. Converting between Polars and NumPy can copy data.
+Python callers pass and receive `pl::DataFrame` objects. The query
+must be a one-dimensional `np::ndarray` with two coordinates. The
+array type checks the Python class. The function checks its shape
+before NumPy can broadcast a single coordinate across both axes.
+Goo callers can propagate the `Result` with `!`. Python callers get
+a `ValueError` for an invalid shape. Converting between Polars and
+NumPy can copy data.
 
 To use these functions in a Python project, build the module and its
 [type declarations](#generate-type-declarations-for-python-callers).

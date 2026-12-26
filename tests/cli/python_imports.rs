@@ -53,7 +53,9 @@ fn numpy_polars_example_builds_without_optional_packages() {
   }
   let stub = fs::read_to_string(root.join("build/numpy_polars.pyi")).unwrap();
   assert!(stub.contains("def throughput("));
-  assert!(stub.contains("def rank_by_distance("));
+  assert!(stub.contains(
+    "def rank_by_distance(points: _polars.DataFrame, query: _numpy.ndarray) -> _polars.DataFrame"
+  ));
 }
 
 #[test]
