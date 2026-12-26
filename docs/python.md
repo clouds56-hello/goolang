@@ -135,6 +135,56 @@ For `-t native`, use [matching CPython development files](native.md#host-python-
 and set `GOO_PYTHON_CONFIG` if your default `python3-config` belongs to
 another interpreter.
 
+### Calibrate scores in a lazy Polars query
+
+A model can produce raw scores that need to be mapped to confidence
+levels. Save this as `calibration.goo`. The two `multi fn` declarations
+let the caller supply a data frame or an existing query. Polars can
+keep a file scan lazy until the caller collects the result.
+
+```rust
+use python::{numpy as np, polars as pl, PyObject};
+
+multi fn to_lazy(x: pl::DataFrame) -> pl::LazyFrame { x.lazy() }
+multi fn to_lazy(x: pl::LazyFrame) -> pl::LazyFrame { x }
+
+pub fn calibrate(data, knots: np::ndarray, levels: np::ndarray) -> pl::LazyFrame {
+  let interpolate = PyObject::callback((scores: pl::Series) => {
+    let values = np::interp(scores.to_numpy(), knots, levels);
+    pl::Series(values, nan_to_null: true)$pl::Series
+  });
+  let confidence = pl::col("score").map_batches(
+    interpolate, return_dtype: pl::Float64, is_elementwise: true,
+  );
+  to_lazy(data).with_columns(confidence.alias("confidence"))
+}
+```
+
+Build with `goo build calibration.goo -t python -o calibration.pyc`
+or `goo build calibration.goo -t extension -o calibration.so`. In Python,
+supply increasing score knots and one confidence level per knot.
+
+```python
+import numpy as np
+import polars as pl
+from calibration import calibrate
+
+scores = pl.DataFrame({"score": [-1.0, 0.0, None, 4.0]})
+knots = np.array([-2.0, 0.0, 2.0])
+levels = np.array([0.1, 0.5, 0.9])
+plan = calibrate(scores.lazy(), knots, levels)
+values = plan.collect()["confidence"].to_list()
+assert values[2] is None
+np.testing.assert_allclose(values[:2] + values[3:], [0.3, 0.5, 0.9])
+```
+
+Polars calls the [Goo callback](#pass-a-goo-callback-to-python) on
+batches of scores. Each score is independent, so Polars can divide
+the work across batches. NumPy interpolates between knots and uses
+the endpoint levels outside the range. Missing scores and NaNs give
+null confidence values. The plan retains the original NumPy arrays.
+Changing a level before `collect()` changes the result.
+
 ## Accelerate wrapping addition
 
 Goo compiles `a + b` on two `i32` values to a private operation in the

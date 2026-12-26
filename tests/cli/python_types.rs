@@ -516,10 +516,20 @@ fn known() -> int {
 }
 
 fn torch_type_path() -> String {
+  package_type_path("torch")
+}
+
+pub(super) fn package_type_path(name: &str) -> String {
   // Only the test runner chooses an interpreter and locates its installation.
   let result = Command::new(goolang::python::interpreter())
-    .args(["-I", "-c", "import importlib.util, pathlib\nprint(pathlib.Path(importlib.util.find_spec('torch').origin).parents[1])"])
-    .output().unwrap();
+    .args([
+      "-I",
+      "-c",
+      "import importlib.util, pathlib, sys\nprint(pathlib.Path(importlib.util.find_spec(sys.argv[1]).origin).parents[1])",
+      name,
+    ])
+    .output()
+    .unwrap();
   assert!(
     result.status.success(),
     "{}",

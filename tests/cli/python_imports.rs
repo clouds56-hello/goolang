@@ -87,6 +87,42 @@ fn numpy_polars_reports_from_python() {
 }
 
 #[test]
+#[ignore = "requires NumPy and Polars in the selected CPython environment"]
+fn numpy_polars_lazy_batches() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let docs = include_str!("../../docs/python.md");
+  let (_, guide) = docs
+    .split_once("### Calibrate scores in a lazy Polars query")
+    .unwrap();
+  let (_, columns) = docs
+    .split_once("## Build containers at a Python call")
+    .unwrap();
+  write(root, "src/main.goo", rfc_sample(guide, "rust"));
+  write(root, "src/columns.goo", rfc_sample(columns, "rust"));
+  let client = format!(
+    "{}\n{}",
+    include_str!("../fixtures/numpy_polars_lazy.py"),
+    rfc_sample(guide, "python"),
+  );
+  let mut installed = ["numpy", "polars"]
+    .map(python_types::package_type_path)
+    .to_vec();
+  installed.sort();
+  installed.dedup();
+  for paths in [vec![], installed] {
+    write(
+      root,
+      "Goo.toml",
+      &format!("[package]\nname='calibration'\n[python]\ntype_paths={paths:?}"),
+    );
+    for host in python_types::hosts() {
+      run_python_client(root, host, "calibration", ".", &client);
+    }
+  }
+}
+
+#[test]
 fn python_imports_run_only_when_the_artifact_loads() {
   let temp = tempdir().unwrap();
   let root = temp.path();
