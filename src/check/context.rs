@@ -43,6 +43,8 @@ impl Selector {
 #[derive(Clone, Copy)]
 pub(super) enum Hint<'a> {
   Value(Option<&'a Ty>),
+  // A fresh Python container can check its fields independently.
+  PythonLiteral(python::Literal<'a>),
   // Only a path delivering this expression to a Result return may lift
   // a success. Its arguments and intermediate bindings are ordinary values.
   Returning(&'a Ty),

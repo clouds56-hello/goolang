@@ -643,10 +643,13 @@ static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {fla
   pub fn expression(&mut self, op: &PythonOp, last: &mut Vec<Reg>) -> String {
     match op {
       PythonOp::Dictionary { entries, ty } => self.dictionary(*entries, ty),
-      PythonOp::BoxValue(arg) => {
+      PythonOp::BoxValue {
+        value: arg,
+        snapshot_dictionaries,
+      } => {
         format!(
           "py_hold(transfer({}(r[{}])))",
-          self.convert(&arg.ty, !arg.ty.boxes_shared_dictionary()),
+          self.convert(&arg.ty, *snapshot_dictionaries),
           arg.reg
         )
       }

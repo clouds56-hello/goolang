@@ -306,7 +306,10 @@ impl Builder {
 
   fn python_op(&mut self, op: &PythonOp, last: &mut Vec<Reg>) {
     match op {
-      PythonOp::BoxValue(arg) => self.box_python_value(arg),
+      PythonOp::BoxValue {
+        value,
+        snapshot_dictionaries,
+      } => self.box_python_value(value, *snapshot_dictionaries),
       PythonOp::Dictionary { entries, ty } => {
         self.global(&dictionaries::class_name(ty), true);
         self.dictionary_entries(ty, |f| f.load(*entries));

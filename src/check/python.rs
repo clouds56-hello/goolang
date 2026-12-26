@@ -1,6 +1,8 @@
 //! Python calls, class references and checks at the host boundary.
 
 mod interfaces;
+mod literals;
+pub(super) use literals::{Literal, container};
 
 use super::*;
 use crate::ir::{PythonArg, callables};
@@ -727,7 +729,10 @@ impl Builder<'_, '_> {
     let arg = self.host_argument(value, span)?;
     Ok(self.value(
       Ty::PythonDynamic,
-      Op::Python(Box::new(PythonOp::BoxValue(arg))),
+      Op::Python(Box::new(PythonOp::BoxValue {
+        snapshot_dictionaries: !arg.ty.boxes_shared_dictionary(),
+        value: arg,
+      })),
     ))
   }
 
@@ -737,6 +742,19 @@ impl Builder<'_, '_> {
     input: Option<&Input>,
     explain: impl FnOnce(Diagnostic) -> Diagnostic,
   ) -> Result<PythonArg> {
+    if let Some(Input::Python(ty)) = input
+      && let Some(mode) = Literal::annotated(expr, ty)
+    {
+      let value = self
+        .expr_at(expr, Hint::PythonLiteral(mode), false)
+        .map_err(|mut error| {
+          error
+            .message
+            .push_str(&format!(" (expected {ty} for the Python argument)"));
+          explain(error)
+        })?;
+      return self.host_argument(value, expr.span);
+    }
     let value = match input {
       Some(Input::Goo(ty)) => self.expr(expr, Some(ty))?,
       Some(Input::Python(ty)) => {
@@ -769,6 +787,7 @@ impl Builder<'_, '_> {
           .python_input(value, input, expr.span)
           .map_err(explain)?
       }
+      _ if container(expr) => self.expr_at(expr, Hint::PythonLiteral(Literal::Argument), false)?,
       _ => self.expr(expr, None)?,
     };
     self.host_argument(value, expr.span)
@@ -1121,14 +1140,19 @@ impl Builder<'_, '_> {
   }
 
   fn keyword_mapping(&mut self, source: &Expr, span: Span) -> Result<PythonArg> {
-    let value = self.python_argument(source)?;
+    let hint = if matches!(source.value, ExprKind::Dict(_)) || calls::empty_braces(source) {
+      Hint::PythonLiteral(Literal::Keywords)
+    } else {
+      Hint::Value(None)
+    };
+    let value = self.expr_at(source, hint, false)?;
     if value.ty != Ty::Never
       && !value.ty.is_python()
       && !matches!(&value.ty, Ty::Dict(k, _) if **k == Ty::Str)
     {
       return Err(span.error("`**` requires a Python object or a dictionary with string keys"));
     }
-    Ok(value)
+    self.host_argument(value, source.span)
   }
 
   fn expanded_call(

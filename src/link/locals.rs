@@ -13,7 +13,7 @@ macro_rules! input_visitor {
     fn $name(op: &$($access)? Op, visit: &mut dyn FnMut(&$($access)? Reg)) {
       match op {
         Op::Python(op) => match &$($access)? **op {
-          PythonOp::BoxValue(value) => visit(&$($access)? value.reg),
+          PythonOp::BoxValue { value, .. } => visit(&$($access)? value.reg),
           PythonOp::Dictionary { entries, .. } => visit(entries),
           PythonOp::Imported(_) | PythonOp::Subclass { .. } | PythonOp::IterEnd | PythonOp::Positional | PythonOp::Keywords => {}
           PythonOp::CallKeywords { function, mapping } => {

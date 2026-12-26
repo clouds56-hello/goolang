@@ -63,7 +63,8 @@ The [NumPy and Polars example](../examples/numpy_polars.goo) imports
 NumPy as `np` and Polars as `pl`. It
 passes tuples like `("tiny", 128, 0.5)` to `pl::DataFrame`. With
 `orient: "row"` and a list of column names, Polars infers a separate
-type for each column.
+type for each column. The second report builds a frame directly from
+[a dictionary of columns](#build-containers-at-a-python-call).
 
 From the repository root, use an environment with both packages or
 create one with `uv`. Set `GOO_PYTHON` to the environment's interpreter.
@@ -237,6 +238,42 @@ or `-t native` to run an application. For portable integer addition,
 write `fn add(a: int, b: int) -> int { a + b }` and check the package
 with `goo check -t wasm`. See [RFC 0284](../rfcs/0284-unannotated-python-functions.md).
 
+## Build containers at a Python call
+
+Write a list or dictionary directly in the argument to create a Python
+container. Polars can infer a string column, a numeric column and a
+column with missing values independently.
+
+```rust
+use python::polars as pl;
+
+fn readings() -> pl::DataFrame {
+  pl::DataFrame({
+    "site": ["east", "west"],
+    "samples": [2, 4],
+    "mean": [1.5, None],
+  })
+}
+```
+
+Inside a dynamic Python argument, `[]` and `{}` are empty Python
+containers. `None` and `()` both supply Python `None`. These rules
+also apply inside nested literals and at omitted Goo parameter and
+result types. A Python annotation such as `dict[str, Any]` lets the
+values vary and still checks each key.
+
+Writing `let columns = {"site": ["east"], "samples": [2]};` asks for
+a Goo dictionary with one value type. Those two lists have different
+types, so the binding fails. If you want to reuse the columns, import
+`python::builtins as py` and keep the result of
+`py::dict(site: ["east"], samples: [2])`.
+
+Python objects inside a fresh container keep their identity. Stored
+Goo lists inside it are copied. An eligible [shared Goo dictionary](#share-a-goo-dictionary-with-python)
+passed inside a fresh argument to a Python function stays live.
+See [RFC 0308](../rfcs/0308-python-container-literals.md) for the
+rules at omitted annotations.
+
 ## Imports and values
 
 | Goo expression or declaration | Meaning |
@@ -281,9 +318,10 @@ with `goo check -t wasm`. See [RFC 0284](../rfcs/0284-unannotated-python-functio
 - Calls evaluate the callable first, then positional arguments, then
   keyword values in written order. Both hosts preserve the identity of
   Python objects and [shareable Goo dictionaries](#share-a-goo-dictionary-with-python).
-  The native executable converts other Goo containers to snapshots.
-  Bytecode can reuse containers when no conversion is required. Python
-  code must preserve the element types of any Goo lists it receives.
+  Both hosts copy stored mutable Goo lists, sets, bytearrays and
+  memoryviews passed to Python. For example, NumPy's `shuffle` changes
+  a [live Python list](#read-live-python-containers) in place. Passing
+  a stored Goo list gives NumPy a copy, so the Goo list keeps its order.
   Both hosts [remove union tags](#handle-optional-and-union-values).
   Use `py::list([1, 2])` with
   `use python::builtins as py;` to share a mutable Python list.

@@ -34,7 +34,7 @@ pub(crate) fn types(program: &Program, python_source: bool) -> BTreeSet<Ty> {
       PythonOp::Dictionary { ty, .. }
       | PythonOp::Checked { ty, .. }
       | PythonOp::Matches { ty, .. } => include(ty, &mut types),
-      PythonOp::BoxValue(arg)
+      PythonOp::BoxValue { value: arg, .. }
       | PythonOp::Index(_, arg)
       | PythonOp::Contains(_, arg)
       | PythonOp::Identical(_, arg)

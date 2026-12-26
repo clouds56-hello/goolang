@@ -382,7 +382,16 @@ impl<'p> Builder<'p, '_> {
       let selected = hint
         .selected(self, Selector::Field(index), expr)
         .or_else(|| hint.selected(self, Selector::Index, expr));
-      let mut field = self.literal_item(expr, component, selected)?;
+      let mut field = match hint {
+        Hint::PythonLiteral(mode) => {
+          let arg = self.python_literal_item(expr, mode, Column::Value)?;
+          Value {
+            reg: arg.reg,
+            ty: arg.ty,
+          }
+        }
+        _ => self.literal_item(expr, component, selected)?,
+      };
       // A field that always exits can still occupy a typed position.
       if field.ty == Ty::Never
         && let Some(ty) = component.known()
@@ -392,6 +401,9 @@ impl<'p> Builder<'p, '_> {
       fields.push(field.reg);
       size.include(&field.ty, expr.span)?;
       types.push(field.ty);
+    }
+    if matches!(hint, Hint::PythonLiteral(_)) && types.contains(&Ty::Never) {
+      return Ok(Value::never());
     }
     Ok(self.value(Ty::Tuple(types), Op::Pack(fields)))
   }

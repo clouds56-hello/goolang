@@ -26,6 +26,8 @@ mod iterables;
 mod iterators;
 #[path = "python_literal_keys.rs"]
 mod literal_keys;
+#[path = "python_literals.rs"]
+mod literals;
 #[path = "live_containers.rs"]
 mod live_containers;
 #[path = "python_mappings.rs"]

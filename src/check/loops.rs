@@ -36,7 +36,7 @@ impl LoopOutput {
       Hint::Returning(ty) => (Some(PartialHint::Returning), Some(ty)),
       Hint::InferReturn => (Some(PartialHint::InferReturn), None),
       Hint::Ascribe(ty) => (Some(PartialHint::Ascribe), Some(ty)),
-      Hint::With | Hint::Select(..) | Hint::TupleItems(_) => {
+      Hint::With | Hint::Select(..) | Hint::TupleItems(_) | Hint::PythonLiteral(_) => {
         unreachable!("only direct literals receive item hints")
       }
       Hint::Octet => (Some(PartialHint::Octet), None),

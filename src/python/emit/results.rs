@@ -16,13 +16,7 @@ impl Transfer {
     match self {
       Self::FromPython => *ty != Ty::PyObject,
       Self::Key => true,
-      Self::Argument => match ty {
-        Ty::List(_) | Ty::Tuple(_) => ty.parts().any(|part| self.needs_conversion(part)),
-        Ty::Dict(..) => true,
-        Ty::Union(_) => ty.has_python_union(),
-        _ => false,
-      },
-      Self::ToPython => match ty {
+      Self::Argument | Self::ToPython => match ty {
         Ty::List(_) | Ty::Dict(..) | Ty::Set(_, false) | Ty::ByteArray | Ty::MemoryView => true,
         Ty::Union(_) => ty.has_python_union(),
         Ty::Tuple(fields) => fields.iter().any(|field| self.needs_conversion(field)),
@@ -70,10 +64,8 @@ impl Builder {
   }
 
   pub(super) fn python_argument(&mut self, arg: &crate::ir::PythonArg) {
-    if self.contains_shared_dictionary(&arg.ty) {
+    if Transfer::Argument.needs_conversion(&arg.ty) {
       self.shared_argument(arg.reg, &arg.ty);
-    } else if arg.ty.has_python_union() || matches!(arg.ty, Ty::Dict(..)) {
-      self.snapshot(arg.reg, &arg.ty);
     } else {
       self.load(arg.reg);
     }
@@ -94,7 +86,9 @@ impl Builder {
       self.load(value);
     } else if let Ty::Union(members) = ty {
       self.untag(value, members, Transfer::Argument);
-    } else if matches!(ty, Ty::Dict(..)) {
+    } else if !self.contains_shared_dictionary(ty) {
+      // A stored aggregate can hold a list alongside a shared dictionary.
+      // Only the dictionary stays live when converting its sibling fields.
       self.snapshot(value, ty);
     } else {
       // Match the native host's aggregate conversion. Concrete checks
@@ -103,8 +97,12 @@ impl Builder {
     }
   }
 
-  pub(super) fn box_python_value(&mut self, arg: &crate::ir::PythonArg) {
-    if Transfer::ToPython.needs_conversion(&arg.ty) && !arg.ty.boxes_shared_dictionary() {
+  pub(super) fn box_python_value(
+    &mut self,
+    arg: &crate::ir::PythonArg,
+    snapshot_dictionaries: bool,
+  ) {
+    if snapshot_dictionaries && Transfer::ToPython.needs_conversion(&arg.ty) {
       self.snapshot(arg.reg, &arg.ty);
     } else {
       self.python_argument(arg);

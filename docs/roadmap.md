@@ -1206,5 +1206,13 @@ can select a subclass implementation through a base class or `PyObject`
 annotation. Use the [readings example](../site/examples/dispatch.goo)
 to inspect the possible declarations in HIR and follow the branches in MIR.
 
+### 122. Build Python containers at the call site
+
+[Fresh literals](python.md#build-containers-at-a-python-call) let a
+Polars data frame take a dictionary of string and numeric columns,
+including empty columns and missing values. A discovered signature
+such as `dict[str, Any]` checks the keys. Ordinary Goo lists and
+dictionaries keep their element contracts.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

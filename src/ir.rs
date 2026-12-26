@@ -173,8 +173,12 @@ pub enum PythonOp {
     entries: Reg,
     ty: Ty,
   },
-  /// Adapt a Goo value at an unannotated Python parameter or result.
-  BoxValue(PythonArg),
+  /// Box a Goo value, copying mutable fields. A direct dictionary can
+  /// stay live, while a boxed Goo aggregate snapshots its nested tables.
+  BoxValue {
+    value: PythonArg,
+    snapshot_dictionaries: bool,
+  },
   Imported(String),
   Attribute(Reg, String),
   Index(Reg, PythonArg),
@@ -205,8 +209,8 @@ pub enum PythonOp {
     function: Reg,
     mapping: PythonArg,
   },
-  // Expanded calls accumulate Python arguments in source order.
-  // Each extend or merge runs before evaluating the next operand.
+  // Fresh literal containers and expanded calls both accumulate values
+  // in source order. Each insert runs before evaluating the next operand.
   Positional,
   Keywords,
   PushArgument {

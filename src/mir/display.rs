@@ -304,7 +304,11 @@ fn mnemonic(op: &Op) -> String {
 fn python(op: &PythonOp) -> String {
   use PythonOp::*;
   match op {
-    BoxValue(_) => "box".into(),
+    BoxValue {
+      snapshot_dictionaries: true,
+      ..
+    } => "box_snapshot".into(),
+    BoxValue { .. } => "box".into(),
     Dictionary { ty, .. } => format!("dictionary[{ty}]"),
     Imported(name) => format!("import {name:?}"),
     Attribute(_, name) => format!("get_attr {name:?}"),
@@ -325,8 +329,8 @@ fn python(op: &PythonOp) -> String {
     Call { keywords, .. } if keywords.is_empty() => "call".into(),
     Call { keywords, .. } => format!("call{keywords:?}"),
     CallKeywords { .. } => "call_keywords".into(),
-    Positional => "positional".into(),
-    Keywords => "keywords".into(),
+    Positional => "new_list".into(),
+    Keywords => "new_dict".into(),
     PushArgument { expand, .. } => if *expand { "extend" } else { "append" }.into(),
     MergeKeywords { label, .. } => format!("merge_keywords{label:?}"),
     CallExpanded { .. } => "call_expanded".into(),

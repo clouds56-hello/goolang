@@ -1,0 +1,66 @@
+use python::table_api;
+
+fn echo(x) { x }
+
+pub fn dynamic(x) {
+  let out = echo({"a": [1, "two", None, x, (), [], {}], 0: ([], {1: x}, x)});
+  out["columns"] = [x, [true, 2.0]];
+  out
+}
+
+pub fn empty(x) { {} }
+pub fn nothing(x) {}
+pub fn inline(x) { [x, true, 2, {}, []] }
+
+pub fn expanded(f) {
+  f(*[[], 0, "w"], **{"empty": {}, "n": 3, "words": ["v", None]})
+}
+
+pub fn annotated(x) {
+  let row = table_api::by_name({"value": 1, "label": "a", "x": x});
+  table_api::rows([row, {"x": [x, None], "label": [], "n": 2}, {}])
+}
+
+pub fn contracts(x) {
+  let ordered = table_api::ordered(([], x));
+  let keys = table_api::by_key({1: "a", 2: [], 3: x});
+  table_api::nullable([ordered, keys, 0, x])
+}
+
+pub fn events(f, record) {
+  f({record(0): record(1), record(2): record(3), record(0): record(4)})
+}
+
+pub fn interrupted(f, record) -> i32 {
+  f([record(1), (0, { return 7; }), record(2)])
+}
+
+pub fn bad_key(f, record) -> bool {
+  f({[]: record(0), "unreached": record(1)}).#try(TypeError).is_err()
+}
+
+pub fn aliases(edit, obj) {
+  let xs = [1, 2];
+  let d = {"n": 3};
+  edit([xs, d, obj], (xs, d, obj), {"xs": xs, "d": d, "obj": obj});
+  edit(echo([xs, d, obj]), echo((xs, d, obj)), echo({"xs": xs, "d": d, "obj": obj}));
+  (xs, d["n"])
+}
+
+pub fn stored_fields(edit, obj) {
+  let xs = [1, 2];
+  let d = {"n": 3};
+  let row = (xs, d, obj);
+  let rows = [row];
+  edit([row], {"rows": rows});
+  (xs, d["n"])
+}
+
+pub fn protect_storage(edit, live) {
+  let xs = [1, 2];
+  let tags = set([3, 4]);
+  let data: bytearray = b"abc";
+  let view = data.memoryview()[1..];
+  edit(xs, tags, data, view, live);
+  (xs, tags, data, live)
+}

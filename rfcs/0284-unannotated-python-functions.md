@@ -81,8 +81,9 @@ fully typed function for portable arithmetic.
   Goo scalars and tuples in their Python representation. Keep a
   [directly boxed shareable dictionary](0305-shared-python-dictionaries.md)
   live. Snapshot other mutable Goo collections at this boundary.
-  Preserve live Python objects
-  inside them. A Goo unit value becomes `None`. Reject types without
+  Preserve live Python objects inside them. Build [fresh container
+  literals](0308-python-container-literals.md) directly in an omitted
+  slot. A Goo unit value becomes `None`. Reject types without
   a Python representation. Keep Python exceptions and reflected
   operator dispatch intact.
 - Omission requests a Python host without binding a name, reading

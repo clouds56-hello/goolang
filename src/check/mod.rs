@@ -687,6 +687,9 @@ impl<'p, 'a> Builder<'p, 'a> {
       None
     };
     let hint = match context {
+      Hint::Value(Some(Ty::PythonDynamic)) if python::container(expr) => {
+        Hint::PythonLiteral(python::Literal::Boxed)
+      }
       Hint::Value(_) => Hint::Value(literal.or(fields.as_ref())),
       Hint::Shape(ty @ Ty::Dict(..)) => self.lookup_shape(expr, ty),
       // Check a block's declarations first. An overloaded initializer
@@ -750,6 +753,9 @@ impl<'p, 'a> Builder<'p, 'a> {
   fn collection_literal(&mut self, expr: &Expr, hint: Hint<'_>, tail: bool) -> Result<Value> {
     use ExprKind as E;
     let span = expr.span;
+    if let Hint::PythonLiteral(mode) = hint {
+      return self.python_literal(expr, mode);
+    }
     match &expr.value {
       E::List(items) => self.list(items, hint, span),
       E::Tuple(_) => self.tuple(expr, hint),

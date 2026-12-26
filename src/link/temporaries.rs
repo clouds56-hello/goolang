@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 fn fresh(op: &PythonOp) -> bool {
   matches!(
     op,
-    PythonOp::BoxValue(_)
+    PythonOp::BoxValue { .. }
       | PythonOp::Imported(_)
       | PythonOp::Attribute(..)
       | PythonOp::Index(..)
