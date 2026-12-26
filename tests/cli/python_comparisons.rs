@@ -47,12 +47,9 @@ fn masks_require_explicit_truth_and_static_equality_stays_boolean() {
     ("let ok = !(x >= 5);", "expected bool, found PyObject"),
     ("let a = [x] == [x];", "invalid operands for Eq"),
     ("let a = (1, x) != (1, x);", "invalid operands for Eq"),
-    ("x <= [1];", "comparison requires a scalar or PyObject"),
-    ("[1] < x;", "comparison requires a scalar or PyObject"),
-    (
-      "x == bytearray(2);",
-      "comparison requires a scalar or PyObject",
-    ),
+    ("x <= [Box { a: 1 }];", "cannot pass Box directly to Python"),
+    ("Box { a: 1 } < x;", "cannot pass Box directly to Python"),
+    ("if x == [1] {}", "expected bool, found PyObject"),
     ("let bad = 1 < 2 < 3;", "invalid operands for Lt"),
   ] {
     write(

@@ -2,7 +2,7 @@
 
 mod interfaces;
 mod literals;
-pub(super) use literals::{Literal, container};
+pub(super) use literals::{Literal, is_container_literal};
 
 use super::*;
 use crate::ir::{PythonArg, callables};
@@ -194,19 +194,6 @@ pub(super) fn arithmetic(op: Binary, left: &Ty, right: &Ty) -> bool {
   ) && (left.is_python() || right.is_python())
 }
 
-fn operand(value: Value, operation: &str, span: Span) -> Result<PythonArg> {
-  if !value.ty.is_python() && value.ty.scalar().is_none() {
-    return Err(span.error(format!(
-      "Python {operation} requires a scalar or PyObject, found {}",
-      value.ty
-    )));
-  }
-  Ok(PythonArg {
-    reg: value.reg,
-    ty: value.ty,
-  })
-}
-
 impl Builder<'_, '_> {
   pub(super) fn python_presence(&mut self, left: Reg, name: &str) -> Value {
     let none = self.literal(Constant::None);
@@ -265,7 +252,7 @@ impl Builder<'_, '_> {
     if key.ty == Ty::Never {
       return Ok(key);
     }
-    let op = PythonOp::Contains(source.reg, operand(key, "membership", span)?);
+    let op = PythonOp::Contains(source.reg, self.host_argument(key, span)?);
     Ok(self.value(Ty::Bool, Op::Python(Box::new(op))))
   }
 
@@ -279,13 +266,8 @@ impl Builder<'_, '_> {
     if left.ty == Ty::Never || right.ty == Ty::Never {
       return Ok(Value::never());
     }
-    let operation = if op.is_comparison() {
-      "comparison"
-    } else {
-      "arithmetic"
-    };
-    let left = operand(left, operation, span)?;
-    let right = operand(right, operation, span)?;
+    let left = self.host_argument(left, span)?;
+    let right = self.host_argument(right, span)?;
     Ok(self.python_value(PythonOp::Binary(op, left, right)))
   }
 
@@ -787,7 +769,7 @@ impl Builder<'_, '_> {
           .python_input(value, input, expr.span)
           .map_err(explain)?
       }
-      _ if container(expr) => self.expr_at(expr, Hint::PythonLiteral(Literal::Argument), false)?,
+      _ if is_container_literal(expr) => self.python_argument_literal(expr)?,
       _ => self.expr(expr, None)?,
     };
     self.host_argument(value, expr.span)

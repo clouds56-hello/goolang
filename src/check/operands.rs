@@ -237,10 +237,7 @@ impl Builder<'_, '_> {
     };
     let source = related::Preview::new(self).operands(op, left, right, expected);
     if matches!(source, Source::Right) {
-      let (code, b) = self.region(|builder| builder.expr_at(right, column, false))?;
-      let a = self.peer_operand(op, left, &b.ty)?;
-      self.code.extend(code);
-      return self.paired_values(op, a, b, span);
+      return self.operands_from_right(op, left, right, column, span);
     }
     let first = match source {
       Source::Result(ty) => Some(ty),
@@ -252,13 +249,28 @@ impl Builder<'_, '_> {
     } else {
       self.lower_expr(left, column.or(first), false)?
     };
-    let b = if !matches!(source, Source::Neither) || a.ty.key_hint().is_some() {
+    let b = if !matches!(source, Source::Neither) || a.ty.key_hint().is_some() || a.ty.is_python() {
       self.peer_operand(op, right, &a.ty)?
     } else if matches!(op, Binary::Eq | Binary::Ne) {
       self.expr(right, None)?
     } else {
       self.lower_expr(right, Hint::Value(operand_hint(right, expected)), false)?
     };
+    self.paired_values(op, a, b, span)
+  }
+
+  // Defer the instructions, so evaluation still proceeds left to right.
+  pub(super) fn operands_from_right(
+    &mut self,
+    op: Binary,
+    left: &Expr,
+    right: &Expr,
+    hint: Hint<'_>,
+    span: Span,
+  ) -> Result<Value> {
+    let (code, b) = self.region(|builder| builder.expr_at(right, hint, false))?;
+    let a = self.peer_operand(op, left, &b.ty)?;
+    self.code.extend(code);
     self.paired_values(op, a, b, span)
   }
 
@@ -272,6 +284,9 @@ impl Builder<'_, '_> {
   }
 
   fn peer_operand(&mut self, op: Binary, expr: &Expr, other: &Ty) -> Result<Value> {
+    if other.is_python() && python::is_container_literal(expr) {
+      return self.python_argument_literal(expr);
+    }
     if matches!(op, Binary::Eq | Binary::Ne) {
       return self.equality_operand(expr, other);
     }

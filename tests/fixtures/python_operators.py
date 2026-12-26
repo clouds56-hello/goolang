@@ -195,3 +195,73 @@ def release():
 refs = [ref for _ in range(8) for ref in release()]
 gc.collect()
 assert all(ref() is None for ref in refs)
+
+
+class Operands:
+  def __add__(self, value):
+    return value
+
+  def __radd__(self, value):
+    return value
+
+  def __rsub__(self, value):
+    events.append("sub")
+    return value
+
+  def __mul__(self, value):
+    return value
+
+  def __or__(self, value):
+    return value
+
+  def __eq__(self, value):
+    return value
+
+  def __gt__(self, value):
+    return value
+
+  def __contains__(self, value):
+    events.append("contains")
+    return value
+
+operands = Operands()
+assert api.operations(operands, marker) == (
+  [marker, 1, []], [], (1, 2), {"key": marker, "n": 3},
+  [1, 2.5], [marker, 2], True, True,
+)
+
+def observe(n):
+  events.append(n)
+  return n
+
+def receiver():
+  events.append("receiver")
+  return operands
+
+events.clear()
+assert api.reflected_list(observe, receiver) == [1, 2, "item"]
+assert events == [1, 2, "receiver", "sub"]
+events.clear()
+assert api.member_list(observe, receiver) is True
+assert events == [1, 2, "receiver", "contains"]
+
+
+class Edit:
+  def __add__(self, payload):
+    self.table, xs, obj = payload
+    assert obj is marker
+    self.table["a"] = 2
+    xs.append("changed")
+    return marker
+
+  def __eq__(self, d):
+    assert self.table is d
+    d["a"] += 10
+    return marker
+
+  def __contains__(self, xs):
+    assert xs == [1, 2]
+    xs.append("changed")
+    return True
+
+assert api.stored_operands(Edit(), marker) == (marker, marker, True, [1, 2], 12)

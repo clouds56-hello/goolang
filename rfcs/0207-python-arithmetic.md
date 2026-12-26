@@ -47,10 +47,12 @@ tensor, leave the value opaque until a scalar is actually needed.
 - Add Python dispatch for unary `-` and `~` with a `PyObject` operand
   and for binary `+`, `-`, `*`, `/`, `%`, `**`, `<<`, `>>`, `&`,
   `|` and `^` when either operand is a `PyObject`. Include aliases.
-  Both operands must be Python objects or ordinary Goo scalars
-  (`i32`, `int`, `float`, `complex`, `bool`, `str`, `bytes` and
-  `None`). Convert a Goo scalar as for a Python argument. A Goo
-  collection, view or record needs an explicit conversion first.
+  The other operand follows the [Python argument rules](0308-python-container-literals.md).
+  For example, in `[1, 2] - x` a Python array can handle a list
+  through reflected subtraction. Keep Python objects live, unwrap
+  supported union payloads and protect stored Goo collections as
+  for an ordinary call. Reject a Goo record without a Python
+  representation. Goo never guesses a library-specific conversion.
 - Preserve Goo precedence, associativity and existing operand typing.
   A Goo subexpression retains its own arithmetic, including `i32`
   wrapping. An existing Goo `#[protocol(add)]` on the left receiver
@@ -109,6 +111,12 @@ operations and a dedicated matrix product spelling need separate
 designs.
 
 ## Decision and evidence
+
+The NumPy trials in [RFC 0308](0308-python-container-literals.md)
+showed that an array and a list work in `np::add(x, row)` and should
+take the same representations in `x + row`. The Python operator
+chooses the operation and any broadcasting. Static list addition and
+repetition retain their Goo semantics.
 
 The [checker](../src/check/python.rs) keeps Python arithmetic opaque,
 including the result of mixed scalar expressions. Operator results

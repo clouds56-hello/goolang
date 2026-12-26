@@ -421,7 +421,8 @@ impl Builder {
         self.asm.op(Call, 2);
       }
       PythonOp::Contains(source, key) => {
-        self.pair(key.reg, *source);
+        self.python_argument(key);
+        self.load(*source);
         self.asm.op(ContainsOp, 0);
       }
       PythonOp::Identical(base, value) => {
@@ -444,7 +445,8 @@ impl Builder {
         );
       }
       PythonOp::Binary(op, left, right) => {
-        self.pair(left.reg, right.reg);
+        self.python_argument(left);
+        self.python_argument(right);
         if op.is_comparison() {
           // Clear the boolean-result flag. Preserve rich results without
           // invoking __bool__ on a tensor or a user-defined object.

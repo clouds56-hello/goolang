@@ -18,7 +18,7 @@ impl<'a> Literal<'a> {
   // annotation. Keep ambiguous shapes on the ordinary evidence path.
   pub(super) fn annotated(expr: &Expr, target: &'a Ty) -> Option<Self> {
     use ExprKind as E;
-    if !container(expr) {
+    if !is_container_literal(expr) {
       return None;
     }
     context::unique(Some(target), |ty| match expr.value {
@@ -46,7 +46,7 @@ impl<'a> Literal<'a> {
   }
 }
 
-pub(in crate::check) fn container(expr: &Expr) -> bool {
+pub(in crate::check) fn is_container_literal(expr: &Expr) -> bool {
   match &expr.value {
     ExprKind::Tuple(fields) => !fields.is_empty(), // () is None.
     ExprKind::List(_) | ExprKind::Dict(_) => true,
@@ -55,6 +55,10 @@ pub(in crate::check) fn container(expr: &Expr) -> bool {
 }
 
 impl Builder<'_, '_> {
+  pub(in crate::check) fn python_argument_literal(&mut self, expr: &Expr) -> Result<Value> {
+    self.expr_at(expr, Hint::PythonLiteral(Literal::Argument), false)
+  }
+
   pub(in crate::check) fn python_literal_item(
     &mut self,
     expr: &Expr,
@@ -64,7 +68,7 @@ impl Builder<'_, '_> {
     let ty = mode.field(column);
     let nested = match ty {
       Some(target) => Literal::annotated(expr, target),
-      None if container(expr) => Some(match mode {
+      None if is_container_literal(expr) => Some(match mode {
         Literal::Boxed => Literal::Boxed,
         _ => Literal::Argument,
       }),

@@ -739,8 +739,10 @@ hook.
 
 - Unary `-` and `~` accept a Python reference. For `+`, `-`, `*`, `/`, `%`,
   `**`, `<<`, `>>`, `&`, `|` and `^`, use a Python reference on at least
-  one side. The other operand can be another object or a Goo scalar.
-  Use an explicit Python conversion for Goo collections.
+  one side. The other operand follows the [Python argument rules](#build-containers-at-a-python-call).
+  For example, `x + [1, 2.5]` and `[1, 2.5] - x` let a NumPy array
+  `x` apply its broadcasting rules. Goo supplies a list. NumPy
+  chooses the result shape and dtype.
 - Expressions follow [Goo precedence](language.md#operators) and
   evaluate from left to right. A Goo operand keeps its own type
   rules. A Goo [addition method](language.md#protocol-methods) on
@@ -782,8 +784,8 @@ With PyTorch this prints `1.0 0.0 1.0`. See the
 [array and tensor checks](../tests/fixtures/python_masks.py).
 
 - Use `==`, `!=`, `<`, `<=`, `>` or `>=` with a Python object on at
-  least one side. The other operand can be a Goo scalar or a Python
-  object. Python handles subclass priority, reversed comparisons
+  least one side. A comparison such as `x == [1, 2]` uses the same
+  arguments as Python arithmetic. Python handles subclass priority, reversed comparisons
   and errors. Each operand runs once.
 - Convert the result explicitly for a condition. For a scalar,
   `if bool(count > 0) { ... }` asks Python for a truth value.
@@ -896,10 +898,10 @@ through 5, leaving 6 for the call to `next`. A failed search can
 exhaust the iterator. See the [trainer's mask check](../workloads/causal_epoch/src/batch.goo)
 and [optimizer validation](../workloads/causal_epoch/src/optimizer.goo).
 
-- For a `PyObject` source, supply a `PyObject` or a Goo scalar as
-  the key. Convert a collection explicitly, for example
-  `py::tuple([1, 2]) in table`. Python decides whether the key is
-  valid for that object.
+- For a Python source, supply any supported Python argument as
+  the key. For example, `(1, 2) in table` looks up a tuple in a
+  Python dictionary. A list key raises `TypeError`. Python decides
+  whether the key is valid for that object.
 - Python checks the type's `__contains__` and tests its return value
   for truth. It can fall back to iteration or integer indexing.
   Exceptions propagate, including errors from comparisons during a

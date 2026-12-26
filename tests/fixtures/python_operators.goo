@@ -91,3 +91,20 @@ pub fn apply(x: Number, f: Number) -> Number { (x * 2).run(f() + x) }
 pub fn method(x: Number) -> Number { (-x).run(x) }
 pub fn summed(x: Number) -> Number { (x * 2).sum() }
 pub fn inverted(x: Number) -> Number { (~x).sum() }
+
+pub fn reflected_list(left, right) { [left(1), left(2), "item"] - right() }
+pub fn member_list(left, right) -> bool { [left(1), left(2), "item"] in right() }
+pub fn operations(x, item) {
+  (x + [item, 1, []], [] + x, x * (1, 2), x | {"key": item, "n": 3},
+    x == [1, 2.5], [item, 2] < x, [] not in x, contains(x, bytearray(2)))
+}
+
+pub fn stored_operands(api, obj) {
+  let d = {"a": 1};
+  let xs = [1, 2];
+  let maybe: [i32]? = xs;
+  let result = api + (d, xs, obj);
+  let mask = api == d;
+  let found = maybe in api;
+  (result, mask, found, xs, d["a"])
+}

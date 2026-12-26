@@ -111,7 +111,11 @@ impl Builder<'_, '_> {
       _ => operand_hint(right, expected),
     };
     let second_start = self.code.len();
-    let b = self.lower_expr(right, Hint::Value(second), false)?;
+    let b = if a.ty.is_python() && python::is_container_literal(right) {
+      self.python_argument_literal(right)?
+    } else {
+      self.lower_expr(right, Hint::Value(second), false)?
+    };
     if op == Binary::Mul {
       match (&a.ty, &b.ty) {
         (Ty::Tuple(_), Ty::I32 | Ty::Int) => {

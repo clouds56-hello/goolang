@@ -687,7 +687,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       None
     };
     let hint = match context {
-      Hint::Value(Some(Ty::PythonDynamic)) if python::container(expr) => {
+      Hint::Value(Some(Ty::PythonDynamic)) if python::is_container_literal(expr) => {
         Hint::PythonLiteral(python::Literal::Boxed)
       }
       Hint::Value(_) => Hint::Value(literal.or(fields.as_ref())),
@@ -826,6 +826,20 @@ impl<'p, 'a> Builder<'p, 'a> {
         self.tuple(expr, hint)
       }
       E::Binary(Binary::In, lhs, rhs) => self.membership(lhs, rhs, span),
+      E::Binary(Binary::And | Binary::Or, ..) | E::Is(..) => {
+        let (reg, _) = self.boolean(expr)?;
+        Ok(Value { reg, ty: Ty::Bool })
+      }
+      // In a reflected operation the right operand can establish the
+      // Python context for an empty or heterogeneous literal on the left.
+      E::Binary(op, lhs, rhs)
+        if python::is_container_literal(lhs)
+          && related::Preview::new(self)
+            .receiver(rhs)
+            .is_some_and(|ty| ty.is_python()) =>
+      {
+        self.operands_from_right(*op, lhs, rhs, Hint::Value(None), span)
+      }
       E::Binary(
         op @ (Binary::Eq
         | Binary::Ne
@@ -840,10 +854,6 @@ impl<'p, 'a> Builder<'p, 'a> {
         lhs,
         rhs,
       ) => self.paired_expr(*op, lhs, rhs, hint, span),
-      E::Binary(Binary::And | Binary::Or, ..) | E::Is(..) => {
-        let (reg, _) = self.boolean(expr)?;
-        Ok(Value { reg, ty: Ty::Bool })
-      }
       E::Binary(op, lhs, rhs) => self.arithmetic(*op, lhs, rhs, hint, span),
       E::Lambda(params, body) => self.lambda(params, body, hint, span),
       E::If(cond, yes, no) => self.branch(cond, yes, no.as_deref(), hint, tail),

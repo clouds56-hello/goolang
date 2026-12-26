@@ -34,18 +34,18 @@ true true 6
 true true
 ```
 
-A Goo collection is not a Python probe. For example, `[1, 2] in
-batch` is rejected. Convert explicitly if needed, as in
-`py::tuple([1, 2]) in batch`. An unhashable Python key can raise a
-Python exception at run time.
+Python receives `[1, 2] in batch` as a list probe. A Python
+dictionary rejects that list as unhashable. To look up a pair of
+integers, use `(1, 2) in batch`. A Goo record without a Python
+representation is rejected during checking.
 
 ## Rules
 
 - Accept `key in source` when the source is a `PyObject`, including
-  through an alias. Accept `PyObject` probes and the same Goo
-  scalars as [Python arithmetic](0207-python-arithmetic.md). Preserve
-  a Python probe's identity. Use the ordinary Python argument
-  representation for a scalar, including `None`.
+  through an alias. Accept probes that follow the same
+  [Python argument rules](0308-python-container-literals.md) as
+  [Python arithmetic](0207-python-arithmetic.md). Preserve a Python
+  probe's identity.
 - Evaluate each operand once, left to right. An exit or exception
   skips the rest of the expression. Use CPython's containment
   operation on the two resulting objects. Honor special lookup

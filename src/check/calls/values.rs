@@ -187,6 +187,9 @@ impl Builder<'_, '_> {
         Input::Value(value) if matches!(value.ty, Ty::List(_) | Ty::Tuple(_)) => {
           self.equality_operand(expr, input.element(span)?)?
         }
+        Input::Value(value) if value.ty.is_python() && python::is_container_literal(expr) => {
+          self.python_argument_literal(expr)?
+        }
         Input::Value(value) => self.expr(expr, value.ty.key_hint())?,
       },
     };

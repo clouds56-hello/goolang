@@ -53,9 +53,10 @@ scalar. For a mask, choose the reduction explicitly, for example
 
 - For `==`, `!=`, `<`, `<=`, `>` and `>=` with at least one
   `PyObject` operand, use Python rich comparison. The other
-  operand must be a `PyObject` or a Goo scalar supported by
-  [Python arithmetic](0207-python-arithmetic.md), including `None`.
-  Explicitly convert collection operands to Python objects.
+  operand follows the same [Python argument rules](0308-python-container-literals.md)
+  as [Python arithmetic](0207-python-arithmetic.md). For example,
+  `x == [1, 2]` can produce a NumPy mask. Two ordinary Goo lists
+  retain Goo structural equality.
 - Preserve Goo parsing and precedence. Evaluate each operand once,
   left before right. Preserve ordinary control flow and exception
   behavior. Use Python's operation for the exact comparison,

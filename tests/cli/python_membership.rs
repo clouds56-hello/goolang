@@ -91,18 +91,14 @@ fn membership_is_boolean_and_static_probes_keep_their_types() {
     ("x in [x];", "invalid operands for Eq"),
     ("x not in [1];", "invalid operands for Eq"),
     ("x in 1;", "membership requires a collection"),
-    ("[1, 2] in x;", "membership requires a scalar or PyObject"),
+    ("Box { a: 4 } in x;", "cannot pass Box directly to Python"),
     (
-      "(x, x) not in x;",
-      "membership requires a scalar or PyObject",
+      "(x, Box { a: 4 }) not in x;",
+      "cannot pass Box directly to Python",
     ),
     (
-      "contains(x, bytearray(2));",
-      "membership requires a scalar or PyObject",
-    ),
-    (
-      "Box { a: 4 } in x;",
-      "membership requires a scalar or PyObject",
+      "contains(x, [Box { a: 4 }]);",
+      "cannot pass Box directly to Python",
     ),
     ("if key not x {}", "expected `{`"),
   ] {

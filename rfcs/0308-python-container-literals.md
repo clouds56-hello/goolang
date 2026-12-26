@@ -51,6 +51,12 @@ after importing `python::builtins as py`.
   fresh lists, dictionaries and tuples, including arguments supplied
   by `*` and `**`. The same rule applies to Python item writes and to
   omitted Goo parameter and result types under RFC 0284.
+- Python arithmetic and rich comparisons accept the same inputs
+  on either side of an existing Python operand. Membership uses
+  these rules when its source is a Python object. For example,
+  `[1, 2.5] - array` supplies Python with a fresh list. Evaluate
+  each operand once from left to right, including reflected calls.
+  Two Goo operands alone never select a Python operation.
 - In these value positions `[]` and `{}` create empty containers.
   `None` and `()` still mean Python `None`. An empty function body
   still falls through.

@@ -46,6 +46,10 @@ pub(crate) fn types(program: &Program, python_source: bool) -> BTreeSet<Ty> {
         include(&key.ty, &mut types);
         include(&value.ty, &mut types);
       }
+      PythonOp::Binary(_, left, right) => {
+        include(&left.ty, &mut types);
+        include(&right.ty, &mut types);
+      }
       PythonOp::Callback { defaults: args, .. } | PythonOp::Call { args, .. } => {
         for arg in args {
           include(&arg.ty, &mut types);
