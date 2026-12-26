@@ -344,6 +344,22 @@ pub(super) fn keyword_dispatch(
   defaults: Option<&str>,
 ) {
   let count = params.names.len();
+  if count <= params.positional_only {
+    // A plain METH_VARARGS wrapper discards the offending keyword from
+    // its TypeError. Python callers can use that name to retry a call.
+    writeln!(
+      out,
+      "  Py_ssize_t pos = 0;
+  PyObject *key;
+  if (kwargs && PyDict_Next(kwargs, &pos, &key, NULL)) {{
+    if (!PyUnicode_Check(key)) return PyErr_Format(PyExc_TypeError, \"keywords must be strings\");
+    return PyErr_Format(PyExc_TypeError, \"%s() got an unexpected keyword argument '%S'\", {}, key);
+  }}",
+      escape(name.as_bytes())
+    )
+    .unwrap();
+    return;
+  }
   let mut labels: Vec<_> = params
     .names
     .iter()
@@ -390,33 +406,21 @@ impl Conversions {
     .unwrap();
     self.return_value(out, &result, &format!("f{id}(slots[0], slots + 1)"), f);
     let params = crate::python::Parameters::new(f);
-    let named = params.names.len() > params.positional_only;
-    let (extra, cast, flags) = if named {
-      (
-        ", PyObject *kwargs",
-        "(PyCFunction)(void (*)(void))",
-        "METH_VARARGS | METH_KEYWORDS",
-      )
-    } else {
-      ("", "", "METH_VARARGS")
-    };
     writeln!(
       out,
       "}}
-static PyObject *adapter_call_{id}(PyObject *state, PyObject *args{extra}) {{"
+static PyObject *adapter_call_{id}(PyObject *state, PyObject *args, PyObject *kwargs) {{"
     )
     .unwrap();
-    if named {
-      keyword_dispatch(
-        out,
-        &params,
-        "callback",
-        "callback_guard",
-        "state",
-        &format!("adapter_body_{id}"),
-        Some("PyTuple_GET_ITEM(state, 2)"),
-      );
-    }
+    keyword_dispatch(
+      out,
+      &params,
+      "callback",
+      "callback_guard",
+      "state",
+      &format!("adapter_body_{id}"),
+      Some("PyTuple_GET_ITEM(state, 2)"),
+    );
     let doc = if params.names.is_empty() {
       None
     } else {
@@ -427,7 +431,7 @@ static PyObject *adapter_call_{id}(PyObject *state, PyObject *args{extra}) {{"
       out,
       "  return callback_guard(state, args, adapter_body_{id});
 }}
-static PyMethodDef adapter_{id} = {{ \"callback\", {cast}adapter_call_{id}, {flags}, {doc} }};"
+static PyMethodDef adapter_{id} = {{ \"callback\", (PyCFunction)(void (*)(void))adapter_call_{id}, METH_VARARGS | METH_KEYWORDS, {doc} }};"
     )
     .unwrap();
   }

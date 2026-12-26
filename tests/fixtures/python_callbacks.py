@@ -27,6 +27,11 @@ fails(TypeError, add, 1)
 fails(TypeError, add, 1, 2, 3)
 fails(TypeError, add, 1, y=2)
 fails(TypeError, add, 1, **{"$2": 2})
+# A caller can retry without an unsupported option, as Polars does when
+# it supplies return_dtype to a function used by map_batches.
+for function, args in [(add, (1, 2)), (api.addition, ())]:
+  message = fails(TypeError, function, *args, return_dtype=int)
+  assert "unexpected keyword argument 'return_dtype'" in message, message
 assert "argument 2" in fails(TypeError, add, 1, True)
 assert "argument 1" in fails(TypeError, add, 1.0, 0)
 fails(OverflowError, add, 2 ** 31, 1)

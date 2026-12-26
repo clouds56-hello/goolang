@@ -229,7 +229,6 @@ pub(super) fn generate(
     };
     conversions.return_value(out, &result, &format!("f{target}(0, values)"), f);
     out.push_str("}\n");
-    let named = params.names.len() > params.positional_only;
     if f.kernel {
       writeln!(
         out,
@@ -239,37 +238,24 @@ pub(super) fn generate(
       )
       .unwrap();
     }
-    let (cast, flags) = if f.kernel || named {
-      writeln!(
-        out,
-        "static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{"
-      )
-      .unwrap();
-      if f.kernel {
-        writeln!(out, "  if (kwargs && PyDict_GET_SIZE(kwargs)) return kernel_out(module, args, kwargs, {}, kernels_{id}, out_{id});", args.len()).unwrap();
-      } else {
-        python::keyword_dispatch(
-          out,
-          &params,
-          &f.name,
-          "guard",
-          "module",
-          &format!("call_{id}"),
-          None,
-        );
-      }
-      (
-        "(PyCFunction)(void (*)(void))",
-        "METH_VARARGS | METH_KEYWORDS",
-      )
+    writeln!(
+      out,
+      "static PyObject *wrap_{id}(PyObject *module, PyObject *args, PyObject *kwargs) {{"
+    )
+    .unwrap();
+    if f.kernel {
+      writeln!(out, "  if (kwargs && PyDict_GET_SIZE(kwargs)) return kernel_out(module, args, kwargs, {}, kernels_{id}, out_{id});", args.len()).unwrap();
     } else {
-      writeln!(
+      python::keyword_dispatch(
         out,
-        "static PyObject *wrap_{id}(PyObject *module, PyObject *args) {{"
-      )
-      .unwrap();
-      ("", "METH_VARARGS")
-    };
+        &params,
+        &f.name,
+        "guard",
+        "module",
+        &format!("call_{id}"),
+        None,
+      );
+    }
     writeln!(out, "  return guard(module, args, call_{id});\n}}").unwrap();
     let doc = if f.kernel {
       None
@@ -279,7 +265,7 @@ pub(super) fn generate(
     .map_or_else(|| "NULL".to_owned(), |s| escape(s.as_bytes()));
     writeln!(
       methods,
-      "  {{ {}, {cast}wrap_{id}, {flags}, {doc} }},",
+      "  {{ {}, (PyCFunction)(void (*)(void))wrap_{id}, METH_VARARGS | METH_KEYWORDS, {doc} }},",
       escape(f.name.as_bytes())
     )
     .unwrap();
