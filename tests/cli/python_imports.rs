@@ -74,6 +74,19 @@ fn numpy_polars_example_reports() {
 }
 
 #[test]
+#[ignore = "requires NumPy and Polars in the selected CPython environment"]
+fn numpy_polars_reports_from_python() {
+  for target in python_types::hosts() {
+    python_client(
+      target,
+      "numpy_polars",
+      include_str!("../../examples/numpy_polars.goo"),
+      include_str!("../fixtures/numpy_polars_reports.py"),
+    );
+  }
+}
+
+#[test]
 fn python_imports_run_only_when_the_artifact_loads() {
   let temp = tempdir().unwrap();
   let root = temp.path();

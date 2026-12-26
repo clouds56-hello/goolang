@@ -19,11 +19,16 @@ fn main() {
 
 pub fn throughput(batches: pl::DataFrame) -> pl::DataFrame {
   let seconds = pl::col("seconds");
-  let timed = batches.filter(seconds.is_finite(), seconds > 0);
+  let count = pl::col("tokens");
+  let timed = batches.filter(
+    seconds.is_finite(), seconds > 0,
+    count.is_finite(), count >= 0,
+  );
   let tokens: np::ndarray = timed["tokens"].to_numpy();
   let durations: np::ndarray = timed["seconds"].to_numpy();
+  let rates = np::divide(tokens, durations, dtype: np::float64);
   timed
-    .with_columns(pl::Series("tokens_per_second", tokens / durations))
+    .with_columns(pl::Series("tokens_per_second", rates))
     .group_by("model")
     .agg(
       pl::len().alias("batches"),
@@ -34,8 +39,9 @@ pub fn throughput(batches: pl::DataFrame) -> pl::DataFrame {
 
 pub fn rank_by_distance(points: pl::DataFrame, query: np::ndarray) -> pl::DataFrame {
   let vectors = points.select("x", "y").to_numpy();
-  // Subtract the same query from each row, then take one norm per row.
-  let distances = np::linalg.norm(vectors - query, axis: 1);
+  // Promote before subtracting so unsigned coordinates can move left or down.
+  let delta = np::subtract(vectors, query, dtype: np::float64);
+  let distances = np::hypot(delta[.., 0], delta[.., 1]);
   points
     .with_columns(pl::Series("distance", distances))
     .sort(["distance", "name"])
@@ -74,6 +80,14 @@ fn no_timed_batches() {
 }
 
 #[test]
+fn keep_zero_tokens_and_skip_invalid_counts() {
+  let counts = pl::Series("tokens", [None, 0, -1, 96]);
+  let data = batches().with_columns(counts, pl::lit(1.0).alias("seconds"));
+  let rows = throughput(data).rows()$[(str, int, float)];
+  assert(rows == [("base", 1, 0.0), ("tiny", 1, 96.0)]);
+}
+
+#[test]
 fn equal_distances_break_ties_by_name() {
   let ranked = rank_by_distance(points(), np::array([1.0, 1.0]));
   let rows = ranked.head(3).rows()$List<(str, float)>;
@@ -86,4 +100,12 @@ fn equal_distances_break_ties_by_name() {
 fn exact_match_has_zero_distance() {
   let ranked = rank_by_distance(points(), np::array([7.0, 9.0]));
   assert(ranked.row(0)$(str, float) == ("elm", 0.0));
+}
+
+#[test]
+fn unsigned_differences_can_be_negative() {
+  let small = points().with_columns(pl::col("x", "y").cast(pl::UInt8));
+  let query = np::array([7, 9], dtype: np::uint8);
+  let ranked = rank_by_distance(small, query);
+  assert(ranked.row(1)$(str, float) == ("oak", 5.0));
 }

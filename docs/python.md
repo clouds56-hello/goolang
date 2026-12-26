@@ -88,15 +88,18 @@ willow 2.0
 oak 5.0
 ```
 
-`throughput` keeps batches with positive, finite durations. It calls
-`.to_numpy()` on each numeric column, divides the arrays and adds the
-rates back to the table with `pl::Series`. Polars groups the rates by
+`throughput` keeps rows with a positive duration and a nonnegative
+token count. Both must be present and finite. A zero count contributes
+a rate of zero. The function calls `.to_numpy()` on each column, divides
+in `float64` and adds the rates back with `pl::Series`. Polars groups them by
 model. The two `tiny` batches ran at 256 and 96 tokens per second,
 so their median is 176.
 
 `rank_by_distance` passes both coordinate columns to NumPy as a matrix.
-Subtracting the query `[1.0, 1.0]` from each row and calling
-`np::linalg.norm(..., axis: 1)` gives one distance per point. Polars
+`np::subtract(vectors, query, dtype: np::float64)` subtracts the
+query from each row. Choosing the dtype before subtraction avoids
+wraparound when both inputs are unsigned. `np::hypot(delta[.., 0],
+delta[.., 1])` computes a distance from the two columns. Polars
 sorts by distance and then by name, putting `ash` before `willow`.
 
 The first report uses `.iter_rows()$Iterator<(str, int, float)>`.
