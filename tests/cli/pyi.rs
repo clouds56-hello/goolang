@@ -45,6 +45,10 @@ fn run_guide(index: usize, expected: &str) {
 #[test]
 fn guide() {
   run_guide(1, rfc_sample(GUIDE, "text"));
+  let (_, dynamic) = GUIDE
+    .split_once("### Let Python interpret one input")
+    .unwrap();
+  run_guide(3, rfc_sample(dynamic, "text"));
 }
 
 #[test]
@@ -178,6 +182,21 @@ fn reject_invalid_signatures_even_when_unused() {
       "duplicate Python parameter",
     ),
     ("#[pyi] fn lib::a(x: int = 1);", "write `= ...`"),
+    ("#[pyi] fn lib::a(*);", "expected a keyword-only parameter"),
+    (
+      "#[pyi] fn lib::a(x, *,);",
+      "expected a keyword-only parameter",
+    ),
+    (
+      "#[pyi] fn lib::a(*args);",
+      "expected a keyword-only parameter",
+    ),
+    ("#[pyi] fn lib::a(*, x, *, y);", "only one `*` separator"),
+    (
+      "#[pyi] fn lib::a(*, _);",
+      "keyword-only parameter needs a name",
+    ),
+    ("#[pyi] fn lib::a(x, *, x);", "duplicate Python parameter"),
     (
       "#[pyi] fn lib::a(x: int = ..., y: bool);",
       "cannot follow a Python default",
@@ -227,13 +246,16 @@ fn reject_invalid_calls_before_execution() {
   let temp = tempdir().unwrap();
   let root = temp.path();
   let prelude = r#"
-    use python::absent_probe::{Layer, Tensor, size};
+    use python::absent_probe::{Layer, Tensor, size, measure};
+    use python::PyObject;
+    struct Row { count: int }
     #[pyi] impl Layer {
       fn new(width: int) -> Self;
       fn forward(self, x: Tensor, scale: float = ...) -> Tensor;
       #[protocol(call)] fn invoke(self, x: Tensor) -> Tensor;
     }
     #[pyi] fn size(_: int) -> int;
+    #[pyi] fn measure(_, offset = ..., *, reverse: bool = ..., key, obj: PyObject = ...) -> int;
   "#;
   for (expr, error) in [
     ("Layer()", "missing argument `width`"),
@@ -258,6 +280,22 @@ fn reject_invalid_calls_before_execution() {
     ("size()", "missing argument 1"),
     ("size(x: 1)", "unknown keyword `x`"),
     ("size(false)", "expected int, found bool"),
+    ("measure(key: 2)", "missing argument 1"),
+    ("measure([])", "missing argument `key`"),
+    ("measure([], 1, 3, key: 2)", "too many positional arguments"),
+    (
+      "measure([], key: 1, reverse: 3)",
+      "expected bool, found i32",
+    ),
+    (
+      "measure([], key: 1, obj: [3])",
+      "expected PyObject, found [i32]",
+    ),
+    (
+      "measure(Row { count: 1n }, key: 1)",
+      "cannot pass Row directly to Python",
+    ),
+    ("measure([], key: 1, other: 2)", "unknown keyword `other`"),
     ("layer.forward(Tensor())$int + true", "invalid operands"),
   ] {
     write(

@@ -43,6 +43,15 @@ class Layer:
   def dynamic(self):
     return Tensor(0)
 
+  def select(self, columns, limit=10, *, order=None, key):
+    assert columns == ["x", "y"] and limit == 10
+    assert key["empty"] == [] and order == 1
+    return key["value"]
+
+  def __getitem__(self, key):
+    assert key == ("x", 1)
+    return Tensor(17)
+
 
 support.Tensor = Tensor
 support.Layer = Layer
@@ -88,6 +97,11 @@ def fetch(name):
 assert api.order(layer, fetch) == 9
 assert events == ["read", "a", "c", "b", ("c", "b")]
 assert api.expanded(layer, [9], {"c": 10}) == 20
+events.clear()
+assert api.flexible(layer, x, fetch) is x
+assert events == [1]
+reject(api.flexible, layer, "wrong", lambda _: 1)
+assert api.by_key(layer).n == 17
 assert api.recovery(layer, x)
 layer.forward = lambda input: "wrong"
 reject(api.predict, layer, x)

@@ -177,28 +177,7 @@ impl Parser<'_> {
         self.expect(",")?;
       }
     }
-    let mut optional = false;
-    let params = self.comma_list(")", |p| {
-      let name = p.word()?;
-      if name.value == "self" {
-        return Err(name.span.error("`self` belongs first in a Python method"));
-      }
-      p.expect(":")?;
-      let ty = p.ty()?;
-      if p.eat("=") {
-        if !p.eat("...") {
-          return Err(p.span().error("write `= ...` to use the Python default"));
-        }
-        optional = true;
-      } else if optional {
-        return Err(
-          name
-            .span
-            .error("a required parameter cannot follow a Python default"),
-        );
-      }
-      Ok(StubParameter { name, ty, optional })
-    })?;
+    let params = self.python_parameters()?;
     let result = if self.eat("->") {
       self.ty()?
     } else {
@@ -232,6 +211,51 @@ impl Parser<'_> {
       target,
       params,
       result,
+    })
+  }
+
+  fn python_parameters(&mut self) -> Result<Vec<StubParameter>> {
+    let mut keyword_only = false;
+    let mut positional_default = false;
+    self.comma_list(")", |p| {
+      let at = p.span();
+      if p.eat("*") {
+        if keyword_only {
+          return Err(at.error("a Python signature allows only one `*` separator"));
+        }
+        if !p.eat(",") || p.text() == ")" {
+          return Err(at.error("expected a keyword-only parameter after `*,`"));
+        }
+        keyword_only = true;
+      }
+      let name = p.word()?;
+      if name.value == "self" {
+        return Err(name.span.error("`self` belongs first in a Python method"));
+      }
+      if keyword_only && name.value == "_" {
+        return Err(name.span.error("a keyword-only parameter needs a name"));
+      }
+      let ty = p.eat(":").then(|| p.ty()).transpose()?;
+      let optional = p.eat("=");
+      if optional && !p.eat("...") {
+        return Err(p.span().error("write `= ...` to use the Python default"));
+      }
+      if !keyword_only {
+        if positional_default && !optional {
+          return Err(
+            name
+              .span
+              .error("a required parameter cannot follow a Python default"),
+          );
+        }
+        positional_default = optional;
+      }
+      Ok(StubParameter {
+        name,
+        ty,
+        keyword_only,
+        optional,
+      })
     })
   }
 }

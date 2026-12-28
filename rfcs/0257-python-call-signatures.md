@@ -70,6 +70,31 @@ fn main() {
 The second program prints `6`. Calling `layer(x)` still goes through
 the actual Python callable. Python modules can run hooks there.
 
+### Let Python interpret one input
+
+The value passed to `json.dumps` might be a number, a list or a
+dictionary with several kinds of values. Leave `obj` unannotated
+and describe the option and the result precisely.
+
+```rust
+use python::json;
+
+#[pyi]
+fn json::dumps(obj, *, sort_keys: bool = ...) -> str;
+
+fn main() {
+  let text = json::dumps({"tags": [], "id": 3}, sort_keys: true);
+  println(text);
+}
+```
+
+```text
+{"id": 3, "tags": []}
+```
+
+`json::dumps(3, true)` fails during checking. Use
+`json::dumps(3, sort_keys: true)` to supply the keyword-only option.
+
 ## Rules
 
 - `#[pyi]` introduces a signature for an existing Python callable.
@@ -93,9 +118,19 @@ the actual Python callable. Python modules can run hooks there.
   descriptive name does not install a Python attribute. A method
   called `forward` alone implies nothing about invocation.
 - Check ordinary calls for arity, argument types and keyword names.
-  `_` is positional only. `= ...` means that Python supplies a trailing
-  default. Preserve omitted arguments, positionals, keyword labels
-  and written evaluation order. With dynamic `*` or `**` expansion,
+  A parameter without `: Type` accepts the same arguments as a
+  dynamic Python call, including [fresh containers](0308-python-container-literals.md).
+  Its name and position still matter. Explicit parameter types keep
+  their Goo checks, including `PyObject`. An omitted result still
+  discards the return value.
+- `_` is positional only. A single `*` separator requires at least
+  one named parameter after it. Every following parameter is
+  keyword-only. An item read always supplies a positional key.
+  `= ...` leaves a default to Python. Defaults must trail other
+  positional parameters. Required and optional keyword-only
+  parameters can appear in any order.
+- Preserve omitted arguments, positionals, keyword labels and
+  written evaluation order. With dynamic `*` or `**` expansion,
   Python checks the expanded argument list and Goo still checks the
   result. A dynamic reference entering a class parameter receives
   the usual instance check.
@@ -123,6 +158,12 @@ Existing bindings and dynamic imports keep working. Bytecode and
 native Python hosts use the same checks. Wasm rejects the required
 Python imports. The unqualified attribute `#[pyi]` is reserved.
 Existing macros of that name can use a qualified path.
+
+The revision for NumPy shapes and Polars selectors uses the same
+dynamic inputs and keyword checks as discovered Python signatures.
+It applies to `#[pyi]` declarations, including named views. A Goo
+function bound with `fn name(...) = module::member;` still requires
+explicit parameter types and sends its arguments positionally.
 
 ## Verification
 

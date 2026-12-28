@@ -2069,10 +2069,18 @@ runs hooks on the module call.
   to check the constructor arguments. Without `new` the constructor
   still has its class result. Goo can read the parameters from
   `__init__` if available. Otherwise Python checks them.
-- Use `= ...` on a trailing parameter to leave its default to Python.
-  Pass `bias: false` to set it by keyword. A parameter named `_`
-  accepts a positional argument only. With dynamic `*` or `**`
-  expansion, Python checks the argument list.
+- Omit an input type when Python should interpret that argument.
+  For example, `fn reshape(self, _) -> Self;` accepts a dimension,
+  a tuple or a live Python shape. Goo still checks the number of
+  arguments and the result. An explicit `PyObject` input requires
+  an existing Python reference.
+- A parameter named `_` accepts a positional argument only. Put
+  `*` before keyword-only parameters. In
+  `fn to_numpy(self, *, allow_copy: bool = ...) -> Array;` the
+  caller can write `s.to_numpy()` or `s.to_numpy(allow_copy: false)`.
+  Goo rejects `s.to_numpy(false)`. Use `= ...` to leave that default
+  to Python. With dynamic `*` or `**` expansion, Python checks the
+  argument list.
 - A free signature such as `#[pyi] fn math::isqrt(_: int) -> int;`
   describes a member of an imported module. Write
   `#[pyi] fn root(_: int) -> int = math::isqrt;` to give it a local

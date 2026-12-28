@@ -115,7 +115,8 @@ pub(crate) enum StubTarget {
 #[derive(Clone, Debug)]
 pub(crate) struct StubParameter {
   pub name: Ident,
-  pub ty: Type,
+  pub ty: Option<Type>,
+  pub keyword_only: bool,
   pub optional: bool,
 }
 

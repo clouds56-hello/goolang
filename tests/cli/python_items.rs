@@ -38,6 +38,7 @@ fn bad_item_signatures_and_calls_are_rejected() {
       "fn item(self, key: int = ...) -> str;",
       "exactly one required key",
     ),
+    ("fn item(self, *, key) -> str;", "key passed positionally"),
     ("fn item(self, _: int);", "unsupported Python item type"),
     (
       "fn item(self, _: int) -> [int];",

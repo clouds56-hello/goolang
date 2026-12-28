@@ -508,8 +508,10 @@ impl Members {
         .replace(span.at(Arc::new(Callable::declared(env, stub)?)))
         .map(|prior| prior.span),
       StubTarget::GetItem(_) => {
-        if !matches!(stub.params.as_slice(), [key] if !key.optional) {
-          return Err(span.error("a Python `getitem` signature needs exactly one required key"));
+        if !matches!(stub.params.as_slice(), [key] if !key.optional && !key.keyword_only) {
+          return Err(span.error(
+            "a Python `getitem` signature needs exactly one required key passed positionally",
+          ));
         }
         let signature = Callable::declared(env, stub)?;
         if signature.discard || !signature.result.live_python_read() {
@@ -628,15 +630,20 @@ impl Callable {
     )?;
     let mut params = Vec::new();
     for p in &stub.params {
-      let ty = env.ty(&p.ty, &[])?;
-      argument(
-        env.transparent.host_type(&ty, p.ty.span)?.as_ref(),
-        p.ty.span,
-      )?;
+      let ty = if let Some(annotation) = &p.ty {
+        let ty = env.ty(annotation, &[])?;
+        let span = annotation.span;
+        argument(env.transparent.host_type(&ty, span)?.as_ref(), span)?;
+        Input::Goo(ty)
+      } else {
+        Input::Dynamic
+      };
       params.push(Parameter {
         name: p.name.value.clone(),
-        ty: Input::Goo(ty),
-        passing: if p.name.value == "_" {
+        ty,
+        passing: if p.keyword_only {
+          Passing::Keyword
+        } else if p.name.value == "_" {
           Passing::Positional
         } else {
           Passing::Either
