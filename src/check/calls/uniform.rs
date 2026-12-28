@@ -135,7 +135,7 @@ impl<'p> Builder<'p, '_> {
     // member still takes precedence over a lexical function.
     if !python
       && (matches!(base.value, E::Unary(..) | E::Slice(..))
-        || matches!(base.value, E::Binary(op, ..) if op != Binary::Add || !self.env.has_addition))
+        || matches!(base.value, E::Binary(op, ..) if self.env.declared_operator(op).is_none()))
     {
       return Ok(Member::Absent);
     }

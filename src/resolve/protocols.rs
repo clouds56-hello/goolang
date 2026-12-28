@@ -189,8 +189,7 @@ impl<'a> Environment<'a> {
         );
       }
       self.method_names.insert(name);
-      self.has_addition |= name == "add";
-      self.has_comparison |= matches!(name, "lt" | "le" | "gt" | "ge");
+      self.protocol_roles.insert(name);
       self.private_equality |= name == "eq" && !methods[member].public;
     }
     for sig in &self.functions {

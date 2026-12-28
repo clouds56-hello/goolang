@@ -508,7 +508,9 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       E::Binary(Binary::And | Binary::Or | Binary::In, _, _) => Ty::Bool,
       E::Binary(op, left, right) if op.is_comparison() => {
-        if self.builder.env.scopes.python_imports.is_none() && !self.builder.env.has_comparison {
+        if self.builder.env.scopes.python_imports.is_none()
+          && self.builder.env.declared_operator(*op).is_none()
+        {
           return Some(Ty::Bool);
         }
         // A Python comparison can supply the receiver of the next call.
@@ -537,24 +539,16 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             .or_else(|| p.unknown_part())
         };
         let mut a = operand(self, left)?;
-        if *op == Add && self.builder.env.has_addition {
-          // A right-hand list can also be an argument to a user-defined
-          // addition. Wait for an overloaded left operand before inferring
-          // the result shape or excluding a method on that result.
+        if let Some(role) = self.builder.env.declared_operator(*op) {
+          // An overloaded left operand may select a different result
+          // type. A literal on the right cannot decide that on its own.
           if opaque(&a) {
             return None;
           }
-          if let Some(method) = self.builder.env.operator(&a, "add", expr.span).ok()? {
+          if let Some(method) = self.builder.env.operator(&a, role, expr.span).ok()? {
             self.charge(&method.result)?;
             return Some(method.result);
           }
-        }
-        if *op != Add
-          && let Some(role) = op.operator_role()
-          && let Some(method) = self.builder.env.operator(&a, role, expr.span).ok()?
-        {
-          self.charge(&method.result)?;
-          return Some(method.result);
         }
         let b = operand(self, right)?;
         if python::arithmetic(*op, &a, &b) {

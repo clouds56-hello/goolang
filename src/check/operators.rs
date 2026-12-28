@@ -41,6 +41,13 @@ impl Binary {
 }
 
 impl Environment<'_> {
+  // Preserve contextual typing for primitive expressions. Any declared
+  // operator may instead yield a receiver with its own methods.
+  pub(super) fn declared_operator(&self, op: Binary) -> Option<&'static str> {
+    op.operator_role()
+      .filter(|role| self.protocol_roles.contains(role))
+  }
+
   pub(super) fn property(&self, receiver: &Ty, name: &Ident) -> Result<Option<OperatorMethod>> {
     let (Ty::Struct(owner, args) | Ty::Enum(owner, args)) = receiver else {
       return Ok(None);

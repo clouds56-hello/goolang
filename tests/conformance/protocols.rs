@@ -328,3 +328,37 @@ fn main() {
     "xx1.5 3 3 1.5\n",
   );
 }
+
+#[test]
+fn every_binary_protocol_can_return_a_method_receiver() {
+  expect(
+    r#"
+struct Row { x: i32 }
+struct Stats { n: i32 }
+impl Row {
+  #[protocol(mul)]
+  fn scale(self, factor: i32) -> Stats { Stats { n: self.x * factor } }
+  #[protocol(sub)]
+  fn drop(self, offset: i32) -> Stats { Stats { n: self.x - offset } }
+  #[protocol(div)]
+  fn split(self, count: i32) -> Stats { Stats { n: self.x / count } }
+  #[protocol(gt)]
+  fn test(self, min: i32) -> Stats { Stats { n: if self.x > min { 1 } else { 0 } } }
+}
+impl Stats {
+  multi fn sum(self) -> i32 { self.n }
+  multi fn sum(self, axis: i32) -> i32 { self.n + axis }
+  fn show(self) -> i32 { self.n }
+}
+fn show(value: Stats) -> i32 { 0 }
+multi fn row(n: i32) -> Row { print("r"); Row { x: n } }
+multi fn row(n: bool) -> Row { Row { x: 0 } }
+fn main() {
+  let a = Row { x: 6 };
+  println((a * 2).sum(axis: 1), (a - 2).sum(), (a / 2).show(), (a > 5).sum());
+  println((row(2) * 4).sum());
+}
+"#,
+    "13 4 3 1\nr8\n",
+  );
+}

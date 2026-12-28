@@ -100,7 +100,10 @@ and implement the indexing policy in the method.
   `lt`, `le`, `gt` and `ge` may return a value such as a filter
   expression. An `if` condition still needs a boolean. These roles
   govern explicit operators only. Ordering built into sorting or
-  collections keeps its own contract.
+  collections keeps its own contract. Method lookup on an operator
+  result uses the declared return type. For example, in
+  `(x * y).sum(axis: 1)` a result method takes precedence over a
+  lexical function or prelude entry, just as for a named receiver.
 - `#[protocol(setitem)]` takes `self`, a key and a value, with no
   defaults, and returns unit. `a[k] = v` calls the method once. Read
   the receiver, key and value once in that order. A side effect can
