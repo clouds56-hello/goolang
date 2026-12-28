@@ -199,6 +199,7 @@ such as `#[protocol(enter)]`.
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
 | [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo -t python` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
 | [Fit batch times](examples/batch_fit/src/fit.goo) | `goo run examples/batch_fit -t python` | Use [checked NumPy and Polars bindings](docs/python.md#use-the-numpy-and-polars-bindings) to fit the fixed cost per batch and the cost per token |
+| [Native statistics](examples/native_statistics/src/main.goo) | `goo run examples/native_statistics -t native` | [Build the Rust archives](packages/native/README.md) to compare median and fitted throughput using Polars and NumPy's C API |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |
 | [Settings](examples/settings.goo) | `goo run examples/settings.goo` | Search settings in priority order, skipping blank values |
 | [Turnstile](examples/turnstile.goo) | `goo run examples/turnstile.goo` | Trace each passenger count with [expression labels](docs/language.md#expression-labels) |

@@ -1,0 +1,6 @@
+use numpy::arrays::Array;
+
+// Both calls require native-endian float64 arrays. The NumPy C API
+// handles non-contiguous inputs and reports incompatible dimensions.
+pub fn dot(a: Array, b: Array) -> float = native::arrays::numpy_dot_f64;
+pub fn matmul(a: Array, b: Array) -> Array = native::arrays::numpy_matrix_product_f64;

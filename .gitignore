@@ -1,4 +1,5 @@
 /target/
+/packages/native/target/
 /build/
 /examples/**/build/
 /std/build/

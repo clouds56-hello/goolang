@@ -383,3 +383,61 @@ assert refs.identity(x) is x
 "#,
   );
 }
+
+#[test]
+#[ignore = "requires the packages/native release archives, NumPy and Polars"]
+fn native_science_against_python() {
+  let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  let standalone = Command::new(GOO)
+    .current_dir(project)
+    .env("GOO_PYTHON", root.join("absent"))
+    .env("GOO_PYTHON_CONFIG", root.join("absent"))
+    .args(["test", "packages/native/polars", "-t", "native"])
+    .output()
+    .unwrap();
+  assert!(
+    standalone.status.success(),
+    "{}",
+    String::from_utf8_lossy(&standalone.stderr)
+  );
+  assert!(String::from_utf8_lossy(&standalone.stdout).contains("2 passed"));
+  success(project, &["test", "packages/native/numpy", "-t", "native"]);
+  let output = success(
+    project,
+    &["run", "examples/native_statistics", "-t", "native"],
+  );
+  assert_eq!(output, "median 240.0 tokens/s\nfitted 224.0 tokens/s\n");
+  for package in ["numpy", "polars"] {
+    let input = format!("packages/native/{package}");
+    let module = format!("goo_native_{package}.so");
+    success(
+      project,
+      &[
+        "build",
+        &input,
+        "-t",
+        "extension",
+        "-o",
+        root.join(module).to_str().unwrap(),
+      ],
+    );
+  }
+  let client = Command::new(goolang::python::interpreter())
+    .current_dir(root)
+    .args([
+      "-I",
+      "-X",
+      "dev",
+      "-c",
+      include_str!("../fixtures/native_statistics.py"),
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    client.status.success(),
+    "{}",
+    String::from_utf8_lossy(&client.stderr)
+  );
+}

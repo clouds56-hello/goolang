@@ -1222,5 +1222,12 @@ least-squares solver. A [custom binding](python.md#write-a-custom-binding)
 can let Python interpret a shape and still check keyword-only options
 and the return type.
 
+### 124. Call native libraries from Goo
+
+Goo can [link static archives](native.md#call-rust-or-c-from-goo)
+and call C ABI functions in Rust and C++. The
+[native statistics example](native.md#run-native-polars-and-numpy)
+passes Goo lists to Rust Polars and live arrays to NumPy's C API.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

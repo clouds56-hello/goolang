@@ -246,6 +246,11 @@ subscript expects a column name.
 
 ### Write a custom binding
 
+This section binds a Python callable. To link a C ABI symbol from
+Rust or C++, see [native bindings](native.md#call-rust-or-c-from-goo).
+The [native statistics example](native.md#run-native-polars-and-numpy)
+uses both Rust Polars and NumPy's C API.
+
 This standalone file binds NumPy's `eye` and describes two members
 of its result. You can put the declarations in a library and import
 `eye` and `Array` from another Goo package.

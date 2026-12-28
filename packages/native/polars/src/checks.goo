@@ -1,0 +1,17 @@
+use stats::{median, median_rate};
+
+#[test]
+fn median_uses_the_whole_signed_column() {
+  assert(median([-4, 1, 2, -2]) == Result::Ok(-0.5));
+  assert(median([7, 8, 9]) == Result::Ok(8.0));
+  assert(median([]) == Result::Err("no valid rows"));
+}
+
+#[test]
+fn exclude_invalid_batches_before_division() {
+  let tokens = [1, 2, -3, 4, 0];
+  let millis = [1, 4, 2, 0, 1];
+  assert(median_rate(tokens, millis) == Result::Ok(500.0));
+  assert(median_rate([1], [-1]) == Result::Err("no valid rows"));
+  assert(median_rate([1], []) == Result::Err("token and duration columns have different lengths"));
+}

@@ -1,0 +1,20 @@
+fn middle(values: [i32]) -> Result<float, i32> = native::stats::polars_median_i32;
+fn rate(tokens: [i32], millis: [i32]) -> Result<float, i32> = native::stats::polars_median_rate;
+
+fn describe(status: i32) -> str {
+  match status {
+    1 => "token and duration columns have different lengths",
+    2 => "no valid rows",
+    3 => "Polars aggregation failed",
+    _ => "native Polars adapter panicked",
+  }
+}
+
+pub fn median(values: [i32]) -> Result<float, str> {
+  middle(values).map_err(describe)
+}
+
+// Median tokens per second, ignoring negative counts and nonpositive durations.
+pub fn median_rate(tokens: [i32], millis: [i32]) -> Result<float, str> {
+  rate(tokens, millis).map_err(describe)
+}

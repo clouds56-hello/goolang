@@ -157,6 +157,32 @@ and `nm`. Compile position independent code for shared libraries.
 Only link trusted archives. Goo checks the declared types and symbol
 names. The author must check that the external ABI matches.
 
+### Run native Polars and NumPy
+
+The [native statistics example](../examples/native_statistics/src/main.goo)
+compares the median batch rate with a rate fitted to all observations.
+It links two Rust libraries. The [Polars code](../packages/native/polars/src/lib.rs)
+works on integer columns with no interpreter. The
+[NumPy code](../packages/native/numpy/src/lib.rs) calls the array C API
+with live CPython references.
+
+From the repository root, select a [Python environment](python.md#use-numpy-and-polars)
+with NumPy and matching development headers. Build both archives once.
+
+```sh
+PYO3_PYTHON="$GOO_PYTHON" cargo build --locked --release --manifest-path packages/native/Cargo.toml
+goo run examples/native_statistics -t native
+```
+
+```text
+median 240.0 tokens/s
+fitted 224.0 tokens/s
+```
+
+See the [package guide](../packages/native/README.md) to run just
+Polars without installing Python, check array requirements and
+test both implementations against the Python libraries.
+
 ## Call a shared library
 
 Build a package without `main` to produce `build/lib<name>.so`.

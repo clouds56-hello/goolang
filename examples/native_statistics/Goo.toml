@@ -1,0 +1,8 @@
+[package]
+name = "native_statistics"
+version = "0.1.0"
+
+[dependencies]
+numpy = { path = "../../packages/numpy" }
+products = { path = "../../packages/native/numpy" }
+stats = { path = "../../packages/native/polars" }

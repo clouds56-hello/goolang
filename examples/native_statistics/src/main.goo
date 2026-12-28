@@ -1,0 +1,16 @@
+use mod numpy::arrays as np;
+use products::dot;
+use stats::median_rate;
+
+fn main() {
+  let tokens = [64, 128, 240];
+  let millis = [500, 500, 1000];
+  let typical = median_rate(tokens, millis)!;
+
+  // Fit tokens = rate * seconds through the origin.
+  let counts = np::asarray(tokens, dtype: "float64");
+  let times = np::asarray(millis, dtype: "float64");
+  let fitted = 1000.0 * dot(times, counts) / dot(times, times);
+  println(f"median {typical:.1f} tokens/s");
+  println(f"fitted {fitted:.1f} tokens/s");
+}

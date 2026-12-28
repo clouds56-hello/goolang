@@ -1,0 +1,9 @@
+[package]
+name = "goo_native_numpy"
+version = "0.1.0"
+
+[dependencies]
+numpy = { path = "../../numpy" }
+
+[native]
+arrays = "../target/release/libgoo_native_numpy.a"

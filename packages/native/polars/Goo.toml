@@ -1,0 +1,6 @@
+[package]
+name = "goo_native_polars"
+version = "0.1.0"
+
+[native]
+stats = "../target/release/libgoo_native_polars.a"

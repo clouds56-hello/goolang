@@ -176,3 +176,10 @@ duplicate runtime symbols when combining static libraries. Isolating
 each archive allowed the Rust adapters to coexist and kept private
 symbols out of Goo's public C interface. The same-name test binds
 two functions with different machine signatures in separate packages.
+
+The [scientific packages](../packages/native/README.md) exercise both
+paths. Polars ran on Goo lists with the Python interpreter and
+configuration paths set to missing files. The NumPy adapter computed
+products on strided, read-only arrays even when Python overrides
+rejected dispatch. The [comparison tests](../tests/fixtures/native_statistics.py)
+passed on CPython 3.12, 3.13 and 3.14.

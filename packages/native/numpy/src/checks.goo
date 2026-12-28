@@ -1,0 +1,24 @@
+use mod numpy::arrays as np;
+use products::{dot, matmul};
+
+#[test]
+fn arrays_pass_through_without_a_list_conversion() {
+  let x = np::array([1.0, 2.0, 3.0]);
+  assert(dot(x, x) == 14.0);
+  let rows = np::stack([x, np::ones(3)]);
+  let product = matmul(rows, rows.T);
+  assert(product.ndim == 2 && product.shape[1] == 2);
+  assert(float(product[0][1]) == 6.0);
+}
+
+#[test]
+fn rank_dtype_and_shape_errors_use_python_exceptions() {
+  let x = np::ones(3);
+  let rows = np::ones((2, 3));
+  assert(dot(rows, x).#try(TypeError).is_err());
+  assert(dot(x, x.astype("float32")).#try(TypeError).is_err());
+  assert(dot(x, np::ones(2)).#try(ValueError).is_err());
+  assert(matmul(rows, x).#try(TypeError).is_err());
+  assert(matmul(rows, rows).#try(ValueError).is_err());
+  assert(dot(x, x) == 3.0);
+}
