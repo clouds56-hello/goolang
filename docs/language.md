@@ -1913,6 +1913,7 @@ qualified call such as `Reading::label(adjusted)`.
 | `#[protocol(iter)]` | Supply a loop or comprehension | A built-in iterable, a cursor or a Python object |
 | `#[protocol(len)]` | `len(x)` or `x.len()` | `i32` |
 | `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
+| `#[protocol(int)]`, `i32`, `float` | Explicit numeric conversions such as `float(x)` | The named number type |
 | `#[protocol(next)]` | Advance a [lazy cursor](#lazy-iteration) | `Option<(Item, Self)>` |
 | `#[protocol(add)]` | `x + y` and `x += y` | The sum, assignable to `x` for `+=` |
 | `#[protocol(sub)]`, `mul`, `div` | Subtraction, multiplication and division | The operation's result |

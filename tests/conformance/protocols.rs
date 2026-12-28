@@ -304,3 +304,27 @@ fn main() {
     "[1, -2.5]\n[[1], [2.0]]\n[1, 2]\n[3.5, 2.5]\n",
   );
 }
+
+#[test]
+fn numeric_conversions_call_the_declared_receiver_once() {
+  expect(
+    r#"
+enum Amount { Units(i32) }
+impl Amount {
+  #[protocol(i32)]
+  fn units(self) -> i32 { match self { Self::Units(n) => n } }
+  #[protocol(int)]
+  fn whole(self) -> int { int(self.units()) }
+  #[protocol(float)]
+  fn decimal(self) -> float { float(i32(self)) / 2.0 }
+}
+fn sample() -> Amount { print("x"); Amount::Units(3) }
+fn main() {
+  let a = sample().as::<float>();
+  let b = sample();
+  println(a, int(b), i32(b), float(b));
+}
+"#,
+    "xx1.5 3 3 1.5\n",
+  );
+}

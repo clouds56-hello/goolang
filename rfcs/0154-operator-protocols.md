@@ -92,6 +92,10 @@ and implement the indexing policy in the method.
   also works. A stored field with the same name is an error. A type
   may declare several properties. Unannotated method reads still bind
   the receiver without invoking the method.
+- `float`, `int` and `i32` each take only `self` and return the named
+  numeric type. They implement explicit single-argument conversions,
+  including `.as::<float>()`. There are no new implicit conversions or
+  changes to the handling of multiple arguments such as an integer base.
 - `sub`, `mul` and `div` follow the same receiver rules as `add`.
   `lt`, `le`, `gt` and `ge` may return a value such as a filter
   expression. An `if` condition still needs a boolean. These roles

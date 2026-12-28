@@ -86,11 +86,17 @@ pub(super) fn check(
     }
     "len" => Some(Ty::I32),
     "str" => Some(Ty::Str),
+    "float" | "int" | "i32" if sig.params.len() != 1 => {
+      return Err(span.error(format!("protocol `{name}` requires only `self`")));
+    }
+    "float" => Some(Ty::Float),
+    "int" => Some(Ty::Int),
+    "i32" => Some(Ty::I32),
     _ => {
       return Err(
         span
           .error(format!("unknown protocol `{name}`"))
-          .help("Choose `enter`, `exit`, `iter`, `next`, `len`, `str`, `add`, `sub`, `mul`, `div`, `lt`, `le`, `gt`, `ge`, `getitem`, `setitem` or `eq`."),
+          .help("Choose `enter`, `exit`, `iter`, `next`, `len`, `str`, `float`, `int`, `i32`, `add`, `sub`, `mul`, `div`, `lt`, `le`, `gt`, `ge`, `getitem`, `setitem` or `eq`."),
       );
     }
   };

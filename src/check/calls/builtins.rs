@@ -279,6 +279,15 @@ impl Builder<'_, '_> {
     ) {
       return self.convert_display(a, op, span);
     }
+    if let Some(role) = match op {
+      Operation::ToFloat => Some("float"),
+      Operation::ToInt => Some("int"),
+      Operation::ToI32 => Some("i32"),
+      _ => None,
+    } && let Some(method) = self.env.operator(&a.ty, role, span)?
+    {
+      return method.emit(self, vec![a.reg]);
+    }
     if op == Operation::ToBool {
       return self.truth(a, span);
     }

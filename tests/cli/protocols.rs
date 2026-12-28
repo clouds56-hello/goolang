@@ -171,6 +171,14 @@ fn invalid_protocols_are_diagnosed_on_unused_declarations() {
       "must return str",
     ),
     (
+      "#[protocol(float)] fn convert(self) -> str { \"1\" }",
+      "must return float",
+    ),
+    (
+      "#[protocol(i32)] fn convert(self, base: i32 = 10) -> i32 { base }",
+      "requires only `self`",
+    ),
+    (
       "#[protocol(len)] fn count(self) -> int { 1n }",
       "must return i32",
     ),
