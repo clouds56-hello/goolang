@@ -1,0 +1,6 @@
+[package]
+name = "standalone_numpy"
+version = "0.1.0"
+
+[native]
+math = "../target/release/libgoo_science.a"

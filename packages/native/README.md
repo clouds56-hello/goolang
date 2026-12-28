@@ -10,6 +10,10 @@ scientific dependencies out of the compiler build.
 | [Polars](polars/src/stats.goo) | Rust `polars-core` computes medians on Goo columns | A compatible native host |
 | [NumPy](numpy/src/products.goo) | Rust calls the NumPy array C API on live arrays | CPython with NumPy |
 
+For complete Goo applications that construct arrays, fit models
+and run queries without a Python host, see the
+[standalone packages](../standalone/README.md).
+
 ## Run Polars without Python
 
 From the repository root on [supported Linux hosts](../../docs/native.md#call-rust-or-c-from-goo),

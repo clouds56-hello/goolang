@@ -244,6 +244,13 @@ write `let frame: raw::DataFrame = batches;`. Now `frame[0]` uses
 Polars' integer indexing on the same object. The binding's single-key
 subscript expects a column name.
 
+For the common subset, [switch the two package paths](../packages/standalone/README.md#switch-an-existing-application)
+to run the same Goo fit without Python. The standalone implementation
+also exposes [optional PyO3 modules](../packages/standalone/README.md#try-unchanged-python-imports)
+for testing existing Python clients with local `numpy` and `polars`
+imports. Run that experiment in a separate process. The modules lack
+NumPy's binary API.
+
 ### Write a custom binding
 
 This section binds a Python callable. To link a C ABI symbol from

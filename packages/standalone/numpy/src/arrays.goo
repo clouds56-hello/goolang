@@ -1,0 +1,247 @@
+use mod storage as raw;
+
+pub type Array = native::math::free_array;
+pub type Index = i32 | int;
+pub type Shape = Index | [i32] | [int] | (i32, i32) | (i32, i32, i32);
+pub type Number = i32 | int | float;
+pub type Input = Array | [i32] | [int] | [float] | [Number] | [[i32]] | [[int]] | [[float]] | [[Number]];
+pub type Operand = Array | Number;
+
+fn index(n: Index) -> i32 {
+  match n {
+    x: i32 => x,
+    x: int => i32(x),
+  }
+}
+
+fn dimensions(shape: Shape) -> [i32] {
+  match shape {
+    n: i32 => [n],
+    n: int => [i32(n)],
+    ns: [int] => [i32(n) for n in ns],
+    ns: [i32] => ns,
+    pair: (i32, i32) => [pair.0, pair.1],
+    triple: (i32, i32, i32) => [triple.0, triple.1, triple.2],
+  }
+}
+
+fn real(x: Number) -> float {
+  match x {
+    n: i32 => float(n),
+    i: int => float(i),
+    v: float => v,
+  }
+}
+
+fn vector(values: [Number], dtype: str?) -> Array {
+  if values.any(x => x is float) {
+    return raw::floats(values.map(real), dtype.unwrap_or("float64"));
+  }
+  raw::big_integers([str(v) for v in values], dtype.unwrap_or(""))
+}
+
+pub fn asarray(data: Input, dtype: str? = None) -> Array {
+  match data {
+    a: Array => if let Some(d) = dtype { a.astype(d, copy: false) } else { a },
+    xs: [i32] => raw::integers(xs, dtype.unwrap_or("int64")),
+    xs: [int] => raw::big_integers([str(n) for n in xs], dtype.unwrap_or("")),
+    xs: [float] => raw::floats(xs, dtype.unwrap_or("float64")),
+    xs: [Number] => vector(xs, dtype),
+    rows: [[i32]] => stack([raw::integers(row, dtype.unwrap_or("int64")) for row in rows]),
+    rows: [[int]] => stack([raw::big_integers([str(n) for n in row], dtype.unwrap_or("")) for row in rows]),
+    rows: [[float]] => stack([raw::floats(row, dtype.unwrap_or("float64")) for row in rows]),
+    rows: [[Number]] => stack([vector(row, dtype) for row in rows]),
+  }
+}
+
+pub fn array(data: Input, dtype: str? = None) -> Array {
+  if data is Array {
+    if let Some(d) = dtype { return data.astype(d); }
+    return data.copy(order: "K");
+  }
+  asarray(data, dtype)
+}
+
+pub multi fn arange(stop: Index, dtype: str = "int64") -> Array {
+  raw::progression(0, index(stop), 1, dtype)
+}
+
+pub multi fn arange(start: Index, stop: Index, step: Index = 1, dtype: str = "int64") -> Array {
+  raw::progression(index(start), index(stop), index(step), dtype)
+}
+
+pub fn linspace(start: Number, stop: Number, num: i32 = 50, endpoint: bool = true, dtype: str = "float64") -> Array {
+  raw::linspace(real(start), real(stop), num, endpoint, dtype)
+}
+
+pub fn interp(x: Array, xp: Array, fp: Array, left: float? = None, right: float? = None) -> Array {
+  raw::interp(x, xp, fp, left.unwrap_or(0.0), left.is_some(), right.unwrap_or(0.0), right.is_some())
+}
+
+pub fn eye(n: i32, m: i32? = None, k: i32 = 0, dtype: str = "float64") -> Array {
+  raw::eye(n, m.unwrap_or(n), k, dtype)
+}
+
+pub fn zeros(shape: Shape, dtype: str? = None) -> Array {
+  raw::filled(dimensions(shape), 0.0, dtype.unwrap_or("float64"))
+}
+
+pub fn ones(shape: Shape, dtype: str? = None) -> Array {
+  raw::filled(dimensions(shape), 1.0, dtype.unwrap_or("float64"))
+}
+
+pub fn full(shape: Shape, fill_value: Number, dtype: str? = None) -> Array {
+  if fill_value is int {
+    let inferred = if fill_value > 9223372036854775807n { "uint64" } else { "int64" };
+    let out = zeros(shape, dtype: dtype.unwrap_or(inferred));
+    out.fill(fill_value);
+    return out;
+  }
+  let inferred = if fill_value is i32 { "int64" } else { "float64" };
+  raw::filled(dimensions(shape), real(fill_value), dtype.unwrap_or(inferred))
+}
+
+pub fn stack(arrays: [Array], axis: i32 = 0) -> Array {
+  raw::join(arrays, "stack", axis, false)
+}
+
+pub fn concatenate(arrays: [Array], axis: i32? = 0) -> Array {
+  raw::join(arrays, "concat", axis.unwrap_or(0), axis.is_none())
+}
+
+pub fn column_stack(columns: [Array]) -> Array {
+  raw::join(columns, "columns", 1, false)
+}
+
+pub fn dot(a: Array, b: Array) -> float { raw::dot(a, b) }
+pub fn matmul(a: Array, b: Array) -> Array { raw::product(a, b) }
+pub fn shares_memory(a: Array, b: Array) -> bool { raw::shares(a, b) }
+pub fn transpose(a: Array, axes: Shape? = None) -> Array {
+  if let Some(order) = axes { return raw::permute(a, dimensions(order)); }
+  raw::transpose(a)
+}
+
+pub fn allclose(a: Array, b: Array, rtol: float = 1e-5, atol: float = 1e-8, equal_nan: bool = false) -> bool {
+  raw::close(a, b, rtol, atol, equal_nan)
+}
+
+pub fn negative(x: Array) -> Array { raw::unary(x, "negative") }
+pub fn abs(x: Array) -> Array { raw::unary(x, "abs") }
+pub fn square(x: Array) -> Array { raw::unary(x, "square") }
+pub fn sqrt(x: Array) -> Array { raw::unary(x, "sqrt") }
+pub fn exp(x: Array) -> Array { raw::unary(x, "exp") }
+pub fn log(x: Array) -> Array { raw::unary(x, "log") }
+pub fn sin(x: Array) -> Array { raw::unary(x, "sin") }
+pub fn cos(x: Array) -> Array { raw::unary(x, "cos") }
+pub fn tanh(x: Array) -> Array { raw::unary(x, "tanh") }
+
+pub fn reshape(a: Array, shape: Shape, order: str = "C") -> Array { a.reshape(shape, order) }
+pub fn ravel(a: Array, order: str = "C") -> Array { a.ravel(order) }
+
+fn binary(a: Array, b: Operand, op: str) -> Array {
+  match b {
+    other: Array => raw::binary(a, other, op),
+    n: int => raw::integer_scalar(a, str(n), op),
+    i: i32 => raw::scalar(a, float(i), true, op, false),
+    x: float => raw::scalar(a, x, false, op, false),
+  }
+}
+
+pub fn add(a: Array, b: Operand) -> Array { binary(a, b, "add") }
+pub fn subtract(a: Array, b: Operand) -> Array { binary(a, b, "sub") }
+pub fn multiply(a: Array, b: Operand) -> Array { binary(a, b, "mul") }
+pub fn divide(a: Array, b: Operand) -> Array { binary(a, b, "div") }
+pub fn hypot(a: Array, b: Operand) -> Array { binary(a, b, "hypot") }
+
+pub multi fn sum(a: Array) -> float { raw::reduce_all(a, "sum") }
+pub multi fn sum(a: Array, axis: i32) -> Array { raw::reduce(a, "sum", axis) }
+pub multi fn mean(a: Array) -> float { raw::reduce_all(a, "mean") }
+pub multi fn mean(a: Array, axis: i32) -> Array { raw::reduce(a, "mean", axis) }
+
+impl Array {
+  #[property]
+  pub fn shape(self) -> [i32] { [raw::dimension(self, i) for i in 0..self.ndim] }
+
+  #[property]
+  pub fn size(self) -> i32 { raw::size(self) }
+
+  #[property]
+  pub fn ndim(self) -> i32 { raw::ndim(self) }
+
+  #[property]
+  pub fn dtype(self) -> str { raw::dtype(self) }
+
+  #[property]
+  pub fn T(self) -> Self { raw::transpose(self) }
+
+  #[property]
+  pub fn writable(self) -> bool { raw::writable(self) }
+
+  #[protocol(len)]
+  pub fn length(self) -> i32 { raw::dimension(self, 0) }
+
+  #[protocol(getitem)]
+  pub fn item(self, index: Shape) -> float { raw::read(self, dimensions(index)) }
+
+  #[protocol(setitem)]
+  pub fn write(self, index: Shape, value: Number) {
+    if value is int { return raw::write_integer(self, dimensions(index), str(value)); }
+    raw::write(self, dimensions(index), real(value));
+  }
+
+  // Explicit exact reads avoid converting wide integral storage to float.
+  pub fn integer(self, index: Shape) -> int {
+    int(raw::integer(self, dimensions(index)))
+  }
+
+  pub fn row(self, i: i32) -> Self { raw::row(self, i) }
+
+  #[property]
+  pub fn strides(self) -> [i32] { [raw::stride(self, i) for i in 0..self.ndim] }
+
+  pub fn assign(self, other: Self) { raw::assign(self, other); }
+  pub fn fill(self, value: Number) {
+    if value is int { return raw::fill_integer(self, str(value)); }
+    raw::fill(self, real(value));
+  }
+
+  pub fn slice(self, start: i32? = None, stop: i32? = None, step: i32 = 1, axis: i32 = 0) -> Self {
+    raw::slice(self, axis, start.unwrap_or(0), start.is_some(), stop.unwrap_or(0), stop.is_some(), step)
+  }
+
+  pub fn copy(self, order: str = "C") -> Self { raw::copy(self, order) }
+
+  pub fn reshape(self, shape: Shape, order: str = "C") -> Self {
+    raw::reshape(self, dimensions(shape), order)
+  }
+
+  pub fn ravel(self, order: str = "C") -> Self { raw::ravel(self, order) }
+
+  pub fn astype(self, dtype: str, copy: bool = true) -> Self {
+    if !copy && raw::matches_dtype(self, dtype) { return self; }
+    raw::cast(self, dtype)
+  }
+
+  #[protocol(add)]
+  pub fn plus(self, other: Operand) -> Self { binary(self, other, "add") }
+
+  #[protocol(sub)]
+  pub fn minus(self, other: Operand) -> Self { binary(self, other, "sub") }
+
+  #[protocol(mul)]
+  pub fn times(self, other: Operand) -> Self { binary(self, other, "mul") }
+
+  #[protocol(div)]
+  pub fn divided(self, other: Operand) -> Self { binary(self, other, "div") }
+
+  pub multi fn sum(self) -> float { raw::reduce_all(self, "sum") }
+  pub multi fn sum(self, axis: i32) -> Self { raw::reduce(self, "sum", axis) }
+  pub multi fn mean(self) -> float { raw::reduce_all(self, "mean") }
+  pub multi fn mean(self, axis: i32) -> Self { raw::reduce(self, "mean", axis) }
+  pub multi fn min(self) -> float { raw::reduce_all(self, "min") }
+  pub multi fn min(self, axis: i32) -> Self { raw::reduce(self, "min", axis) }
+  pub multi fn max(self) -> float { raw::reduce_all(self, "max") }
+  pub multi fn max(self, axis: i32) -> Self { raw::reduce(self, "max", axis) }
+  pub fn dot(self, other: Self) -> float { raw::dot(self, other) }
+  pub fn matmul(self, other: Self) -> Self { raw::product(self, other) }
+}

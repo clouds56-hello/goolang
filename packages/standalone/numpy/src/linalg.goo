@@ -1,0 +1,19 @@
+use arrays::Array;
+
+type Fit = native::math::free_lstsq;
+
+#[native(status)]
+fn fit(a: Array, b: Array, cutoff: float, auto: bool) -> Fit = native::math::least_squares;
+#[native(status)]
+fn part(result: Fit, i: i32) -> Array = native::math::least_squares_part;
+fn rank(result: Fit) -> i32 = native::math::least_squares_rank;
+
+#[native(status)]
+pub fn solve(a: Array, b: Array) -> Array = native::math::array_solve;
+
+pub type LeastSquares = (Array, Array, i32, Array);
+
+pub fn lstsq(a: Array, b: Array, rcond: float? = None) -> LeastSquares {
+  let result = fit(a, b, rcond.unwrap_or(0.0), rcond.is_none());
+  (part(result, 0), part(result, 1), rank(result), part(result, 2))
+}

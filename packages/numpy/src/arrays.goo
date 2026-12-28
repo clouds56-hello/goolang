@@ -48,3 +48,6 @@ pub fn stack(arrays: [Array], axis: int = 0) -> Array {
 pub fn concatenate(arrays: [Array], axis: int? = 0) -> Array {
   np::concatenate(arrays, axis: axis)$Array
 }
+
+// A vector or matrix retains an array result after element-wise sqrt.
+pub fn sqrt(a: Array) -> Array = np::sqrt;

@@ -1,0 +1,25 @@
+[package]
+name = "goo_science"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+members = ["python"]
+default-members = ["."]
+resolver = "3"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "linalg"] }
+polars = { version = "0.55", default-features = false, features = ["lazy", "parquet", "dtype-u8", "dtype-i128"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+opt-level = 2
+codegen-units = 16

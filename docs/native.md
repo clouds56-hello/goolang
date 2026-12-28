@@ -188,6 +188,29 @@ See the [package guide](../packages/native/README.md) to run just
 Polars without installing Python, check array requirements and
 test both implementations against the Python libraries.
 
+### Run array and data frame programs without Python
+
+The [standalone packages](../packages/standalone/README.md) implement
+array storage and arithmetic in Rust, solve linear systems with faer
+and run queries through Rust Polars. Their default build has no
+Python dependency.
+
+```sh
+cargo build --locked --release --manifest-path packages/standalone/Cargo.toml
+goo run examples/model_neighbors -t native
+```
+
+```text
+medium 0.50
+small 1.00
+```
+
+The [search](../examples/model_neighbors/src/main.goo) scores the
+available models by latency and memory. To run the existing batch fit
+this way, [switch the dependency paths](../packages/standalone/README.md#switch-an-existing-application)
+and keep the same Goo source. Use `allow_copy: false` to require a
+shared read-only buffer when converting a numeric Series.
+
 ## Call a shared library
 
 Build a package without `main` to produce `build/lib<name>.so`.

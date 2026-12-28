@@ -1,0 +1,87 @@
+use frames::{DataFrame, Expr, Series, LazyFrame};
+use numpy::Array;
+
+#[native(status)]
+fn series(name: str, numbers: [float], strings: [str], kinds: [i32], dtype: str) -> Series = native::tables::series_new;
+#[native(status)]
+fn from_array(name: str, values: Array) -> Series = native::tables::series_from_array;
+fn name(s: Series) -> str = native::tables::series_name;
+fn length(s: Series) -> i32 = native::tables::series_len;
+fn null_count(s: Series) -> i32 = native::tables::series_nulls;
+#[native(status)]
+fn kind(s: Series, i: i32) -> i32 = native::tables::series_kind;
+#[native(status)]
+fn number(s: Series, i: i32) -> float = native::tables::series_number;
+#[native(status)]
+fn text(s: Series, i: i32) -> str = native::tables::series_text;
+#[native(status)]
+fn to_numpy(s: Series, writable: bool, allow_copy: bool) -> Array = native::tables::series_to_numpy;
+
+#[native(status)]
+fn frame(columns: [Series], names: [str], has_schema: bool, orient: str, rows: bool, keyed: bool) -> DataFrame = native::tables::frame_new;
+fn width(f: DataFrame) -> i32 = native::tables::frame_width;
+fn height(f: DataFrame) -> i32 = native::tables::frame_height;
+#[native(status)]
+fn column_name(f: DataFrame, i: i32) -> str = native::tables::frame_name;
+#[native(status)]
+fn column(f: DataFrame, key: str) -> Series = native::tables::frame_column;
+#[native(status)]
+fn lazy(f: DataFrame) -> LazyFrame = native::tables::frame_lazy;
+#[native(status)]
+fn matrix(f: DataFrame, order: str, writable: bool, allow_copy: bool) -> Array = native::tables::frame_to_numpy;
+#[native(status)]
+fn write(f: DataFrame, path: str) = native::tables::frame_write;
+
+#[native(status)]
+fn col(name: str) -> Expr = native::tables::expression_column;
+#[native(status)]
+fn count() -> Expr = native::tables::expression_count;
+#[native(status)]
+fn literal(n: float, integer: bool) -> Expr = native::tables::expression_number;
+#[native(status)]
+fn series_expr(s: Series) -> Expr = native::tables::expression_series;
+#[native(status)]
+fn alias(expr: Expr, name: str) -> Expr = native::tables::expression_alias;
+#[native(status)]
+fn unary(expr: Expr, op: str) -> Expr = native::tables::expression_unary;
+#[native(status)]
+fn binary(a: Expr, b: Expr, op: str) -> Expr = native::tables::expression_binary;
+
+#[native(status)]
+fn scan(path: str) -> LazyFrame = native::tables::plan_scan;
+#[native(status)]
+fn select(plan: LazyFrame, columns: [Expr], append: bool) -> LazyFrame = native::tables::plan_select;
+#[native(status)]
+fn filter(plan: LazyFrame, expr: Expr) -> LazyFrame = native::tables::plan_filter;
+#[native(status)]
+fn sort(plan: LazyFrame, by: [str], descending: bool) -> LazyFrame = native::tables::plan_sort;
+#[native(status)]
+fn head(plan: LazyFrame, n: i32) -> LazyFrame = native::tables::plan_head;
+#[native(status)]
+fn aggregate(plan: LazyFrame, by: [Expr], columns: [Expr]) -> LazyFrame = native::tables::plan_aggregate;
+#[native(status)]
+fn collect(plan: LazyFrame, engine: str) -> DataFrame = native::tables::plan_collect;
+
+#[native(status)]
+fn string(value: str) -> Expr = native::tables::expression_text;
+#[native(status)]
+fn join(plan: LazyFrame, other: LazyFrame, keys: [str], how: str) -> LazyFrame = native::tables::plan_join;
+fn equals(a: DataFrame, b: DataFrame, null_equal: bool) -> bool = native::tables::frame_equals;
+
+#[native(status)]
+fn dtype(s: Series) -> str = native::tables::series_dtype;
+#[native(status)]
+fn integer(s: Series, i: i32) -> str = native::tables::series_integer;
+
+#[native(status)]
+fn cast(s: Series, dtype: str) -> Series = native::tables::series_cast;
+#[native(status)]
+fn subtract(a: Series, b: Series) -> Series = native::tables::series_sub;
+#[native(status)]
+fn cast_expr(expr: Expr, dtype: str) -> Expr = native::tables::expression_cast;
+#[native(status)]
+fn concat(frames: [DataFrame], rechunk: bool) -> DataFrame = native::tables::frame_concat;
+#[native(status)]
+fn clear(frame: DataFrame) -> DataFrame = native::tables::frame_clear;
+#[native(status)]
+fn slice(frame: DataFrame, offset: i32, length: i32) -> DataFrame = native::tables::frame_slice;

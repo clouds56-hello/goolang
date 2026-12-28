@@ -1,0 +1,12 @@
+[package]
+name = "goo_science_python"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+goo_science = { path = ".." }
+pyo3 = { version = "0.29", features = ["abi3-py312"] }

@@ -89,6 +89,9 @@ mod python_writes;
 mod random;
 #[path = "cli/shards.rs"]
 mod shards;
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[path = "cli/standalone.rs"]
+mod standalone;
 mod support;
 #[path = "cli/tensors.rs"]
 mod tensors;

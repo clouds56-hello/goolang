@@ -1,0 +1,85 @@
+use arrays::Array;
+
+#[native(status)]
+fn integers(values: [i32], dtype: str) -> Array = native::math::array_integers;
+#[native(status)]
+fn floats(values: [float], dtype: str) -> Array = native::math::array_floats;
+#[native(status)]
+fn progression(start: i32, stop: i32, step: i32, dtype: str) -> Array = native::math::array_range;
+#[native(status)]
+fn filled(shape: [i32], value: float, dtype: str) -> Array = native::math::array_full;
+
+fn ndim(a: Array) -> i32 = native::math::array_ndim;
+fn size(a: Array) -> i32 = native::math::array_size;
+fn dtype(a: Array) -> str = native::math::array_dtype;
+fn writable(a: Array) -> bool = native::math::array_writable;
+fn shares(a: Array, b: Array) -> bool = native::math::array_shares;
+
+#[native(status)]
+fn dimension(a: Array, axis: i32) -> i32 = native::math::array_dim;
+#[native(status)]
+fn read(a: Array, keys: [i32]) -> float = native::math::array_get;
+#[native(status)]
+fn write(a: Array, keys: [i32], value: float) = native::math::array_set;
+#[native(status)]
+fn row(a: Array, i: i32) -> Array = native::math::array_row;
+#[native(status)]
+fn slice(a: Array, axis: i32, start: i32, has_start: bool, stop: i32, has_stop: bool, step: i32) -> Array = native::math::array_slice;
+
+#[native(status)]
+fn transpose(a: Array) -> Array = native::math::array_transpose;
+#[native(status)]
+fn copy(a: Array, order: str) -> Array = native::math::array_copy;
+#[native(status)]
+fn reshape(a: Array, shape: [i32], order: str) -> Array = native::math::array_reshape;
+#[native(status)]
+fn ravel(a: Array, order: str) -> Array = native::math::array_ravel;
+#[native(status)]
+fn matches_dtype(a: Array, dtype: str) -> bool = native::math::array_matches;
+#[native(status)]
+fn cast(a: Array, dtype: str) -> Array = native::math::array_cast;
+
+#[native(status)]
+fn join(data: [Array], mode: str, axis: i32, flatten: bool) -> Array = native::math::array_join;
+#[native(status)]
+fn binary(a: Array, b: Array, op: str) -> Array = native::math::array_binary;
+#[native(status)]
+fn scalar(a: Array, value: float, integer: bool, op: str, reversed: bool) -> Array = native::math::array_scalar;
+#[native(status)]
+fn reduce_all(a: Array, op: str) -> float = native::math::array_reduce_all;
+#[native(status)]
+fn reduce(a: Array, op: str, axis: i32) -> Array = native::math::array_reduce;
+#[native(status)]
+fn dot(a: Array, b: Array) -> float = native::math::vector_dot;
+#[native(status)]
+fn product(a: Array, b: Array) -> Array = native::math::matrix_product;
+
+#[native(status)]
+fn interp(x: Array, xp: Array, fp: Array, left: float, has_left: bool, right: float, has_right: bool) -> Array = native::math::array_interp;
+#[native(status)]
+fn linspace(start: float, stop: float, count: i32, endpoint: bool, dtype: str) -> Array = native::math::array_linspace;
+#[native(status)]
+fn eye(rows: i32, cols: i32, diagonal: i32, dtype: str) -> Array = native::math::array_eye;
+#[native(status)]
+fn unary(a: Array, op: str) -> Array = native::math::array_unary;
+#[native(status)]
+fn permute(a: Array, axes: [i32]) -> Array = native::math::array_permute;
+#[native(status)]
+fn close(a: Array, b: Array, rtol: float, atol: float, equal_nan: bool) -> bool = native::math::array_close;
+#[native(status)]
+fn stride(a: Array, axis: i32) -> i32 = native::math::array_stride;
+#[native(status)]
+fn assign(a: Array, b: Array) = native::math::array_assign;
+#[native(status)]
+fn fill(a: Array, v: float) = native::math::array_fill;
+
+#[native(status)]
+fn big_integers(values: [str], dtype: str) -> Array = native::math::array_big_integers;
+#[native(status)]
+fn integer(a: Array, keys: [i32]) -> str = native::math::array_integer;
+#[native(status)]
+fn write_integer(a: Array, keys: [i32], value: str) = native::math::array_set_integer;
+#[native(status)]
+fn fill_integer(a: Array, value: str) = native::math::array_fill_integer;
+#[native(status)]
+fn integer_scalar(a: Array, value: str, op: str) -> Array = native::math::array_integer_scalar;

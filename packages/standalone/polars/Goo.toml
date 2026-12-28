@@ -1,0 +1,9 @@
+[package]
+name = "standalone_polars"
+version = "0.1.0"
+
+[dependencies]
+numpy = { path = "../numpy" }
+
+[native]
+tables = "../target/release/libgoo_science.a"

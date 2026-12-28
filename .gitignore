@@ -1,5 +1,6 @@
 /target/
 /packages/native/target/
+/packages/standalone/target/
 /build/
 /examples/**/build/
 /std/build/

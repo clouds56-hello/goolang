@@ -1,0 +1,44 @@
+use mod numpy::arrays as np;
+use mod polars::frames as pl;
+
+// A millisecond and four GiB carry the same weight in this search.
+pub fn nearest(models: pl::DataFrame, query: np::Array) -> pl::DataFrame {
+  let candidates = models
+    .filter(pl::col("latency_ms").is_finite())
+    .filter(pl::col("memory_gib").is_finite());
+  let features = candidates.select(["latency_ms", "memory_gib"]).to_numpy();
+  let scale = np::array([1.0, 4.0]);
+  let delta = (features - query) / scale;
+  let distances = np::sqrt((delta * delta).sum(axis: 1));
+  candidates.with_columns(pl::series("distance", distances))
+    .sort(["distance", "name"])
+    .select(["name", "distance"])
+}
+
+fn main() {
+  let models = pl::frame({
+    "name": ["large", "small", "missing", "medium"],
+    "latency_ms": [7.0, 1.0, None, 2.5],
+    "memory_gib": [16.0, 8.0, 8.0, 8.0],
+  });
+  let result = nearest(models, np::array([2.0, 8.0])).head(2);
+  for i in 0..i32(result.height) {
+    let name = str(result["name"][i]);
+    let distance = float(result["distance"][i]);
+    println(f"{name} {distance:.2f}");
+  }
+}
+
+#[test]
+fn ties_use_names_and_missing_values_are_skipped() {
+  let data = pl::frame({
+    "name": ["b", "a", "c"],
+    "latency_ms": [3.0, 2.0, 1.0],
+    "memory_gib": [8.0, 4.0, None],
+  });
+  let query = np::array([2.0, 8.0]);
+  let ranked = nearest(data, query);
+  assert(ranked.height == 2 && str(ranked["name"][0]) == "a");
+  assert(float(ranked["distance"][1]) == 1.0);
+  assert(nearest(data.head(0), query).is_empty());
+}

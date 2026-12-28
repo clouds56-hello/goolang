@@ -5,6 +5,9 @@ Use `use mod polars::frames as pl;` with the
 The selected CPython environment needs Polars and NumPy. Run
 `goo test packages/polars -t python` from the repository root.
 
+For a native executable without Python, use the
+[standalone packages](../standalone/README.md).
+
 | Operation | Result |
 | --- | --- |
 | `pl::frame(data)`, `pl::read_parquet(path)` | A `DataFrame`. For rows, supply `schema` and `orient: "row"` to `frame`. |

@@ -1,0 +1,102 @@
+use mod arrays as np;
+use linalg::{solve, lstsq};
+
+#[test]
+fn strided_views_and_explicit_copies() {
+  let a = np::arange(stop: 12).reshape((3, 4));
+  let even = a.slice(step: 2, axis: 1);
+  let odd = a.slice(1, step: 2, axis: 1);
+  assert(even.shape == [3, 2] && even.strides == [32, 16]);
+  assert(!np::shares_memory(even, odd));
+  assert(np::shares_memory(even, a.T));
+  let flat = even.reshape(-1);
+  flat[-1] = -7;
+  assert(a[2, 2] == -7.0);
+  let copied = even.ravel();
+  copied[0] = 9;
+  assert(a[0, 0] == 0.0 && !np::shares_memory(a, copied));
+  let reversed = a.slice(step: -1);
+  a.assign(reversed);
+  assert(a[0, 0] == 8.0 && a[2, 0] == 0.0);
+  a.row(-1).fill(42);
+  assert(a.T[3, 2] == 42.0);
+}
+
+#[test]
+fn broadcast_and_reduce_across_axes() {
+  let x = np::array([[2, 4, 6], [4, 8, 12]]);
+  let center = np::mean(x, axis: 0);
+  let delta = x - center;
+  let variance = np::square(delta).mean(axis: 0);
+  let scaled = delta / np::sqrt(variance);
+  assert(np::allclose(scaled, np::array([[-1, -1, -1], [1, 1, 1]])));
+  assert(np::sum(x, axis: -1)[0] == 12.0 && x.max() == 12.0);
+  let transposed = np::transpose(x, (1, 0));
+  assert(transposed.shape == [3, 2]);
+  assert(np::allclose(np::matmul(x, np::eye(3)), x));
+  let samples = np::linspace(-1, 1, num: 5);
+  assert(np::dot(samples, samples) == 2.5);
+  assert(np::allclose(np::exp(np::log(samples + 2.0)), samples + 2.0));
+  assert(np::arange(5, -1, -2, dtype: "int32").sum() == 9.0);
+}
+
+#[test]
+fn incompatible_shapes_raise_typed_errors() {
+  let x = np::arange(6);
+  assert(x[6].#try(IndexError).is_err());
+  assert(x.reshape((4, -1)).#try(ValueError).is_err());
+  assert(x.slice(step: 0).#try(ValueError).is_err());
+  assert(np::array([[1, 2], [3]]).#try(ValueError).is_err());
+  assert((x + np::ones(2)).#try(ValueError).is_err());
+  assert(x.astype("complex128").#try(TypeError).is_err());
+  assert(np::arange(0).min().#try(ValueError).is_err());
+  assert(np::zeros((2, 0)).sum(axis: 1).sum() == 0.0);
+}
+
+#[test]
+fn rectangular_and_rank_deficient_fits() {
+  let x = np::array([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]]);
+  let y = np::array([[1, 0], [3, 2], [5, 4]]);
+  let (weights, residuals, rank, singular) = lstsq(x, y);
+  assert(rank == 2 && singular.shape == [2]);
+  assert(residuals.shape == [2] && residuals.max() < 1e-20);
+  assert(np::allclose(np::matmul(x, weights), y));
+  let a = np::array([[1, 1], [2, 2]]);
+  let b = np::array([2, 4]);
+  let (w, r, k, _) = lstsq(a, b);
+  assert(k == 1 && r.size == 0);
+  assert(np::allclose(w, np::ones(2)));
+  assert(solve(a, b).#try(ValueError).is_err());
+}
+
+#[test]
+fn wide_integer_arrays_preserve_one_unit_offsets() {
+  let base = 9223372036854775808n;
+  let x = np::array([base, base + 1n], dtype: "uint64");
+  assert(x.integer(1) == base + 1n);
+  x[0] = base + 5n;
+  let delta = x - base;
+  assert(delta.integer(0) == 5n && delta.integer(1) == 1n);
+  assert(np::full(3, base).integer(0) == base);
+  assert(np::array([-1n], dtype: "uint64").#try(OverflowError).is_err());
+  assert(np::ones(1).integer(0).#try(TypeError).is_err());
+}
+
+#[test]
+fn checked_extents_accept_goo_integers() {
+  let n = 4n;
+  let a = np::arange(stop: n);
+  assert(a.size == 4 && a[n - 1n] == 3.0);
+  assert(np::zeros([2n, n]).size == 8);
+  assert(np::array([-1], dtype: "uint8").#try(OverflowError).is_err());
+}
+
+#[test]
+fn interpolate_over_strided_samples() {
+  let values = np::linspace(-3, 3, num: 7);
+  let knots = np::array([-2, 0, 2]);
+  let samples = np::array([0.0, -1.0, 0.5, -1.0, 1.0]).slice(step: 2);
+  let levels = np::interp(values, knots, samples, left: -1.0);
+  assert(np::allclose(levels, np::array([-1.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0])));
+  assert(np::interp(values, knots, values).#try(ValueError).is_err());
+}

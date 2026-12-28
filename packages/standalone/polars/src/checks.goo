@@ -1,0 +1,96 @@
+use mod frames as pl;
+use mod numpy::arrays as np;
+
+#[test]
+fn group_by_join_and_filter() {
+  let costs = pl::frame({"team": ["blue", "grey", "blue", "red"], "hours": [2, 3, 4, 0]});
+  let rates = pl::frame({"team": ["blue", "red", "grey"], "rate": [10, 4, 5]});
+  let hours = pl::col("hours");
+  let price = (hours * pl::col("rate")).alias("price");
+  let plan = costs.lazy()
+    .filter(hours > 0)
+    .join(rates.lazy(), on: "team", how: "left")
+    .with_columns(price)
+    .group_by("team")
+    .agg([pl::col("price").sum(), pl::len().alias("batches")])
+    .sort("price", descending: true);
+  let result = plan.collect();
+  assert(result.equals(plan.collect(engine: "streaming")));
+  assert(result.shape == (2, 3));
+  assert(str(result["team"][0]) == "blue" && int(result["price"][0]) == 60);
+  let grey = result.filter(pl::col("team").eq("grey"));
+  assert(int(grey["price"][0]) == 15 && int(grey["batches"][0]) == 1);
+  assert(costs.shape == (4, 2));
+}
+
+#[test]
+fn dense_series_retain_their_storage() {
+  let x = np::arange(4);
+  let s = pl::series("n", x);
+  let data = pl::frame([s]);
+  let a = s.to_numpy(allow_copy: false);
+  let b = data.to_numpy(allow_copy: false);
+  assert(!a.writable && np::shares_memory(a, b));
+  assert(a.write(0, 1).#try(ValueError).is_err());
+  assert(s.to_numpy(writable: true, allow_copy: false).#try(ValueError).is_err());
+  let owned = s.to_numpy(writable: true);
+  owned[1] = 9;
+  x[1] = 7;
+  assert(int(s[1]) == 1 && b[1, 0] == 1.0);
+  assert(!np::shares_memory(owned, a));
+}
+
+#[test]
+fn nulls_text_and_failures_are_distinct() {
+  let frame = pl::frame([("λ", 1, None), ("ü", 2, 3.5)], schema: ["id", "i", "f"], orient: "row");
+  assert(frame["f"][0].is_null() && str(frame["id"][1]) == "ü");
+  assert(frame["f"].to_numpy(allow_copy: false).#try(ValueError).is_err());
+  let numbers = frame.select(["i", "f"]).to_numpy(order: "c");
+  assert(numbers[0, 1] != numbers[0, 1]);
+  assert(float(frame["f"][-1]) == 3.5);
+  assert(frame["bad"].#try(KeyError).is_err());
+  assert(frame.lazy().select("bad").collect().#try(KeyError).is_err());
+  assert(frame["id"][2].#try(IndexError).is_err());
+  assert(frame["id"].to_numpy().#try(TypeError).is_err());
+}
+
+#[test]
+fn stored_lists_rows_and_multiple_chunks() {
+  let counts = [1, 2, 3];
+  let labels = ["a", "b", "c"];
+  let labels_column = pl::series("label", labels);
+  assert(str(labels_column[1]) == "b");
+  let data: dict<str, pl::Values> = {"n": counts, "label": labels};
+  let f = pl::frame(data).select(["label", "n"]);
+  let both = pl::concat([f.slice(0, 1), f.slice(1)]);
+  assert(f.equals(both) && f.clear().is_empty());
+  assert(both["n"].to_numpy(allow_copy: false).#try(ValueError).is_err());
+  assert(int(both.row(2)[1]) == 3 && str(both.rows()[1][0]) == "b");
+}
+
+#[test]
+fn integer_distance_is_exact_before_float_conversion() {
+  let origin = 9223372036854775808n;
+  let coordinates = pl::series("x", [origin + 3n, origin], dtype: "UInt64");
+  let center = pl::series("origin", [origin], dtype: "Int128");
+  let delta = coordinates.cast("Int128") - center;
+  let distances = delta.cast("Float64").to_numpy();
+  assert(distances[0] == 3.0 && distances[1] == 0.0);
+  assert(int(coordinates[0]) == origin + 3n);
+  assert(coordinates.dtype == "UInt64");
+  let flags = pl::frame({"visible": [true, false, true]});
+  assert(flags.filter(pl::col("visible")).height == 2);
+}
+
+#[test]
+fn schema_names_reorder_dictionaries_and_rename_series() {
+  let data = pl::frame({"x": [1], "y": [2]}, schema: ["y", "x"]);
+  assert(data.columns == ["y", "x"] && int(data.row(0)[0]) == 2);
+  let renamed = pl::frame([data["x"], data["y"]], schema: ["y", "x"]);
+  assert(int(renamed["y"][0]) == 1 && int(renamed["x"][0]) == 2);
+  assert(pl::frame(schema: ["x", "y"]).shape == (0, 2));
+  assert(pl::frame([(1, 2)], schema: ["x"], orient: "row").#try(ValueError).is_err());
+  assert(pl::frame({"x": [1]}, orient: "bad").#try(ValueError).is_err());
+  let count = data.select(pl::len().alias("len"))["len"].to_numpy(allow_copy: false);
+  assert(count.dtype == "uint32" && count.integer(0) == 1n);
+}

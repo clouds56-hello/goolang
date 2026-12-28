@@ -1,0 +1,7 @@
+[package]
+name = "model_neighbors"
+version = "0.1.0"
+
+[dependencies]
+numpy = { path = "../../packages/standalone/numpy" }
+polars = { path = "../../packages/standalone/polars" }

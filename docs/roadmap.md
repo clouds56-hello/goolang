@@ -1229,5 +1229,14 @@ and call C ABI functions in Rust and C++. The
 [native statistics example](native.md#run-native-polars-and-numpy)
 passes Goo lists to Rust Polars and live arrays to NumPy's C API.
 
+### 125. Run array and frame programs without Python
+
+[Model search](native.md#run-array-and-data-frame-programs-without-python)
+uses native arrays and Rust Polars. The same two packages can
+[run the batch fit](../packages/standalone/README.md#switch-an-existing-application)
+by changing its dependency paths. Existing Python clients can try
+[isolated imports](../packages/standalone/README.md#try-unchanged-python-imports)
+of the supported operations.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.
