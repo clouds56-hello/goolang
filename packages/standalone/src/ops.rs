@@ -1,5 +1,5 @@
 //! Numeric operations use logical row-major order, including on strided views.
-use crate::array::{index, offset, size};
+use crate::array::{Buffer, index, offset, size};
 use crate::{Array, Compare, DType, Error, FloatingPoint, Number, Result};
 
 #[derive(Clone, Copy, Debug)]
@@ -129,16 +129,28 @@ impl Array {
         right[shape.len() - 1 - j] = stride;
       }
     }
-    let values = {
-      let buf = source.data.read().map_err(|_| Error::Internal)?;
-      let buf = buf.dense();
-      (0..size(shape)?)
-        .map(|i| buf.get(offset(i, shape, &right, source.offset)))
-        .collect::<Vec<_>>()
-    };
+    let guard = source.data.read().map_err(|_| Error::Internal)?;
+    let data = guard.dense();
+    let values = (0..size(shape)?).map(|i| data.get(offset(i, shape, &right, source.offset)));
+    let position = |i| offset(i, &self.shape, &self.strides, self.offset);
+    // Stream between distinct allocations when the destination is free.
+    // Never block on a write lock while holding a second array's read lock.
+    if !self.shares_storage(source)
+      && let Ok(mut dst) = self.data.try_write()
+    {
+      for (i, value) in indices.zip(values) {
+        dst.set(position(i), value)?;
+      }
+      return Ok(());
+    }
+    // Overlap and contention need a snapshot. Store it at the destination
+    // element width so a single byte does not become a full Number.
+    let snapshot = Buffer::from_iter(self.dtype, values);
+    drop(guard);
+    let data = snapshot.dense();
     let mut dst = self.data.write().map_err(|_| Error::Internal)?;
-    for (i, value) in indices.zip(values) {
-      dst.set(offset(i, &self.shape, &self.strides, self.offset), value)?;
+    for (j, i) in indices.enumerate() {
+      dst.set(position(i), data.get(j))?;
     }
     Ok(())
   }
@@ -248,7 +260,7 @@ impl Array {
       let total = arrays.iter().try_fold(0usize, |s, a| {
         s.checked_add(a.size()).ok_or(Error::Overflow)
       })?;
-      return Self::from_numbers(vec![total], dtype, arrays.iter().flat_map(|x| x.numbers()));
+      return Self::join_blocks(arrays, vec![total], dtype, 1);
     }
     let dims = |a: &Array| match how {
       Join::Columns if a.ndim() < 2 => vec![a.size(), 1],
@@ -280,23 +292,36 @@ impl Array {
         .checked_add(sizes[axis])
         .ok_or(Error::Overflow)?;
     }
+    let outer = size(&shape[..axis])?;
+    Self::join_blocks(arrays, shape, dtype, outer)
+  }
+
+  // Each input contributes one contiguous run per outer block, even when
+  // the source is a view. Hold a single read guard per input and interleave
+  // the runs directly into the final typed allocation.
+  fn join_blocks(arrays: &[&Self], shape: Vec<usize>, dtype: DType, outer: usize) -> Result<Self> {
     let count = size(&shape)?;
-    if count == 0 {
-      return Self::from_numbers(shape, dtype, []);
-    }
-    let outer: usize = shape[..axis].iter().product();
-    let mut out = Vec::with_capacity(count);
-    for block in 0..outer {
+    let mut out = Buffer::zeros(dtype, count);
+    if count != 0 {
+      let stride = count / outer;
+      let mut start = 0;
       for a in arrays {
-        let len = a.size() / outer;
-        let buf = a.data.read().map_err(|_| Error::Internal)?;
-        let buf = buf.dense();
-        for i in block * len..(block + 1) * len {
-          out.push(buf.get(offset(i, &a.shape, &a.strides, a.offset)));
+        let width = a.size() / outer;
+        if width == 0 {
+          continue;
         }
+        let data = a.data.read().map_err(|_| Error::Internal)?;
+        let mut values = a.values(data.dense());
+        for row in 0..outer {
+          let base = row * stride + start;
+          for (j, value) in values.by_ref().take(width).enumerate() {
+            out.set(base + j, value)?;
+          }
+        }
+        start += width;
       }
     }
-    Self::from_numbers(shape, dtype, out)
+    Ok(Self::owned(shape, dtype, out))
   }
 
   pub fn reduce(&self, op: Reduction, axis: Option<i32>) -> Result<Self> {

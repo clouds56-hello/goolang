@@ -119,3 +119,26 @@ fn masked_assignment_reads_each_aliased_source_before_writing() {
   assert_eq!(flags.numbers(), [Bool(false); 3]);
   assert_eq!(x.masked(&flags).unwrap().shape(), &[0]);
 }
+
+#[test]
+fn joins_interleave_mixed_width_runs_without_changing_view_order() {
+  use goo_science::Join;
+  let x = range(12).reshape(&[3, 4], "C").unwrap();
+  let rev = x.slice(1, None, None, -2).unwrap();
+  let first = x.slice(1, None, Some(1), 1).unwrap();
+  let empty = x.slice(1, None, Some(0), 1).unwrap();
+  let joined = Array::join(&[&first, &empty, &rev], Join::Concatenate, Some(1)).unwrap();
+  assert_eq!(joined.shape(), &[3, 3]);
+  assert_eq!(joined.numbers(), [0, 3, 1, 4, 7, 5, 8, 11, 9].map(Int));
+  let flat = Array::join(&[&first, &empty, &rev], Join::Concatenate, None).unwrap();
+  assert_eq!(flat.numbers(), [0, 4, 8, 3, 1, 7, 5, 11, 9].map(Int));
+  let float = rev.astype(DType::F32, true).unwrap();
+  let stacked = Array::join(&[&rev, &float], Join::Stack, Some(-1)).unwrap();
+  assert_eq!(stacked.shape(), &[3, 2, 2]);
+  assert_eq!(stacked.get(&[2, 1, 1]).unwrap(), Float(9.));
+  assert!(!stacked.shares_memory(&x));
+  let zero = Array::full(&[3, 2], Float(-0.), DType::F64).unwrap();
+  assert!(zero.get(&[0, 1]).unwrap().float().is_sign_negative());
+  zero.assign(&first).unwrap();
+  assert_eq!(zero.numbers(), [0., 0., 4., 4., 8., 8.].map(Float));
+}

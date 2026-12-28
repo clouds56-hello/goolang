@@ -193,7 +193,20 @@ impl Dense<'_> {
 }
 
 impl Buffer {
-  fn from_iter(dtype: DType, values: impl Iterator<Item = Number>) -> Self {
+  pub(crate) fn zeros(dtype: DType, count: usize) -> Self {
+    match dtype {
+      DType::Bool => Self::Bool(vec![false; count]),
+      DType::U8 => Self::U8(vec![0; count]),
+      DType::U32 => Self::U32(vec![0; count]),
+      DType::U64 => Self::U64(vec![0; count]),
+      DType::I32 => Self::I32(vec![0; count]),
+      DType::I64 => Self::I64(vec![0; count]),
+      DType::F32 => Self::F32(vec![0.; count]),
+      DType::F64 => Self::F64(vec![0.; count]),
+    }
+  }
+
+  pub(crate) fn from_iter(dtype: DType, values: impl Iterator<Item = Number>) -> Self {
     match dtype {
       DType::I32 => Self::I32(values.map(|v| v.int() as i32).collect()),
       DType::I64 => Self::I64(values.map(|v| v.int() as i64).collect()),
@@ -397,6 +410,9 @@ impl Array {
     dtype.validate(fill)?;
     let shape = dimensions(shape, None)?;
     let n = size(&shape)?;
+    if fill.float().to_bits() == 0 {
+      return Ok(Self::owned(shape, dtype, Buffer::zeros(dtype, n)));
+    }
     Self::from_numbers(shape, dtype, std::iter::repeat_n(fill, n))
   }
 
