@@ -1,0 +1,7 @@
+[package]
+name = "batch_fit"
+version = "0.1.0"
+
+[dependencies]
+numpy = { path = "../../packages/numpy" }
+polars = { path = "../../packages/polars" }

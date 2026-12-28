@@ -1214,5 +1214,13 @@ including empty columns and missing values. A discovered signature
 such as `dict[str, Any]` checks the keys. Ordinary Goo lists and
 dictionaries keep their element contracts.
 
+### 123. Share NumPy and Polars bindings between packages
+
+The [batch fit example](python.md#use-the-numpy-and-polars-bindings)
+filters a Polars lazy query and passes the resulting columns to NumPy's
+least-squares solver. A [custom binding](python.md#write-a-custom-binding)
+can let Python interpret a shape and still check keyword-only options
+and the return type.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

@@ -1,0 +1,12 @@
+use arrays::Array;
+use python::numpy::{integer, linalg};
+
+pub fn solve(a: Array, b: Array) -> Array = linalg::solve;
+
+// Coefficients, residuals, rank and singular values. Rank is a NumPy scalar.
+pub type LeastSquares = (Array, Array, integer, Array);
+
+#[python(defaults)]
+pub fn lstsq(a: Array, b: Array, rcond: float? = None) -> LeastSquares {
+  linalg::lstsq(a, b, rcond: rcond)$LeastSquares
+}

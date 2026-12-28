@@ -1,0 +1,50 @@
+use python::numpy as np;
+use python::collections::abc::Sequence;
+
+// The view checks the class. NumPy owns the array, its shape and its strides.
+#[pyi]
+pub type Array: np::ndarray {
+  ndim: int;
+  size: int;
+  shape: Sequence<int>;
+  dtype: np::dtype;
+  T: Self;
+  fn copy(self, order: str = ...) -> Self;
+  fn ravel(self, order: str = ...) -> Self;
+  fn reshape(self, _, *, order: str = ...) -> Self;
+  fn astype(self, dtype, *, copy: bool = ...) -> Self;
+}
+
+#[python(defaults)]
+pub fn array(data, dtype = None) -> Array {
+  np::array(data, dtype: dtype)$Array
+}
+
+#[python(defaults)]
+pub fn asarray(data, dtype = None) -> Array {
+  np::asarray(data, dtype: dtype)$Array
+}
+
+pub fn arange(stop: int) -> Array = np::arange;
+
+#[python(defaults)]
+pub fn ones(shape, dtype = None) -> Array {
+  np::ones(shape, dtype: dtype)$Array
+}
+
+#[python(defaults)]
+pub fn zeros(shape, dtype = None) -> Array {
+  np::zeros(shape, dtype: dtype)$Array
+}
+
+pub fn column_stack(columns: [Array]) -> Array = np::column_stack;
+
+#[python(defaults)]
+pub fn stack(arrays: [Array], axis: int = 0) -> Array {
+  np::stack(arrays, axis: axis)$Array
+}
+
+#[python(defaults)]
+pub fn concatenate(arrays: [Array], axis: int? = 0) -> Array {
+  np::concatenate(arrays, axis: axis)$Array
+}

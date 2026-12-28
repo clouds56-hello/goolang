@@ -1,0 +1,6 @@
+[package]
+name = "goo_numpy"
+version = "0.1.0"
+
+[python]
+requires = ["numpy"]

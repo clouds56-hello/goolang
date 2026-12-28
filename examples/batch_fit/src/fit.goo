@@ -1,0 +1,28 @@
+use mod numpy::arrays as np;
+use numpy::linalg::lstsq;
+use mod polars::frames as pl;
+
+// Fit seconds = overhead + seconds_per_token * tokens.
+pub fn fit(batches: pl::LazyFrame) -> Result<np::Array, str> {
+  let tokens = pl::col("tokens");
+  let seconds = pl::col("seconds");
+  let clean = batches
+    .select(["tokens", "seconds"])
+    .filter(tokens.is_finite())
+    .filter(seconds.is_finite())
+    .filter(tokens >= 0)
+    .filter(seconds > 0)
+    .collect();
+  if clean.height < 2 {
+    return Result::Err("expected at least two valid batches");
+  }
+
+  let x = clean["tokens"].to_numpy();
+  let y = clean["seconds"].to_numpy();
+  let design = np::column_stack([np::ones(x.size), x]);
+  let (weights, _, rank, _) = lstsq(design, y);
+  if int(rank) < 2 {
+    return Result::Err("token counts cannot determine both coefficients");
+  }
+  weights
+}

@@ -1,0 +1,46 @@
+use fit::fit;
+use mod numpy::arrays as np;
+use mod polars::frames as pl;
+use python::{numpy, polars, PyObject};
+
+// Lists distinguish a statically inferred view from a dynamic Python result.
+multi fn typed(_: [np::Array]) -> bool { true }
+multi fn typed(_: [pl::DataFrame]) -> bool { true }
+multi fn typed(_: [pl::LazyFrame]) -> bool { true }
+multi fn typed(_: [pl::Series]) -> bool { true }
+multi fn typed(_: [pl::Expr]) -> bool { true }
+multi fn typed(_: [PyObject]) -> bool { false }
+
+pub fn views(array: numpy::ndarray, frame: polars::DataFrame) -> (np::Array, pl::DataFrame) {
+  (array$np::Array, frame$pl::DataFrame)
+}
+
+pub fn column(frame: pl::DataFrame) -> (pl::Series, np::Array) {
+  let series = frame["tokens"];
+  let values = series.to_numpy(allow_copy: false);
+  assert(typed([series]) && typed([values]));
+  (series, values)
+}
+
+pub fn reshape(values: np::Array) -> np::Array {
+  let result = values.reshape(values.shape);
+  assert(typed([result]));
+  result
+}
+
+pub fn ordered(frame: pl::DataFrame) -> pl::DataFrame {
+  let x = pl::col("tokens");
+  let view = frame.select(frame.columns);
+  let plan = view.lazy().filter(x.is_not_null())
+    .with_columns(x.alias("count")).sort("count", descending: true);
+  let data = plan.collect();
+  assert(typed([x]) && typed([view]) && typed([plan]) && typed([data]));
+  data
+}
+
+pub fn from_file(frame: pl::DataFrame, path: str) -> Result<(pl::DataFrame, np::Array), str> {
+  frame.write_parquet(path);
+  let plan = pl::scan_parquet(path);
+  let weights = fit(plan)!;
+  (pl::read_parquet(path), weights)
+}

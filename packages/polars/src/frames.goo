@@ -1,0 +1,65 @@
+use numpy::Array;
+use python::{List, polars as pl};
+
+#[pyi]
+pub type Series: pl::Series {
+  name: str;
+  fn len(self) -> int;
+  fn null_count(self) -> int;
+  fn to_numpy(self, *, writable: bool = ..., allow_copy: bool = ...) -> Array;
+}
+
+#[pyi]
+pub type Expr: pl::Expr {
+  fn alias(self, name: str) -> Self;
+  fn is_finite(self) -> Self;
+  fn is_not_null(self) -> Self;
+  fn sum(self) -> Self;
+  fn mean(self) -> Self;
+}
+
+#[pyi]
+pub type DataFrame: pl::DataFrame {
+  height: int;
+  width: int;
+  shape: (int, int);
+  columns: List<str>;
+
+  #[protocol(getitem)]
+  fn column(self, _: str) -> Series;
+
+  fn get_column(self, name: str) -> Series;
+  fn lazy(self) -> LazyFrame;
+  fn head(self, n: int = ...) -> Self;
+  fn is_empty(self) -> bool;
+  fn select(self, _) -> Self;
+  fn filter(self, _: Expr) -> Self;
+  fn with_columns(self, _) -> Self;
+  fn sort(self, by, *, descending: bool = ...) -> Self;
+  fn to_numpy(self, *, order: str = ..., writable: bool = ..., allow_copy: bool = ...) -> Array;
+  fn write_parquet(self, file: str);
+}
+
+#[pyi]
+pub type LazyFrame: pl::LazyFrame {
+  fn head(self, n: int = ...) -> Self;
+  fn select(self, _) -> Self;
+  fn filter(self, _: Expr) -> Self;
+  fn with_columns(self, _) -> Self;
+  fn sort(self, by, *, descending: bool = ...) -> Self;
+  fn collect(self, *, engine: str = ...) -> DataFrame;
+}
+
+#[python(defaults)]
+pub fn frame(data = None, schema = None, orient: str? = None) -> DataFrame {
+  pl::DataFrame(data, schema: schema, orient: orient)$DataFrame
+}
+
+#[python(defaults)]
+pub fn series(name: str, values, dtype = None) -> Series {
+  pl::Series(name, values, dtype: dtype)$Series
+}
+
+pub fn col(name: str) -> Expr = pl::col;
+pub fn read_parquet(source: str) -> DataFrame = pl::read_parquet;
+pub fn scan_parquet(source: str) -> LazyFrame = pl::scan_parquet;

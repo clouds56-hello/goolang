@@ -1,0 +1,36 @@
+use mod frames as pl;
+
+#[test]
+fn rows_and_named_columns() {
+  let f = pl::frame([("east", 4), ("west", 3)], schema: ["site", "n"], orient: "row");
+  assert(f.height == 2 && f.width == 2 && f.columns[1] == "n");
+  assert(f["site"].name == "site" && f.get_column("n").len() == 2);
+  assert(f.head(1).shape == (1, 2));
+  assert(pl::frame().is_empty());
+}
+
+#[test]
+fn projections_accept_live_names_and_stored_expressions() {
+  let data = pl::frame({"score": [1.0, None, 3.0], "name": ["a", "b", "c"]});
+  let x = pl::col("score");
+  let names = ["name", "score"];
+  let selected = data.lazy().select(names).filter(x.is_not_null())
+    .sort("score", descending: true).head(2).collect(engine: "streaming");
+  assert(selected.select(selected.columns).height == 2);
+  let exprs = [x.sum().alias("total"), x.mean().alias("avg")];
+  let stats = selected.select(exprs);
+  assert(float(stats["total"][0]) == 4.0 && float(stats["avg"][0]) == 2.0);
+  assert(str(selected["name"][0]) == "c");
+}
+
+#[test]
+fn allow_copy_is_a_python_keyword() {
+  let s = pl::series("n", [1, None, 3]);
+  assert(s.null_count() == 1);
+  assert(s.to_numpy(allow_copy: false).#try().is_err());
+  let a = s.to_numpy(writable: true);
+  a[0] = 10;
+  assert(int(s[0]) == 1);
+  let f = pl::frame({"a": [1, 2]}).with_columns(pl::col("a").alias("b"));
+  assert(f.to_numpy(order: "c").shape[1] == 2);
+}

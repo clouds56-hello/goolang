@@ -1,0 +1,15 @@
+use fit::fit;
+use mod polars::frames as pl;
+
+fn main() {
+  let batches = pl::frame({
+    "model": ["tiny", "tiny", "tiny", "tiny", "tiny"],
+    "tokens": [0, 125, 250, 500, None],
+    "seconds": [0.25, 0.5, 0.75, 1.25, 8.0],
+  });
+  let weights = fit(batches.lazy())!;
+  let overhead = float(weights[0]);
+  let per_token = float(weights[1]);
+  println(f"overhead {overhead:.3f} s");
+  println(f"per token {per_token:.3f} s");
+}

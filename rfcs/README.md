@@ -336,3 +336,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0306](0306-live-python-containers.md) | Live Python lists, dictionaries and sets | Implemented |
 | [0307](0307-multiple-dispatch.md) | Multiple dispatch on values | Implemented |
 | [0308](0308-python-container-literals.md) | Fresh containers in Python arguments | Implemented |
+| [0309](0309-numpy-polars-bindings.md) | Reusable NumPy and Polars bindings | Implemented |

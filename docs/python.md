@@ -190,6 +190,96 @@ the endpoint levels outside the range. Missing scores and NaNs give
 null confidence values. The plan retains the original NumPy arrays.
 Changing a level before `collect()` changes the result.
 
+### Use the NumPy and Polars bindings
+
+The [NumPy](../packages/numpy/README.md) and
+[Polars](../packages/polars/README.md) packages describe common operations
+in Goo. They call the installed libraries. Use the same interpreter as
+above to run the [batch fit example](../examples/batch_fit/src/fit.goo).
+
+```sh
+goo run examples/batch_fit -t python
+goo test examples/batch_fit -t python
+```
+
+To use the bindings in your own package, add both paths to its
+`Goo.toml`. Adjust them relative to your manifest. These paths work
+for a package under `examples/`.
+
+```toml
+[dependencies]
+numpy = { path = "../../packages/numpy" }
+polars = { path = "../../packages/polars" }
+```
+
+The following program makes a two-column design matrix. Each row
+starts with a one for the intercept and ends with the token count.
+
+```rust
+use mod numpy::arrays as np;
+use mod polars::frames as pl;
+
+fn main() {
+  let batches = pl::frame({"model": ["base", "tiny"], "tokens": [128, 96]});
+  let counts = batches["tokens"].to_numpy(allow_copy: false);
+  let design = np::column_stack([np::ones(counts.size), counts]);
+  println(design.shape[0], design.shape[1]);
+}
+```
+
+```text
+2 2
+```
+
+Goo infers `pl::DataFrame`, `pl::Series` and `np::Array` across the
+two packages. `allow_copy: false` asks Polars to fail if it cannot
+share the column buffer. NumPy allocates the new design matrix.
+The view types check Python classes and member results. They leave
+array dimensions, element types and table schemas to the libraries.
+
+To use a view with an existing Python object, write `obj$np::Array`.
+Use `np::asarray(obj)` when you want NumPy to convert it. For a call
+outside a view's signatures, import `use python::polars as raw;` and
+write `let frame: raw::DataFrame = batches;`. Now `frame[0]` uses
+Polars' integer indexing on the same object. The binding's single-key
+subscript expects a column name.
+
+### Write a custom binding
+
+This standalone file binds NumPy's `eye` and describes two members
+of its result. You can put the declarations in a library and import
+`eye` and `Array` from another Goo package.
+
+```rust
+use python::numpy as raw;
+
+#[pyi]
+pub type Array: raw::ndarray {
+  size: int;
+  fn reshape(self, _, *, order: str = ...) -> Self;
+}
+
+pub fn eye(n: int) -> Array = raw::eye;
+
+fn main() {
+  let flat = eye(3).reshape(-1, order: "F");
+  println(flat.size);
+}
+```
+
+```text
+9
+```
+
+The [function binding](#declare-a-typed-python-function) sends `n`
+positionally to Python. The [named view](#give-a-python-object-a-named-view)
+travels with the result. In `reshape`, `_` takes one positional
+shape that Python interprets, `*` makes `order` keyword-only and
+`= ...` preserves NumPy's default. A call such as `eye("3")` fails
+during checking. An invalid reshape can raise a Python `ValueError`.
+See [RFC 0309](../rfcs/0309-numpy-polars-bindings.md) for the larger
+example and the limits of the supplied signatures.
+
 ## Accelerate wrapping addition
 
 Goo compiles `a + b` on two `i32` values to a private operation in the

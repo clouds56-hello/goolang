@@ -1,0 +1,50 @@
+use mod arrays as np;
+use linalg::{lstsq, solve};
+
+#[test]
+fn array_and_asarray_have_different_copy_rules() {
+  let a = np::asarray([1, 2.5], dtype: "float64");
+  let same = np::asarray(a);
+  let copy = np::array(a);
+  assert(same is a && copy is not a);
+  same[0] = 7;
+  assert(float(a[0]) == 7.0 && float(copy[0]) == 1.0);
+  assert(a.astype("float64", copy: false) is a);
+  assert(str(a.astype("float32").dtype) == "float32");
+}
+
+#[test]
+fn shapes_stay_live_across_calls() {
+  let a = np::arange(6).reshape((2, 3));
+  let b = np::zeros(a.shape).reshape([3, 2]);
+  assert(a.size == 6 && b.ndim == 2 && b.shape[1] == 2);
+  let col = a.T.ravel(order: "F");
+  assert(int(col[4]) == 4);
+  let c = b.copy();
+  assert(c is not b && c.shape[0] == 3);
+  assert(np::ones(6).reshape(b.shape).shape[1] == 2);
+}
+
+#[test]
+fn combine_arrays_along_an_axis() {
+  let x = np::arange(3);
+  let y = np::zeros(3);
+  let rows = np::stack([x, y]);
+  let cols = np::stack([x, y], axis: 1);
+  assert(rows.shape[0] == 2 && cols.shape[0] == 3);
+  assert(np::column_stack([x, y]).shape[1] == 2);
+  assert(np::concatenate([rows, rows]).shape[0] == 4);
+  assert(np::concatenate([rows, cols], axis: None).size == 12);
+  assert(np::stack([rows, cols]).#try(ValueError).is_err());
+}
+
+#[test]
+fn linear_solvers_return_arrays_and_the_numpy_rank() {
+  let a = np::array([[3, 1], [1, 2]]);
+  let b = np::array([9, 8]);
+  let solution = solve(a, b);
+  let (weights, residuals, rank, singular) = lstsq(a, b);
+  assert(abs(float(solution[0]) - 2.0) < 1e-12);
+  assert(abs(float(weights[1]) - 3.0) < 1e-12);
+  assert(int(rank) == 2 && residuals.size == 0 && singular.size == 2);
+}
