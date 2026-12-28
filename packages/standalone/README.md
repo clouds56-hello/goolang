@@ -76,7 +76,7 @@ directory and leaves the checkout unchanged.
 | Query | Use `select`, `filter`, `with_columns`, `sort`, `join` and `group_by(...).agg(...)` on frames or plans. `scan_parquet` and `lazy` defer work until `collect`. Use `read_parquet` for an eager read and `write_parquet` to save a frame. |
 | Read a column | `frame["x"]` is a Series. `frame["x"][i]` is a scalar. Check `.is_null()` before `int`, `float` or `str` conversion. `row` and `rows` return Goo lists. |
 
-Arrays store `uint8`, `uint32`, `uint64`, `int32`, `int64`, `float32` or
+Arrays store `bool`, `uint8`, `uint32`, `uint64`, `int32`, `int64`, `float32` or
 `float64`. Rank is limited to 64. Dimensions, total element count
 and Goo indices must fit `i32`. Use `np::zeros(0)` or a typed list
 for empty inputs. Integer bounds in `arange` are checked. The
@@ -84,6 +84,28 @@ for empty inputs. Integer bounds in `arange` are checked. The
 and finite real inputs. It works internally in double precision.
 The least-squares tests cover rank deficiency, underdetermined
 systems and the [residual shape rules](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html).
+
+### Filter with a boolean mask
+
+A boolean vector can select rows. A mask with the same shape as the
+array gathers individual elements into a vector. A selection has its
+own storage. Assigning through the mask updates the destination.
+
+```rust
+let a = np::arange(6).reshape((2, 3));
+let selected = a.filter(np::array([false, true]));
+let keep = (a >= 2).and_(a < 5);
+let values = a.filter(keep);
+a[keep] = 0;
+assert(selected[0, 0] == 3.0 && values.sum() == 9.0);
+assert(a.sum() == 6.0);
+```
+
+Use `np::equal(a, b)` for an elementwise equality mask, `.boolean(i)`
+to read a boolean element, and `.any()` or `.all()` to test the mask.
+In Python use `a[keep]` to select elements. Polars packs boolean
+columns as bits. Converting those columns to byte-addressable boolean
+arrays needs a copy.
 
 ### Share storage deliberately
 
@@ -140,8 +162,8 @@ on a query worker at collection time. Its exceptions reach the caller.
 `collect_all` collects plans in input order.
 Python scalar results use built-in numbers. Dtype descriptors do
 not reproduce NumPy's scalar class hierarchy. Floating-point error
-policies cover common elementwise failures. The modules lack advanced
-indexing, complex and object arrays, many dtypes, many keyword options
+policies cover common elementwise failures. The modules lack integer array indexing, mixed advanced
+indices, complex and object arrays, many dtypes, many keyword options
 and the NumPy C API. No wheel is installed. Native code compiled
 against NumPy still needs a compatible NumPy installation. The
 standalone Goo packages require the native target.

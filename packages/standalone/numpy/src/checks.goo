@@ -100,3 +100,26 @@ fn interpolate_over_strided_samples() {
   assert(np::allclose(levels, np::array([-1.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0])));
   assert(np::interp(values, knots, values).#try(ValueError).is_err());
 }
+
+#[test]
+fn boolean_masks_select_blocks_and_update_in_place() {
+  let a = np::arange(12).reshape((4, 3));
+  let keep = np::array([true, false, true, false]);
+  let rows = a.filter(keep);
+  assert(rows.shape == [2, 3] && rows[1, 1] == 7.0);
+  assert(!np::shares_memory(a, rows));
+  let middle = (a >= 3).and_(a < 9);
+  assert(middle.dtype == "bool" && middle.boolean((1, 1)) && middle.sum() == 6.0);
+  assert(middle.all(axis: 1).any() && !middle.all());
+  a[middle] = -1;
+  assert(a.filter(a < 0).sum() == -6.0);
+  a.assign_masked(keep, a.slice(0, 2).slice(step: -1));
+  assert(a[2, 0] == 0.0 && a[0, 1] == -1.0);
+  let wide = np::array([9223372036854775808n, 9223372036854775809n]);
+  let high = wide > 9223372036854775808n;
+  assert(wide.filter(high).integer(0) == 9223372036854775809n);
+  assert(np::equal(wide, wide).all());
+  assert(np::isfinite(a).all() && !np::isnan(a).any());
+  assert(a.filter(np::array([true])).#try(IndexError).is_err());
+  assert(!np::array([[true, false]]).all());
+}

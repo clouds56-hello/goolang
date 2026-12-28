@@ -43,6 +43,10 @@ pub enum Unary {
   Sin,
   Cos,
   Tanh,
+  IsFinite,
+  IsNan,
+  IsInf,
+  LogicalNot,
 }
 
 impl Unary {
@@ -57,6 +61,10 @@ impl Unary {
       "sin" => Self::Sin,
       "cos" => Self::Cos,
       "tanh" => Self::Tanh,
+      "isfinite" => Self::IsFinite,
+      "isnan" => Self::IsNan,
+      "isinf" => Self::IsInf,
+      "logical_not" => Self::LogicalNot,
       _ => return Err(Error::Unsupported("unsupported numeric function")),
     })
   }
@@ -81,6 +89,10 @@ impl Unary {
       Self::Sin => x.sin(),
       Self::Cos => x.cos(),
       Self::Tanh => x.tanh(),
+      Self::IsFinite => return Number::Bool(x.is_finite()),
+      Self::IsNan => return Number::Bool(x.is_nan()),
+      Self::IsInf => return Number::Bool(x.is_infinite()),
+      Self::LogicalNot => return Number::Bool(!n.truth()),
     })
   }
 }
@@ -91,12 +103,15 @@ impl Array {
   }
   pub fn unary_with_status(&self, op: Unary) -> Result<(Self, FloatingPoint)> {
     let mut status = FloatingPoint::default();
-    let dtype =
-      if self.dtype.is_integer() && !matches!(op, Unary::Negate | Unary::Abs | Unary::Square) {
-        DType::F64
-      } else {
-        self.dtype
-      };
+    let dtype = match op {
+      Unary::IsFinite | Unary::IsNan | Unary::IsInf | Unary::LogicalNot => DType::Bool,
+      Unary::Negate | Unary::Square if self.dtype == DType::Bool => {
+        return Err(Error::Type("expected a numeric array"));
+      }
+      Unary::Negate | Unary::Abs | Unary::Square => self.dtype,
+      _ if self.dtype.is_integer() || self.dtype == DType::Bool => DType::F64,
+      _ => self.dtype,
+    };
     let src = self.data.read().map_err(|_| Error::Internal)?;
     let out = Self::from_numbers(
       self.shape.clone(),

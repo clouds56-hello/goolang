@@ -83,6 +83,13 @@ be a problem.
   uses a view when the strides permit it. Writes through a writable
   view change its source. Copying separates storage. Overlapping
   assignments read the original values.
+- An array of booleans selects matching leading dimensions. Each true
+  entry copies the corresponding block of trailing elements. A mask
+  covering every dimension produces a vector. In Goo use `a.filter(m)`
+  to gather values and `a[m] = value` to update them. A scalar index
+  read still returns `float`. Use `.boolean(i)` for a boolean and
+  `.integer(i)` for an exact integer. Python uses `a[m]` for both reads
+  and writes.
 - A frame keeps its Polars columns. Expressions describe a query and
   `collect` executes a lazy plan. A compatible dense column can back
   a read-only array even after the frame goes away. A writable result,

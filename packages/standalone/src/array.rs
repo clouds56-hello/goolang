@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DType {
+  Bool,
   U8,
   U32,
   U64,
@@ -18,6 +19,7 @@ pub enum DType {
 impl DType {
   pub fn parse(value: &str) -> Result<Self> {
     Ok(match value {
+      "bool" | "bool_" | "?" | "|b1" | "b1" => Self::Bool,
       "uint8" | "u1" | "|u1" => Self::U8,
       "uint32" | "u4" | "<u4" => Self::U32,
       "uint64" | "u8" | "<u8" => Self::U64,
@@ -31,6 +33,7 @@ impl DType {
 
   pub fn name(self) -> &'static str {
     match self {
+      Self::Bool => "bool",
       Self::U8 => "uint8",
       Self::U32 => "uint32",
       Self::U64 => "uint64",
@@ -43,19 +46,20 @@ impl DType {
 
   pub fn itemsize(self) -> usize {
     match self {
-      Self::U8 => 1,
+      Self::Bool | Self::U8 => 1,
       Self::I32 | Self::U32 | Self::F32 => 4,
       Self::I64 | Self::U64 | Self::F64 => 8,
     }
   }
 
   pub fn is_integer(self) -> bool {
-    !matches!(self, Self::F32 | Self::F64)
+    !matches!(self, Self::Bool | Self::F32 | Self::F64)
   }
 
   pub fn validate(self, n: Number) -> Result<()> {
     if let Number::Int(i) = n {
       let valid = match self {
+        Self::Bool => true,
         Self::U8 => u8::try_from(i).is_ok(),
         Self::U32 => u32::try_from(i).is_ok(),
         Self::U64 => u64::try_from(i).is_ok(),
@@ -73,6 +77,7 @@ impl DType {
   pub fn promote(self, other: Self) -> Self {
     match (self, other) {
       (a, b) if a == b => a,
+      (Self::Bool, b) | (b, Self::Bool) => b,
       (Self::U8, b) | (b, Self::U8) => b,
       (Self::U32, Self::U64) | (Self::U64, Self::U32) => Self::U64,
       (Self::U32, Self::I32 | Self::I64) | (Self::I32 | Self::I64, Self::U32) => Self::I64,
@@ -84,14 +89,23 @@ impl DType {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Number {
+  Bool(bool),
   // One exact temporary can hold either signed or unsigned storage.
   Int(i128),
   Float(f64),
 }
 
 impl Number {
+  pub fn truth(self) -> bool {
+    match self {
+      Self::Bool(v) => v,
+      Self::Int(n) => n != 0,
+      Self::Float(n) => n != 0.,
+    }
+  }
   pub fn float(self) -> f64 {
     match self {
+      Self::Bool(v) => f64::from(v),
       Self::Int(n) => n as f64,
       Self::Float(n) => n,
     }
@@ -99,6 +113,7 @@ impl Number {
 
   pub fn int(self) -> i128 {
     match self {
+      Self::Bool(v) => i128::from(v),
       Self::Int(n) => n,
       Self::Float(n) => n as i128,
     }
@@ -113,6 +128,7 @@ impl Number {
 
   pub fn dtype(self) -> DType {
     match self {
+      Self::Bool(_) => DType::Bool,
       Self::Int(n) if n > i64::MAX as i128 => DType::U64,
       Self::Int(_) => DType::I64,
       Self::Float(_) => DType::F64,
@@ -122,6 +138,7 @@ impl Number {
 
 #[derive(Debug)]
 pub(crate) enum Buffer {
+  Bool(Vec<bool>),
   U8(Vec<u8>),
   U32(Vec<u32>),
   U64(Vec<u64>),
@@ -139,6 +156,7 @@ pub(crate) enum Buffer {
 pub(crate) enum Dense<'a> {
   I32(&'a [i32]),
   I64(&'a [i64]),
+  Bool(&'a [bool]),
   U8(&'a [u8]),
   U32(&'a [u32]),
   U64(&'a [u64]),
@@ -151,6 +169,7 @@ impl Dense<'_> {
     match self {
       Self::I32(s) => s.as_ptr().addr(),
       Self::I64(s) => s.as_ptr().addr(),
+      Self::Bool(s) => s.as_ptr().addr(),
       Self::U8(s) => s.as_ptr().addr(),
       Self::U32(s) => s.as_ptr().addr(),
       Self::U64(s) => s.as_ptr().addr(),
@@ -163,6 +182,7 @@ impl Dense<'_> {
     match self {
       Self::I32(s) => Number::Int(s[i] as i128),
       Self::I64(s) => Number::Int(s[i] as i128),
+      Self::Bool(s) => Number::Bool(s[i]),
       Self::U8(s) => Number::Int(s[i] as i128),
       Self::U32(s) => Number::Int(s[i] as i128),
       Self::U64(s) => Number::Int(s[i] as i128),
@@ -177,6 +197,7 @@ impl Buffer {
     match dtype {
       DType::I32 => Self::I32(values.map(|v| v.int() as i32).collect()),
       DType::I64 => Self::I64(values.map(|v| v.int() as i64).collect()),
+      DType::Bool => Self::Bool(values.map(Number::truth).collect()),
       DType::U8 => Self::U8(values.map(|v| v.int() as u8).collect()),
       DType::U32 => Self::U32(values.map(|v| v.int() as u32).collect()),
       DType::U64 => Self::U64(values.map(|v| v.int() as u64).collect()),
@@ -189,6 +210,7 @@ impl Buffer {
     match self {
       Self::I32(v) => Dense::I32(v),
       Self::I64(v) => Dense::I64(v),
+      Self::Bool(v) => Dense::Bool(v),
       Self::U8(v) => Dense::U8(v),
       Self::U32(v) => Dense::U32(v),
       Self::U64(v) => Dense::U64(v),
@@ -211,6 +233,7 @@ impl Buffer {
     match self {
       Self::I32(v) => v[i] = value.int() as i32,
       Self::I64(v) => v[i] = value.int() as i64,
+      Self::Bool(v) => v[i] = value.truth(),
       Self::U8(v) => v[i] = value.int() as u8,
       Self::U32(v) => v[i] = value.int() as u32,
       Self::U64(v) => v[i] = value.int() as u64,
@@ -316,6 +339,8 @@ impl Array {
     let dtype = dtype.unwrap_or_else(|| {
       if numbers.is_empty() || numbers.iter().any(|n| matches!(n, Number::Float(_))) {
         DType::F64
+      } else if numbers.iter().all(|v| matches!(v, Number::Bool(_))) {
+        DType::Bool
       } else if numbers.iter().any(|v| v.int() > i64::MAX as i128) {
         if numbers.iter().any(|v| v.int() < 0) {
           DType::F64
@@ -342,6 +367,7 @@ impl Array {
     // Check length even for caller-supplied iterators without an exact size.
     let data = Buffer::from_iter(dtype, values.take(count + 1));
     let actual = match &data {
+      Buffer::Bool(v) => v.len(),
       Buffer::U8(v) => v.len(),
       Buffer::U32(v) => v.len(),
       Buffer::U64(v) => v.len(),

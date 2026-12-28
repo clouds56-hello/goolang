@@ -14,7 +14,7 @@ use pyo3::{
     PyValueError,
   },
   prelude::*,
-  types::{PyInt, PyModule},
+  types::{PyBool, PyInt, PyModule},
 };
 
 pyo3::create_exception!(polars, PolarsError, PyException);
@@ -42,7 +42,9 @@ fn error(e: Error) -> PyErr {
 
 // CPython integers outside i128 must fail instead of silently becoming floats.
 fn number(value: &Bound<'_, PyAny>) -> PyResult<Number> {
-  if value.is_instance_of::<PyInt>() {
+  if value.is_instance_of::<PyBool>() {
+    value.extract().map(Number::Bool)
+  } else if value.is_instance_of::<PyInt>() {
     value.extract().map(Number::Int)
   } else {
     value.extract().map(Number::Float)
@@ -51,6 +53,7 @@ fn number(value: &Bound<'_, PyAny>) -> PyResult<Number> {
 
 fn scalar(py: Python<'_>, n: Number) -> PyResult<Py<PyAny>> {
   match n {
+    Number::Bool(v) => v.into_py_any(py),
     Number::Int(n) => n.into_py_any(py),
     Number::Float(n) => n.into_py_any(py),
   }

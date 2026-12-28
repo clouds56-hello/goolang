@@ -40,6 +40,7 @@ fn data_type(name: &str) -> Result<DataType> {
     "Float32" => DataType::Float32,
     "Null" => DataType::Null,
     other => match DType::parse(other)? {
+      DType::Bool => DataType::Boolean,
       DType::I32 => DataType::Int32,
       DType::I64 => DataType::Int64,
       DType::U8 => DataType::UInt8,
@@ -133,6 +134,7 @@ impl Column {
     let guard = array.data.read().map_err(|_| Error::Internal)?;
     let values = array.values(guard.dense());
     Ok(Self(match array.dtype() {
+      DType::Bool => Series::new(name.into(), values.map(Number::truth).collect::<Vec<_>>()),
       DType::I32 => Series::from_vec(
         name.into(),
         values.map(|n| n.int() as i32).collect::<Vec<_>>(),
@@ -226,6 +228,7 @@ impl Column {
   fn numpy_dtype(&self) -> Result<DType> {
     let missing = self.null_count() != 0;
     Ok(match self.0.dtype() {
+      DataType::Boolean if !missing => DType::Bool,
       DataType::UInt8 if missing => DType::F32,
       DataType::UInt8 => DType::U8,
       DataType::Int32 if !missing => DType::I32,
@@ -257,6 +260,7 @@ impl Column {
       };
     }
     Ok(match self.0.dtype() {
+      DataType::Boolean => values!(bool, Number::Bool),
       DataType::UInt8 => values!(u8, |x| Number::Int(x as i128)),
       DataType::UInt32 => values!(u32, |x| Number::Int(x as i128)),
       DataType::UInt64 => values!(u64, |x| Number::Int(x as i128)),
@@ -271,8 +275,9 @@ impl Column {
 
   pub fn to_numpy(&self, writable: bool, allow_copy: bool) -> Result<Array> {
     let dtype = self.numpy_dtype()?;
-    let dense =
-      self.null_count() == 0 && self.0.n_chunks() == 1 && !matches!(self.0.dtype(), DataType::Null);
+    let dense = self.null_count() == 0
+      && self.0.n_chunks() == 1
+      && !matches!(self.0.dtype(), DataType::Null | DataType::Boolean);
     if dense && !writable {
       return Ok(Array::owned(
         vec![self.len()],
@@ -455,6 +460,7 @@ impl Expression {
 
   pub fn number(n: Number) -> Self {
     Self(match n {
+      Number::Bool(v) => lit(v),
       Number::Int(x) => lit(x),
       Number::Float(x) => lit(x),
     })

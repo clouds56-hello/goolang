@@ -10,6 +10,15 @@ fn binary(op: &str) -> Result<Binary> {
     "mul" => Binary::Multiply,
     "div" => Binary::Divide,
     "hypot" => Binary::Hypot,
+    "gt" => Binary::Compare(Compare::Gt),
+    "ge" => Binary::Compare(Compare::Ge),
+    "lt" => Binary::Compare(Compare::Lt),
+    "le" => Binary::Compare(Compare::Le),
+    "eq" => Binary::Compare(Compare::Eq),
+    "ne" => Binary::Compare(Compare::Ne),
+    "and" => Binary::Compare(Compare::And),
+    "or" => Binary::Compare(Compare::Or),
+    "xor" => Binary::Compare(Compare::Xor),
     _ => return Err(Error::Unsupported("unknown arithmetic operation")),
   })
 }
@@ -20,6 +29,8 @@ fn reduction(op: &str) -> Result<Reduction> {
     "mean" => Reduction::Mean,
     "min" => Reduction::Min,
     "max" => Reduction::Max,
+    "any" => Reduction::Any,
+    "all" => Reduction::All,
     _ => return Err(Error::Unsupported("unknown reduction")),
   })
 }
@@ -383,5 +394,43 @@ object! {
     has_right: bool,
   ) -> Array {
     x.interp(xp, fp, has_left.then_some(left), has_right.then_some(right))?
+  }
+}
+
+object! {
+  fn array_filter(a: &Array, mask: &Array) -> Array {
+    a.masked(mask)?
+  }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn array_assign_masked(a: &Array, mask: &Array, values: &Array) -> i32 {
+  run(|| a.assign_masked(mask, values))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn array_fill_masked(
+  a: &Array,
+  mask: &Array,
+  value: f64,
+  digits: *const u8,
+  len: usize,
+) -> i32 {
+  run(|| {
+    let n = if len == 0 {
+      Number::Float(value)
+    } else {
+      integer(text!(digits, len))?
+    };
+    a.fill_masked(mask, n)
+  })
+}
+
+checked! {
+  fn array_bool(a: &Array, keys: *const i32, len: usize) -> bool {
+    let Number::Bool(value) = a.get(input!(keys, len))? else {
+      return Err(Error::Type("boolean dtype required"));
+    };
+    value
   }
 }

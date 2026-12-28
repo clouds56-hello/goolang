@@ -57,6 +57,17 @@ fn prepare(root: &Path, standalone: bool) {
   }
 }
 
+// Keep the storage and mask examples executable in a real consumer package.
+fn check_guide(root: &Path) {
+  let doc = include_str!("../../packages/standalone/README.md");
+  let mut source = String::from("use mod numpy::arrays as np;\nuse mod polars::frames as pl;\n");
+  for (i, snippet) in doc.split("```rust\n").skip(1).enumerate() {
+    let (code, _) = snippet.split_once("```").unwrap();
+    source.push_str(&format!("\n#[test]\nfn example_{i}() {{\n{code}}}\n"));
+  }
+  write(root, "examples/model_neighbors/src/guide.goo", &source);
+}
+
 fn checked(command: &mut Command) -> String {
   let out = command.output().unwrap();
   let stdout = String::from_utf8(out.stdout).unwrap();
@@ -88,6 +99,7 @@ fn unchanged_sources_check_without_an_archive_or_interpreter() {
   let tmp = tempdir().unwrap();
   let root = tmp.path();
   prepare(root, true);
+  check_guide(root);
   for name in [
     "packages/standalone/numpy",
     "packages/standalone/polars",
@@ -138,6 +150,7 @@ fn native_packages_run_original_tests_and_both_applications() {
   let tmp = tempdir().unwrap();
   let root = tmp.path();
   prepare(root, true);
+  check_guide(root);
   let archive = "libgoo_science.a";
   let lib = root.join("packages/standalone/target/release");
   fs::create_dir_all(&lib).unwrap();

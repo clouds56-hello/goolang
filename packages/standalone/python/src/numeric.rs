@@ -3,7 +3,7 @@ use crate::{
   arrays::{NdArray, dims, input, parse_dtype},
   error, number, submodule,
 };
-use goo_science::{Array, Binary, DType, Join, Number, Reduction, Unary};
+use goo_science::{Array, Binary, Compare, DType, Join, Number, Reduction, Unary};
 use pyo3::{
   IntoPyObjectExt,
   exceptions::{PyAssertionError, PyTypeError, PyValueError},
@@ -350,6 +350,20 @@ macro_rules! binary {
     }
   };
 }
+macro_rules! compare {
+  ($name:ident, $op:ident) => {
+    #[pyfunction]
+    fn $name(x1: &Bound<'_, PyAny>, x2: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+      let a = input(x1, None)?;
+      let b = input(x2, None)?;
+      NdArray::result(
+        x1.py(),
+        a.binary(&b, Binary::Compare(Compare::$op)).map_err(error)?,
+      )
+    }
+  };
+}
+
 macro_rules! reduction {
   ($name:ident,$op:ident) => {
     #[pyfunction]
@@ -374,6 +388,19 @@ unary!(log, Log);
 unary!(sin, Sin);
 unary!(cos, Cos);
 unary!(tanh, Tanh);
+unary!(isfinite, IsFinite);
+unary!(isnan, IsNan);
+unary!(isinf, IsInf);
+unary!(logical_not, LogicalNot);
+compare!(equal, Eq);
+compare!(not_equal, Ne);
+compare!(less, Lt);
+compare!(less_equal, Le);
+compare!(greater, Gt);
+compare!(greater_equal, Ge);
+compare!(logical_and, And);
+compare!(logical_or, Or);
+compare!(logical_xor, Xor);
 binary!(add, Add);
 binary!(subtract, Subtract);
 binary!(multiply, Multiply);
@@ -383,6 +410,8 @@ reduction!(sum, Sum);
 reduction!(mean, Mean);
 reduction!(min, Min);
 reduction!(max, Max);
+reduction!(any, Any);
+reduction!(all, All);
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
   module.add("nan", f64::NAN)?;
@@ -421,6 +450,21 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     sin,
     cos,
     tanh,
+    isfinite,
+    isinf,
+    isnan,
+    logical_not,
+    equal,
+    not_equal,
+    less,
+    less_equal,
+    greater,
+    greater_equal,
+    logical_and,
+    logical_or,
+    logical_xor,
+    any,
+    all,
     add,
     subtract,
     multiply,

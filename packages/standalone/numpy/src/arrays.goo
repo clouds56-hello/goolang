@@ -4,7 +4,7 @@ pub type Array = native::math::free_array;
 pub type Index = i32 | int;
 pub type Shape = Index | [i32] | [int] | (i32, i32) | (i32, i32, i32);
 pub type Number = i32 | int | float;
-pub type Input = Array | [i32] | [int] | [float] | [Number] | [[i32]] | [[int]] | [[float]] | [[Number]];
+pub type Input = Array | [bool] | [[bool]] | [i32] | [int] | [float] | [Number] | [[i32]] | [[int]] | [[float]] | [[Number]];
 pub type Operand = Array | Number;
 
 fn index(n: Index) -> i32 {
@@ -43,6 +43,8 @@ fn vector(values: [Number], dtype: str?) -> Array {
 pub fn asarray(data: Input, dtype: str? = None) -> Array {
   match data {
     a: Array => if let Some(d) = dtype { a.astype(d, copy: false) } else { a },
+    xs: [bool] => raw::integers([if x { 1 } else { 0 } for x in xs], dtype.unwrap_or("bool")),
+    rows: [[bool]] => stack([asarray(row, dtype) for row in rows]),
     xs: [i32] => raw::integers(xs, dtype.unwrap_or("int64")),
     xs: [int] => raw::big_integers([str(n) for n in xs], dtype.unwrap_or("")),
     xs: [float] => raw::floats(xs, dtype.unwrap_or("float64")),
@@ -125,6 +127,16 @@ pub fn allclose(a: Array, b: Array, rtol: float = 1e-5, atol: float = 1e-8, equa
   raw::close(a, b, rtol, atol, equal_nan)
 }
 
+pub fn isfinite(x: Array) -> Array { raw::unary(x, "isfinite") }
+pub fn isnan(x: Array) -> Array { raw::unary(x, "isnan") }
+pub fn isinf(x: Array) -> Array { raw::unary(x, "isinf") }
+pub fn logical_not(x: Array) -> Array { raw::unary(x, "logical_not") }
+pub fn logical_and(a: Array, b: Array) -> Array { raw::binary(a, b, "and") }
+pub fn logical_or(a: Array, b: Array) -> Array { raw::binary(a, b, "or") }
+pub fn logical_xor(a: Array, b: Array) -> Array { raw::binary(a, b, "xor") }
+pub fn equal(a: Array, b: Operand) -> Array { binary(a, b, "eq") }
+pub fn not_equal(a: Array, b: Operand) -> Array { binary(a, b, "ne") }
+
 pub fn negative(x: Array) -> Array { raw::unary(x, "negative") }
 pub fn abs(x: Array) -> Array { raw::unary(x, "abs") }
 pub fn square(x: Array) -> Array { raw::unary(x, "square") }
@@ -184,10 +196,28 @@ impl Array {
   pub fn item(self, index: Shape) -> float { raw::read(self, dimensions(index)) }
 
   #[protocol(setitem)]
-  pub fn write(self, index: Shape, value: Number) {
-    if value is int { return raw::write_integer(self, dimensions(index), str(value)); }
-    raw::write(self, dimensions(index), real(value));
+  pub fn write(self, index: Shape | Array, value: Number | bool) {
+    if index is Array {
+      if value is bool { return raw::fill_masked(self, index, if value { 1.0 } else { 0.0 }, ""); }
+      if value is float { return raw::fill_masked(self, index, value, ""); }
+      return raw::fill_masked(self, index, 0.0, str(value));
+    }
+    if value is bool { return raw::write(self, dimensions(index), if value { 1.0 } else { 0.0 }); }
+    if value is float { return raw::write(self, dimensions(index), value); }
+    raw::write_integer(self, dimensions(index), str(value));
   }
+
+  pub fn boolean(self, index: Shape) -> bool { raw::boolean(self, dimensions(index)) }
+  pub fn filter(self, mask: Self) -> Self { raw::filter(self, mask) }
+  pub fn assign_masked(self, mask: Self, values: Self) { raw::assign_masked(self, mask, values); }
+
+  pub fn and_(self, mask: Self) -> Self { logical_and(self, mask) }
+  pub fn or_(self, mask: Self) -> Self { logical_or(self, mask) }
+  pub fn not_(self) -> Self { logical_not(self) }
+  pub multi fn any(self) -> bool { raw::reduce_all(self, "any") != 0.0 }
+  pub multi fn any(self, axis: i32) -> Self { raw::reduce(self, "any", axis) }
+  pub multi fn all(self) -> bool { raw::reduce_all(self, "all") != 0.0 }
+  pub multi fn all(self, axis: i32) -> Self { raw::reduce(self, "all", axis) }
 
   // Explicit exact reads avoid converting wide integral storage to float.
   pub fn integer(self, index: Shape) -> int {
@@ -201,8 +231,8 @@ impl Array {
 
   pub fn assign(self, other: Self) { raw::assign(self, other); }
   pub fn fill(self, value: Number) {
-    if value is int { return raw::fill_integer(self, str(value)); }
-    raw::fill(self, real(value));
+    if value is float { return raw::fill(self, value); }
+    raw::fill_integer(self, str(value));
   }
 
   pub fn slice(self, start: i32? = None, stop: i32? = None, step: i32 = 1, axis: i32 = 0) -> Self {
@@ -221,6 +251,15 @@ impl Array {
     if !copy && raw::matches_dtype(self, dtype) { return self; }
     raw::cast(self, dtype)
   }
+
+  #[protocol(gt)]
+  pub fn greater(self, other: Operand) -> Self { binary(self, other, "gt") }
+  #[protocol(ge)]
+  pub fn greater_equal(self, other: Operand) -> Self { binary(self, other, "ge") }
+  #[protocol(lt)]
+  pub fn less(self, other: Operand) -> Self { binary(self, other, "lt") }
+  #[protocol(le)]
+  pub fn less_equal(self, other: Operand) -> Self { binary(self, other, "le") }
 
   #[protocol(add)]
   pub fn plus(self, other: Operand) -> Self { binary(self, other, "add") }

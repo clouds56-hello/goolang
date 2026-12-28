@@ -94,3 +94,14 @@ fn schema_names_reorder_dictionaries_and_rename_series() {
   let count = data.select(pl::len().alias("len"))["len"].to_numpy(allow_copy: false);
   assert(count.dtype == "uint32" && count.integer(0) == 1n);
 }
+
+#[test]
+fn boolean_columns_unpack_into_independent_arrays() {
+  let flags = pl::series("keep", [true, false, true]);
+  let a = flags.to_numpy();
+  assert(a.dtype == "bool" && a.boolean(0) && !a.boolean(1));
+  assert(flags.to_numpy(allow_copy: false).#try(ValueError).is_err());
+  let keep = pl::series("selected", a);
+  a[0] = false;
+  assert(str(flags[0]) == "True" && str(keep[0]) == "True" && !a.boolean(0));
+}

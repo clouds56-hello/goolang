@@ -69,7 +69,7 @@ checked! {
       Cell::Number(Number::Int(_)) => 1,
       Cell::Number(Number::Float(_)) => 2,
       Cell::Text(_) => 3,
-      Cell::Boolean(v) => {
+      Cell::Boolean(v) | Cell::Number(Number::Bool(v)) => {
         if v {
           5
         } else {

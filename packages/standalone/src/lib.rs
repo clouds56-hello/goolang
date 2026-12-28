@@ -3,6 +3,7 @@ mod array;
 mod ffi;
 mod layout;
 mod linalg;
+mod mask;
 mod math;
 mod ops;
 mod product;
@@ -10,6 +11,7 @@ mod table;
 
 pub use array::{Array, DType, Number};
 pub use linalg::{LeastSquares, lstsq, solve};
+pub use mask::Compare;
 pub use math::{FloatingPoint, Unary};
 pub use ops::{Binary, Join, Reduction};
 pub use table::{Cell, Column, Expression, Frame, Plan};

@@ -82,3 +82,40 @@ fn a_new_axis_can_span_parts_of_two_old_axes() {
   assert_eq!(c.numbers(), [17, 11, 5, 14, 8, 2].map(Int));
   assert!(a.shares_memory(&c));
 }
+
+#[test]
+fn strided_boolean_masks_copy_values_and_keep_trailing_axes() {
+  use goo_science::{Binary, Compare};
+  let x = range(24).reshape(&[3, 2, 4], "C").unwrap();
+  let mask = range(6)
+    .reshape(&[3, 2], "C")
+    .unwrap()
+    .scalar(Int(3), Binary::Compare(Compare::Ge), false)
+    .unwrap()
+    .slice(0, None, None, -1)
+    .unwrap();
+  let selected = x.masked(&mask).unwrap();
+  assert_eq!(selected.shape(), &[3, 4]);
+  assert!(!selected.shares_memory(&x));
+  assert_eq!(selected.get(&[2, 0]).unwrap(), Int(12));
+  x.assign_masked(&mask, &range(4)).unwrap();
+  assert_eq!(x.get(&[1, 1, 3]).unwrap(), Int(3));
+  assert_eq!(x.get(&[1, 0, 0]).unwrap(), Int(8));
+  let bad = x.assign_masked(&mask, &range(3));
+  assert!(matches!(bad, Err(Error::Value(_))));
+  assert_eq!(x.get(&[1, 1, 3]).unwrap(), Int(3));
+  assert!(matches!(x.masked(&x), Err(Error::Type(_))));
+}
+
+#[test]
+fn masked_assignment_reads_each_aliased_source_before_writing() {
+  let flags =
+    Array::from_numbers(vec![3], DType::Bool, [Bool(true), Bool(false), Bool(true)]).unwrap();
+  let x = range(3);
+  let reversed = x.slice(0, None, None, -2).unwrap();
+  x.assign_masked(&flags, &reversed).unwrap();
+  assert_eq!(x.numbers(), [Int(2), Int(1), Int(0)]);
+  flags.fill_masked(&flags, Bool(false)).unwrap();
+  assert_eq!(flags.numbers(), [Bool(false); 3]);
+  assert_eq!(x.masked(&flags).unwrap().shape(), &[0]);
+}

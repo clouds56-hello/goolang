@@ -7,6 +7,17 @@ use crate::{
 use std::cmp::Reverse;
 
 impl Array {
+  pub fn new_axis(&self, axis: usize) -> Result<Self> {
+    if axis > self.ndim() {
+      return Err(Error::Index);
+    }
+    let mut view = self.clone();
+    view.shape.insert(axis, 1);
+    crate::array::size(&view.shape)?;
+    view.strides.insert(axis, 0);
+    Ok(view)
+  }
+
   pub fn byte_strides(&self) -> Result<Vec<isize>> {
     self
       .strides

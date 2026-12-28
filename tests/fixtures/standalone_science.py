@@ -51,6 +51,38 @@ assert type(base) is np.ndarray and np.shares_memory(special, base)
 assert np.interp(-5., [1, 2], [10, 20], left=-1.) == -1.
 assert np.interp([0., 3.], [1, 2], [10, 20], right=5.).tolist() == [10., 5.]
 
+grid = np.arange(12).reshape((4, 3))
+flags = np.array([True, False, True, False])
+chosen = grid[flags]
+assert flags.dtype == np.bool_ and flags[0] and not flags[1]
+assert chosen.tolist() == [[0, 1, 2], [6, 7, 8]]
+assert not np.shares_memory(chosen, grid)
+assert grid[..., 0, None].shape == (4, 1)
+assert grid[np.newaxis, ...].shape == (1, 4, 3)
+assert np.shares_memory(grid, grid[None])
+assert np.all(grid[:, 0, None] == grid[:, :1])
+middle = (grid >= 3) & (grid < 9)
+assert middle.all(axis=1).tolist() == [False, True, True, False]
+assert middle.any() and (~middle).any() and not middle.all()
+assert middle.sum() == 6 and middle.mean() == 0.5
+assert grid[middle].tolist() == list(range(3, 9))
+assert grid[~middle].tolist() == [0, 1, 2, 9, 10, 11]
+assert grid[grid[:, 0] >= 9].tolist() == [[9, 10, 11]]
+grid[middle] = -1
+assert np.all(grid[grid < 0] == -1)
+grid[flags] = grid[1::-1].copy()
+assert grid[2, :].tolist() == [0, 1, 2]
+assert np.isfinite(grid).all() and not np.isnan(grid).any()
+assert np.array_equal(np.isinf([0., math.inf, math.nan]), [False, True, False])
+raises(ValueError, lambda: bool(grid))
+raises(IndexError, lambda: grid[np.array([True])])
+raises(ValueError, lambda: grid.__setitem__(flags, np.ones(4)))
+assert grid.tolist()[2] == [0, 1, 2]
+flags_series = pl.Series("active", flags)
+assert flags_series.dtype == pl.Boolean
+assert flags_series.to_numpy().tolist() == flags.tolist()
+raises(RuntimeError, lambda: flags_series.to_numpy(allow_copy=False))
+
 x = np.linspace(-2, 2, 5)
 assert x.tolist() == [-2., -1., 0., 1., 2.]
 design = np.column_stack([np.ones(len(x)), x])

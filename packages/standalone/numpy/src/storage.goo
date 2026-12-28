@@ -83,3 +83,12 @@ fn write_integer(a: Array, keys: [i32], value: str) = native::math::array_set_in
 fn fill_integer(a: Array, value: str) = native::math::array_fill_integer;
 #[native(status)]
 fn integer_scalar(a: Array, value: str, op: str) -> Array = native::math::array_integer_scalar;
+
+#[native(status)]
+fn boolean(a: Array, keys: [i32]) -> bool = native::math::array_bool;
+#[native(status)]
+fn filter(a: Array, mask: Array) -> Array = native::math::array_filter;
+#[native(status)]
+fn assign_masked(a: Array, mask: Array, values: Array) = native::math::array_assign_masked;
+#[native(status)]
+fn fill_masked(a: Array, mask: Array, value: float, digits: str) = native::math::array_fill_masked;

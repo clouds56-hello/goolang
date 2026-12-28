@@ -1,6 +1,6 @@
 //! Numeric operations use logical row-major order, including on strided views.
 use crate::array::{index, offset, size};
-use crate::{Array, DType, Error, FloatingPoint, Number, Result};
+use crate::{Array, Compare, DType, Error, FloatingPoint, Number, Result};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Binary {
@@ -9,12 +9,16 @@ pub enum Binary {
   Multiply,
   Divide,
   Hypot,
+  Compare(Compare),
 }
 
 impl Binary {
   fn dtype(self, a: DType, b: DType) -> DType {
+    if matches!(self, Self::Compare(_)) {
+      return DType::Bool;
+    }
     let ty = a.promote(b);
-    if matches!(self, Self::Divide | Self::Hypot) && ty.is_integer() {
+    if matches!(self, Self::Divide | Self::Hypot) && (ty.is_integer() || ty == DType::Bool) {
       DType::F64
     } else {
       ty
@@ -54,6 +58,7 @@ impl Binary {
       Self::Multiply => x * y,
       Self::Divide => x / y,
       Self::Hypot => x.hypot(y),
+      Self::Compare(op) => return Number::Bool(op.test(a, b)),
     })
   }
 }
@@ -71,6 +76,8 @@ pub enum Reduction {
   Mean,
   Min,
   Max,
+  All,
+  Any,
 }
 
 struct Broadcast {
@@ -104,20 +111,33 @@ impl Array {
   // The source may be a reversed or overlapping view of the destination.
   // Snapshot its logical values before taking the exclusive write lock.
   pub fn assign(&self, source: &Self) -> Result<()> {
-    let Broadcast { shape, right, .. } = broadcast(self, source)?;
-    let leading = shape.len() - self.ndim();
-    if shape[..leading].iter().any(|&n| n != 1) || shape[leading..] != self.shape {
-      return Err(Error::Value("cannot broadcast into assignment destination"));
+    self.assign_at(&self.shape, 0..self.size(), source)
+  }
+
+  pub(crate) fn assign_at(
+    &self,
+    shape: &[usize],
+    indices: impl Iterator<Item = usize>,
+    source: &Self,
+  ) -> Result<()> {
+    let mut right = vec![0; shape.len()];
+    for (j, (&len, &stride)) in source.shape.iter().zip(&source.strides).rev().enumerate() {
+      if len != 1 {
+        if j >= shape.len() || shape[shape.len() - 1 - j] != len {
+          return Err(Error::Value("cannot broadcast into assignment destination"));
+        }
+        right[shape.len() - 1 - j] = stride;
+      }
     }
     let values = {
       let buf = source.data.read().map_err(|_| Error::Internal)?;
       let buf = buf.dense();
-      (0..self.size())
-        .map(|i| buf.get(offset(i, &shape, &right, source.offset)))
+      (0..size(shape)?)
+        .map(|i| buf.get(offset(i, shape, &right, source.offset)))
         .collect::<Vec<_>>()
     };
     let mut dst = self.data.write().map_err(|_| Error::Internal)?;
-    for (i, value) in values.into_iter().enumerate() {
+    for (i, value) in indices.zip(values) {
       dst.set(offset(i, &self.shape, &self.strides, self.offset), value)?;
     }
     Ok(())
@@ -158,6 +178,9 @@ impl Array {
     let mut status = FloatingPoint::default();
     let Broadcast { shape, left, right } = broadcast(self, b)?;
     let dtype = op.dtype(self.dtype, b.dtype);
+    if matches!(op, Binary::Subtract) && dtype == DType::Bool {
+      return Err(Error::Type("cannot subtract boolean arrays"));
+    }
     let count = size(&shape)?;
     self.read_pair(b, |x, y| {
       let out = Self::from_numbers(
@@ -185,7 +208,12 @@ impl Array {
     reversed: bool,
   ) -> Result<(Self, FloatingPoint)> {
     let mut status = FloatingPoint::default();
-    let dtype = if self.dtype.is_integer() && matches!(number, Number::Float(_)) {
+    let dtype = if self.dtype == DType::Bool {
+      if matches!(op, Binary::Subtract) && matches!(number, Number::Bool(_)) {
+        return Err(Error::Type("cannot subtract boolean arrays"));
+      }
+      number.dtype()
+    } else if self.dtype.is_integer() && matches!(number, Number::Float(_)) {
       DType::F64
     } else {
       self.dtype
@@ -286,9 +314,10 @@ impl Array {
       return Err(Error::Value("empty reduction has no identity"));
     }
     let dtype = match op {
-      Reduction::Mean if self.dtype.is_integer() => DType::F64,
+      Reduction::All | Reduction::Any => DType::Bool,
+      Reduction::Mean if self.dtype.is_integer() || self.dtype == DType::Bool => DType::F64,
       Reduction::Sum if matches!(self.dtype, DType::U8 | DType::U32 | DType::U64) => DType::U64,
-      Reduction::Sum if self.dtype.is_integer() => DType::I64,
+      Reduction::Sum if self.dtype.is_integer() || self.dtype == DType::Bool => DType::I64,
       _ => self.dtype,
     };
     let src = self.data.read().map_err(|_| Error::Internal)?;
@@ -298,7 +327,10 @@ impl Array {
       dtype,
       (0..count).map(|k| {
         let base = (k / inner) * inner * n + k % inner;
-        let mut total = Number::Int(0);
+        let mut total = match op {
+          Reduction::Any | Reduction::All => Number::Bool(matches!(op, Reduction::All)),
+          _ => Number::Int(0),
+        };
         for j in 0..n {
           let x = src.get(offset(
             base + j * inner,
@@ -307,6 +339,8 @@ impl Array {
             self.offset,
           ));
           total = match op {
+            Reduction::All => Number::Bool(total.truth() && x.truth()),
+            Reduction::Any => Number::Bool(total.truth() || x.truth()),
             Reduction::Sum | Reduction::Mean => Binary::Add.apply(total, x, dtype),
             _ if j == 0 || x.float().is_nan() => x,
             Reduction::Min if x.less(total) => x,

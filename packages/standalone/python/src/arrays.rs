@@ -1,10 +1,11 @@
 use crate::{error, number, scalar};
-use goo_science::{Array, Binary, DType, Number, Reduction, Unary};
+use goo_science::{Array, Binary, Compare, DType, Number, Reduction, Unary};
 use pyo3::{
   IntoPyObjectExt,
+  basic::CompareOp,
   exceptions::{PyIndexError, PyTypeError, PyValueError},
   prelude::*,
-  types::{PyFloat, PyInt, PyList, PySlice, PyTuple, PyType},
+  types::{PyBool, PyEllipsis, PyFloat, PyInt, PyList, PySlice, PyTuple, PyType},
 };
 use std::sync::{
   Arc,
@@ -17,6 +18,8 @@ pub(crate) struct Dtype(pub DType);
 pub(crate) fn parse_dtype(value: &Bound<'_, PyAny>) -> PyResult<DType> {
   if let Ok(d) = value.cast::<Dtype>() {
     Ok(d.get().0)
+  } else if value.is(value.py().get_type::<PyBool>()) {
+    Ok(DType::Bool)
   } else if value.is(value.py().get_type::<PyInt>()) {
     Ok(DType::I64)
   } else if value.is(value.py().get_type::<PyFloat>()) {
@@ -46,6 +49,7 @@ impl Dtype {
   #[getter]
   fn kind(&self) -> &'static str {
     match self.0 {
+      DType::Bool => "b",
       DType::U8 | DType::U32 | DType::U64 => "u",
       DType::I32 | DType::I64 => "i",
       _ => "f",
@@ -146,7 +150,28 @@ impl NdArray {
     }
   }
 
-  fn select(&self, key: &Bound<'_, PyAny>) -> PyResult<Array> {
+  fn mask(key: &Bound<'_, PyAny>) -> PyResult<Option<Array>> {
+    if let Ok(keys) = key.cast::<PyTuple>()
+      && keys.len() == 1
+    {
+      return Self::mask(&keys.get_item(0)?);
+    }
+    if key.is_instance_of::<PyBool>()
+      || key.is_instance_of::<PyList>()
+      || key.is_instance_of::<Self>()
+    {
+      let mask = input(key, None)?;
+      if mask.dtype() != DType::Bool {
+        return Err(PyIndexError::new_err(
+          "only boolean index arrays are supported",
+        ));
+      }
+      return Ok(Some(mask));
+    }
+    Ok(None)
+  }
+
+  fn select(&self, key: &Bound<'_, PyAny>) -> PyResult<(Array, bool)> {
     let mut view = self.array.clone();
     let keys = if let Ok(k) = key.cast::<PyTuple>() {
       k.iter().collect::<Vec<_>>()
@@ -154,21 +179,56 @@ impl NdArray {
       vec![key.clone()]
     };
     let mut axis = 0;
-    if keys.len() > view.ndim() {
-      return Err(PyIndexError::new_err("too many indices for array"));
-    }
+    let consumed = keys
+      .iter()
+      .filter(|k| !k.is_none() && !k.is_instance_of::<PyEllipsis>())
+      .count();
+    let spare = view
+      .ndim()
+      .checked_sub(consumed)
+      .ok_or_else(|| PyIndexError::new_err("too many indices for array"))?;
+    let mut ellipsis = false;
     for k in keys {
-      if k.is_instance_of::<PySlice>() {
+      if k.is_none() {
+        view = view.new_axis(axis as usize).map_err(error)?;
+        axis += 1;
+      } else if k.is_instance_of::<PyEllipsis>() {
+        if ellipsis {
+          return Err(PyIndexError::new_err("only one ellipsis is allowed"));
+        }
+        ellipsis = true;
+        axis += spare as i32;
+      } else if k.is_instance_of::<PySlice>() {
         let start = k.getattr("start")?.extract()?;
         let stop = k.getattr("stop")?.extract()?;
         let step = k.getattr("step")?.extract::<Option<i32>>()?.unwrap_or(1);
         view = view.slice(axis, start, stop, step).map_err(error)?;
         axis += 1;
       } else {
-        view = view.select(axis, k.extract()?).map_err(error)?;
+        if k.is_instance_of::<PyBool>() {
+          return Err(PyIndexError::new_err(
+            "boolean and basic indices cannot be combined",
+          ));
+        }
+        let index = k
+          .extract()
+          .map_err(|_| PyIndexError::new_err("expected an integer or slice"))?;
+        view = view.select(axis, index).map_err(error)?;
       }
     }
-    Ok(view)
+    Ok((view, ellipsis))
+  }
+
+  fn combine(&self, other: &Bound<'_, PyAny>, op: Compare) -> PyResult<Self> {
+    let b = input(other, None)?;
+    if self.array.dtype() != DType::Bool || b.dtype() != DType::Bool {
+      return Err(PyTypeError::new_err("expected boolean masks"));
+    }
+    self
+      .array
+      .binary(&b, Binary::Compare(op))
+      .map(Self::from)
+      .map_err(error)
   }
 
   pub(crate) fn binary(
@@ -183,6 +243,7 @@ impl NdArray {
       Binary::Multiply => "multiply",
       Binary::Divide => "divide",
       Binary::Hypot => "hypot",
+      Binary::Compare(_) => "comparison",
     };
     if let Ok(n) = number(other) {
       return crate::errstate::apply(
@@ -338,8 +399,11 @@ impl NdArray {
   }
 
   fn __getitem__(&self, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let view = self.select(key)?;
-    if view.ndim() == 0 {
+    if let Some(mask) = Self::mask(key)? {
+      return Self::from(self.array.masked(&mask).map_err(error)?).into_py_any(key.py());
+    }
+    let (view, ellipsis) = self.select(key)?;
+    if view.ndim() == 0 && !ellipsis {
       scalar(key.py(), view.get(&[]).map_err(error)?)
     } else {
       self.view_of(view).into_py_any(key.py())
@@ -348,7 +412,16 @@ impl NdArray {
 
   fn __setitem__(&self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
     self.require_writable()?;
-    let dst = self.select(key)?;
+    if let Some(mask) = Self::mask(key)? {
+      if let Ok(n) = number(value) {
+        return self.array.fill_masked(&mask, n).map_err(error);
+      }
+      return self
+        .array
+        .assign_masked(&mask, &input(value, None)?)
+        .map_err(error);
+    }
+    let (dst, _) = self.select(key)?;
     if let Ok(n) = number(value) {
       dst.fill(n).map_err(error)
     } else {
@@ -465,6 +538,47 @@ impl NdArray {
     ))
   }
 
+  fn __bool__(&self) -> PyResult<bool> {
+    if self.size() != 1 {
+      return Err(PyValueError::new_err(
+        "ambiguous array truth value, use any() or all()",
+      ));
+    }
+    Ok(self.array.numbers()[0].truth())
+  }
+  fn __richcmp__(&self, other: &Bound<'_, PyAny>, op: CompareOp) -> PyResult<Py<PyAny>> {
+    let op = match op {
+      CompareOp::Eq => Compare::Eq,
+      CompareOp::Ne => Compare::Ne,
+      CompareOp::Gt => Compare::Gt,
+      CompareOp::Ge => Compare::Ge,
+      CompareOp::Lt => Compare::Lt,
+      CompareOp::Le => Compare::Le,
+    };
+    Self::result(
+      other.py(),
+      self.binary(other, Binary::Compare(op), false)?.array,
+    )
+  }
+  fn __and__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
+    self.combine(other, Compare::And)
+  }
+  fn __or__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
+    self.combine(other, Compare::Or)
+  }
+  fn __xor__(&self, other: &Bound<'_, PyAny>) -> PyResult<Self> {
+    self.combine(other, Compare::Xor)
+  }
+  fn __invert__(&self) -> PyResult<Self> {
+    if self.array.dtype() != DType::Bool {
+      return Err(PyTypeError::new_err("expected a boolean mask"));
+    }
+    self
+      .array
+      .unary(Unary::LogicalNot)
+      .map(Self::from)
+      .map_err(error)
+  }
   fn __neg__(&self) -> PyResult<Self> {
     self
       .array
@@ -507,6 +621,14 @@ impl NdArray {
     Self::result(other.py(), self.array.product(&b).map_err(error)?)
   }
   #[pyo3(signature=(axis=None))]
+  fn any(&self, py: Python<'_>, axis: Option<i32>) -> PyResult<Py<PyAny>> {
+    self.reduce(py, Reduction::Any, axis)
+  }
+  #[pyo3(signature=(axis=None))]
+  fn all(&self, py: Python<'_>, axis: Option<i32>) -> PyResult<Py<PyAny>> {
+    self.reduce(py, Reduction::All, axis)
+  }
+  #[pyo3(signature=(axis=None))]
   fn sum(&self, py: Python<'_>, axis: Option<i32>) -> PyResult<Py<PyAny>> {
     self.reduce(py, Reduction::Sum, axis)
   }
@@ -529,7 +651,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<Dtype>()?;
   m.add("integer", m.py().get_type::<PyInt>())?;
   m.add("floating", m.py().get_type::<PyFloat>())?;
+  m.add("newaxis", m.py().None())?;
+  m.add("bool_", Dtype(DType::Bool))?;
   for dtype in [
+    DType::Bool,
     DType::U8,
     DType::U32,
     DType::U64,
