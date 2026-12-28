@@ -166,8 +166,10 @@ target diagnostics.
 
 ## Open questions
 
-Shared libraries and new representations for managed values are
-separate design questions.
+Shared libraries remain a separate design question. [RFC 0311](0311-native-objects.md)
+adds managed objects, status handling, text and temporary arrays of
+unboxed floats, text and native pointers. Its extended ABI supersedes
+the corresponding representation limits above.
 
 ## Decision and evidence
 

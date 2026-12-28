@@ -6,6 +6,8 @@ use super::*;
 use std::ops::Range;
 
 mod callbacks;
+mod resources;
+pub(super) use resources::Resources;
 
 // Leave small integers outside the managed address range. A conservative
 // root equal to a block's address keeps that block for another collection.

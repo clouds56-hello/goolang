@@ -249,6 +249,11 @@ impl Builder<'_, '_> {
     } else {
       self.lower_expr(left, column.or(first), false)?
     };
+    if let Some(role) = op.operator_role()
+      && let Some(method) = self.env.operator(&a.ty, role, span)?
+    {
+      return method.call(self, &a, right);
+    }
     let b = if !matches!(source, Source::Neither) || a.ty.key_hint().is_some() || a.ty.is_python() {
       self.peer_operand(op, right, &a.ty)?
     } else if matches!(op, Binary::Eq | Binary::Ne) {
@@ -277,6 +282,11 @@ impl Builder<'_, '_> {
   // Dispatch explicit comparisons here. Compiler-generated comparisons
   // (e.g. structured equality) still need a static boolean operation.
   fn paired_values(&mut self, op: Binary, a: Value, b: Value, span: Span) -> Result<Value> {
+    if let Some(role) = op.operator_role()
+      && let Some(method) = self.env.operator(&a.ty, role, span)?
+    {
+      return method.pair(self, &a, b);
+    }
     if op.is_comparison() && (a.ty.is_python() || b.ty.is_python()) {
       return self.python_binary(op, a, b, span);
     }

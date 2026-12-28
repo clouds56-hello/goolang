@@ -1,4 +1,4 @@
-# RFC 0154 · Addition, indexing and equality protocols
+# RFC 0154 · Operator protocols and computed properties
 
 **Status** Implemented
 **Opened** 2026-12-19
@@ -71,9 +71,8 @@ and implement the indexing policy in the method.
   receiver before evaluating the right side. There is no automatic
   right-hand dispatch.
 - `a[k]` calls `getitem`. The method defines its own key, bounds and
-  result type. Slice syntax and indexed assignment retain their existing
-  collection rules. The presence of `getitem` alone does not make a
-  value iterable.
+  result type. Slices retain the collection rules. The presence of
+  `getitem` alone does not make a value iterable.
 - `eq` takes a second value of the receiver type and returns `bool`.
   `a != b` negates one equality call. Use the same operation when
   comparing list elements, fields, enum and union payloads, dictionary
@@ -85,6 +84,28 @@ and implement the indexing policy in the method.
   method named `eq` alone has no effect on `==`. Implementations should
   compare their fields directly. Writing `self == other` inside the
   `eq` method calls that same method again.
+
+### Computed properties and other operations
+
+- An ordinary receiver method marked `#[property]` takes only `self`.
+  Reading `a.shape` calls `shape` once. The ordinary call `a.shape()`
+  also works. A stored field with the same name is an error. A type
+  may declare several properties. Unannotated method reads still bind
+  the receiver without invoking the method.
+- `sub`, `mul` and `div` follow the same receiver rules as `add`.
+  `lt`, `le`, `gt` and `ge` may return a value such as a filter
+  expression. An `if` condition still needs a boolean. These roles
+  govern explicit operators only. Ordering built into sorting or
+  collections keeps its own contract.
+- `#[protocol(setitem)]` takes `self`, a key and a value, with no
+  defaults, and returns unit. `a[k] = v` calls the method once. Read
+  the receiver, key and value once in that order. A side effect can
+  modify an external object through an immutable binding. This never
+  rebinds the receiver. Reject compound indexed assignment for this
+  protocol. Ordinary Goo containers retain their existing update rules.
+- A protocol read or write using several comma-separated keys receives
+  one tuple, as in `a[row, col]`. Slice bounds in that tuple still
+  require a Python receiver. There is no automatic slicing protocol.
 
 ## Alternatives and costs
 
@@ -112,7 +133,7 @@ artifacts across source orders and preserve the existing operator tests.
 
 ## Open questions
 
-Further arithmetic operators, slices, indexed replacement and hashing
+Further arithmetic operators, slices, compound indexed writes and hashing
 require their own type and collection rules.
 
 ## Decision and evidence
@@ -120,6 +141,11 @@ require their own type and collection rules.
 Use the role names from the protocol discussion. Keep one checked
 implementation per type and role, with ordinary typed function calls
 in the shared intermediate representation.
+
+Array views and deferred frame comparisons motivated properties,
+indexed writes and additional operators. The same method declarations
+work in Goo-only structs on every target. [Native objects](0311-native-objects.md)
+can also retain shared state between calls.
 
 The [operator checker](../src/check/operators.rs) specializes the
 receiver signature for inference and lowering. Generated equality

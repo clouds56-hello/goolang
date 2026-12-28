@@ -5,6 +5,7 @@ pub(super) struct Attributes {
   pub(super) test: bool,
   pub(super) kernel: Option<KernelOptions>,
   pub(super) protocol: Option<Ident>,
+  pub(super) native_status: Option<Span>,
   pub(super) transparent: Option<Span>,
   pub(super) python_defaults: Option<Span>,
   pub(super) python_method: Option<Span>,
@@ -40,6 +41,30 @@ impl Parser<'_> {
         "test" if !attrs.test => attrs.test = true,
         "transparent" if attrs.transparent.is_none() => attrs.transparent = Some(name.span),
         "kernel" if attrs.kernel.is_none() => attrs.kernel = Some(self.kernel_options()?),
+        "native"
+          if self
+            .tokens
+            .get(self.pos..self.pos + 3)
+            .is_some_and(|tokens| {
+              tokens
+                .iter()
+                .map(|t| t.value.text())
+                .eq(["(", "status", ")"])
+            }) =>
+        {
+          if let Some(first) = attrs.native_status.replace(name.span) {
+            return Err(
+              name
+                .span
+                .error("duplicate `#[native(status)]` attribute")
+                .previous(first),
+            );
+          }
+          self.pos += 3;
+        }
+        "property" if attrs.protocol.is_none() && self.text() == "]" => {
+          attrs.protocol = Some(name.clone());
+        }
         "protocol" if attrs.protocol.is_none() => {
           self.expect("(")?;
           attrs.protocol = Some(self.ident()?);

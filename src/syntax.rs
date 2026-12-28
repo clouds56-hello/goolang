@@ -218,7 +218,11 @@ pub(crate) const PYTHON_METHOD_MARKER: &str = "#[python(method)]";
 #[derive(Clone, Debug)]
 pub enum FunctionBinding {
   Host(Host),
-  Native { library: Ident, symbol: Ident },
+  Native {
+    library: Ident,
+    symbol: Ident,
+    checked: bool,
+  },
   Python(Ident),
 }
 
@@ -256,7 +260,7 @@ pub enum ItemKind {
   Alias(TypeParameters, Type),
   Interface(TypeParameters, Vec<InterfaceMethod>),
   PythonView(PythonView),
-  Struct(TypeParameters, Vec<(Ident, Type)>),
+  Struct(TypeParameters, Vec<(Ident, Type)>, Option<(Ident, Ident)>),
   Enum {
     params: TypeParameters,
     variants: Vec<(Ident, Vec<Type>)>,

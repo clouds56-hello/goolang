@@ -150,9 +150,11 @@ fn declarations(
         b.value(sig.result.clone(), Op::Host(*host, args))
       }
       Some(FunctionBinding::Python(target)) => b.python_binding(target, sig)?,
-      Some(FunctionBinding::Native { library, symbol }) => {
-        b.native_binding(library, symbol, sig)?
-      }
+      Some(FunctionBinding::Native {
+        library,
+        symbol,
+        checked,
+      }) => b.native_binding(library, symbol, *checked, sig)?,
       None => b.block(sig.body, Hint::returning(Some(result)), true)?,
     };
     if value.ty != Ty::Never {

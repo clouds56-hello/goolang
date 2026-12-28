@@ -508,12 +508,18 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       }
       E::Binary(Binary::And | Binary::Or | Binary::In, _, _) => Ty::Bool,
       E::Binary(op, left, right) if op.is_comparison() => {
-        if self.builder.env.scopes.python_imports.is_none() {
+        if self.builder.env.scopes.python_imports.is_none() && !self.builder.env.has_comparison {
           return Some(Ty::Bool);
         }
         // A Python comparison can supply the receiver of the next call.
         // Do not select a boolean method while an operand is unresolved.
         let a = self.expr(left, locals);
+        if let (Some(a), Some(role)) = (&a, op.operator_role())
+          && let Some(method) = self.builder.env.operator(a, role, expr.span).ok()?
+        {
+          self.charge(&method.result)?;
+          return Some(method.result);
+        }
         let b = self.expr(right, locals);
         if a.as_ref().is_some_and(Ty::is_python) || b.as_ref().is_some_and(Ty::is_python) {
           Ty::PyObject
@@ -542,6 +548,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
             self.charge(&method.result)?;
             return Some(method.result);
           }
+        }
+        if *op != Add
+          && let Some(role) = op.operator_role()
+          && let Some(method) = self.builder.env.operator(&a, role, expr.span).ok()?
+        {
+          self.charge(&method.result)?;
+          return Some(method.result);
         }
         let b = operand(self, right)?;
         if python::arithmetic(*op, &a, &b) {
@@ -622,7 +635,19 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
           Self::indexed(ty)?
         }
       }
-      E::Axes(..) => Ty::PyObject,
+      E::Axes(base, _) => {
+        let ty = self.expr(base, locals)?;
+        if ty.is_python() {
+          Ty::PyObject
+        } else {
+          self
+            .builder
+            .env
+            .operator(&ty, "getitem", expr.span)
+            .ok()??
+            .result
+        }
+      }
       E::Slice(base, ..) => match self.expr(base, locals)? {
         ty if ty.is_python() => Ty::PyObject,
         ty @ Ty::Tuple(_) => Ty::list(Self::row_type(ty)?),

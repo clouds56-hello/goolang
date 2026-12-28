@@ -121,6 +121,11 @@ mix of calls and retained data.
 ## Call Rust or C++ from Goo
 
 Use a native binding to call a C ABI function in a static archive.
+For state that survives multiple calls, declare a [managed native
+type](../rfcs/0311-native-objects.md) with its release symbol, such
+as `type Array = native::math::release_array;`. The collector releases
+the allocation when the final Goo reference disappears. The same guide
+covers UTF-8 text, lists of floats and `#[native(status)]` failures.
 The [complete C++ example](../rfcs/0310-native-bindings.md#guide)
 computes the sum of a Goo list. In `Goo.toml`, name a library relative
 to the package directory.

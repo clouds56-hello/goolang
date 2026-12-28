@@ -70,6 +70,7 @@ impl Preview<'_, '_, '_> {
           | Selection::Sequence(_, ty)
           | Selection::Numeric(_, ty) => Some(ty),
           Selection::Exception(_) => Some(Ty::Str),
+          Selection::Property(method) => Some(method.result),
           Selection::Method(targets) => {
             self.reference_value(name, targets, calls::Reference::BoundMethod, inputs)
           }

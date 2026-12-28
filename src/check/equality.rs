@@ -70,6 +70,10 @@ impl Builder<'_, '_> {
     match ty {
       Ty::List(item) => self.equal_list(pair, item)?,
       Ty::Tuple(fields) => self.equal_fields(pair, fields, 0)?,
+      Ty::Struct(name, _) if self.env.resources.contains_key(name.as_str()) => {
+        let same = self.op(Op::Binary(Binary::Eq, pair.left, pair.right));
+        self.emit(Inst::Return(same));
+      }
       Ty::Struct(name, args) => {
         let fields = generated::fields(
           args,

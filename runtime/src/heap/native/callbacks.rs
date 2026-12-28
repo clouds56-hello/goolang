@@ -21,6 +21,11 @@ impl Heap {
         if let Some(block) = self.objects.get(&address)
           && seen.insert(address)
         {
+          // A Python callback may outlive this heap and run on another
+          // thread. Opaque native objects have no serialization contract.
+          if self.resources.contains(address) {
+            return None;
+          }
           let foreign = usize::from(self.foreign.live.contains_key(&address));
           length = length.checked_add(3 + foreign + block.words.len())?;
           if length > max_words {

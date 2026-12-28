@@ -149,6 +149,7 @@ pub struct Environment<'a> {
   pub(crate) data_requirements: BTreeMap<String, requirements::Requirements>,
   type_defaults: BTreeMap<String, templates::Defaults>,
   pub structs: BTreeMap<String, Vec<(String, Ty)>>,
+  pub(crate) resources: BTreeMap<String, (&'a Ident, &'a Ident)>,
   pub(crate) interfaces: BTreeMap<String, Vec<interfaces::Requirement<'a>>>,
   pub enums: BTreeMap<String, Vec<(String, Vec<Ty>)>>,
   pub(crate) transparent: transparent::TransparentEnums,
@@ -161,6 +162,7 @@ pub struct Environment<'a> {
   associated: BTreeMap<String, BTreeMap<String, Associated>>,
   protocols: BTreeMap<&'a str, BTreeMap<&'a str, &'a str>>,
   pub(crate) has_addition: bool,
+  pub(crate) has_comparison: bool,
   private_equality: bool,
   method_names: BTreeSet<&'a str>,
   callable_fields: BTreeSet<&'a str>,
@@ -437,7 +439,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           ),
         );
       }
-      ItemKind::Struct(params, _) => {
+      ItemKind::Struct(params, ..) => {
         type_arity.insert(name.clone(), params.names.len());
         types.insert(
           name.clone(),
@@ -456,6 +458,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     type_arity,
     data_requirements: BTreeMap::new(),
     type_defaults: BTreeMap::new(),
+    resources: BTreeMap::new(),
     structs: BTreeMap::from([("NoneError".into(), vec![("message".into(), Ty::Str)])]),
     interfaces: BTreeMap::new(),
     transparent: Default::default(),
@@ -488,6 +491,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     associated: BTreeMap::new(),
     protocols: BTreeMap::new(),
     has_addition: false,
+    has_comparison: false,
     private_equality: false,
     python: pyi::Interfaces::new(&module.scopes),
     method_names: BTreeSet::new(),
@@ -555,7 +559,11 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         ItemKind::Interface(params, methods) => {
           env.define_interface(&item.name, &params.names, methods)?;
         }
-        ItemKind::Struct(params, fields) => {
+        ItemKind::Struct(params, fields, resource) => {
+          if let Some((library, release)) = resource {
+            env.scopes.native_archive(library)?;
+            env.resources.insert(name.into(), (library, release));
+          }
           unique(fields.iter().map(|(n, _)| n), "field")?;
           let mut resolved = Vec::with_capacity(fields.len());
           for (n, t) in fields {

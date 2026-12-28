@@ -281,6 +281,31 @@ pub(super) fn result_match(
   Some(bindings)
 }
 
+// A nested list or a scalar literal can rule out a sibling list shape.
+// Do not evaluate expressions, retry conversions or rank matching members.
+fn literal_fits(expr: &ExprKind, expected: &Ty) -> bool {
+  use ExprKind as E;
+  if let Ty::Union(members) = expected {
+    return members.iter().any(|ty| literal_fits(expr, ty));
+  }
+  if expected.is_python() || matches!(expected, Ty::Param(_) | Ty::Enum(..) | Ty::Interface(..)) {
+    return true;
+  }
+  match expr {
+    E::List(items) => matches!(expected, Ty::List(item)
+      if items.iter().all(|e| literal_fits(&e.value, item))),
+    E::Tuple(items) => matches!(expected, Ty::Tuple(fields)
+      if fields.len() == items.len() && items.iter().zip(fields).all(|(e,t)| literal_fits(&e.value, t))),
+    E::Int(_) => matches!(expected, Ty::I32 | Ty::Int),
+    E::Bool(_) => *expected == Ty::Bool,
+    E::Str(_) => *expected == Ty::Str,
+    E::Literal(Constant::Bytes(_)) => matches!(expected, Ty::Bytes | Ty::ByteArray),
+    E::Literal(c) => Ty::from(c.kind()) == *expected,
+    E::Unary(Unary::Neg, x) => literal_fits(&x.value, expected),
+    _ => true,
+  }
+}
+
 pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&'a Ty> {
   use ExprKind as E;
   // Box each possible result separately. The omitted type must never
@@ -323,6 +348,17 @@ pub(super) fn literal<'a>(expr: &ExprKind, expected: Option<&'a Ty>) -> Option<&
     }
     _ => return expected,
   };
+  if matches!(expr, E::List(_))
+    && members
+      .iter()
+      .filter(|ty| matches!(ty, Ty::List(_)))
+      .nth(1)
+      .is_some()
+  {
+    return unique(expected, |ty| {
+      (matches!(ty, Ty::List(_)) && literal_fits(expr, ty)).then_some(ty)
+    });
+  }
   unique(expected, |ty| match (&form, ty) {
     (Form::Tuple(n), Ty::Tuple(fields)) | (Form::Lambda(n), Ty::Function(fields, _))
       if *n == fields.len() =>

@@ -1915,7 +1915,11 @@ qualified call such as `Reading::label(adjusted)`.
 | `#[protocol(str)]` | `str(x)` or `x.str()` | `str` |
 | `#[protocol(next)]` | Advance a [lazy cursor](#lazy-iteration) | `Option<(Item, Self)>` |
 | `#[protocol(add)]` | `x + y` and `x += y` | The sum, assignable to `x` for `+=` |
+| `#[protocol(sub)]`, `mul`, `div` | Subtraction, multiplication and division | The operation's result |
+| `#[protocol(lt)]`, `le`, `gt`, `ge` | Explicit ordering comparisons | The comparison result, which can be a deferred expression |
 | `#[protocol(getitem)]` | `x[key]` | The selected value |
+| `#[protocol(setitem)]` | `x[key] = value` | `()` |
+| `#[property]` | Read a zero-argument method as `x.name` | The computed value |
 | `#[protocol(eq)]` | `x == y` and `x != y` | `bool` |
 
 Choose one receiver method per role. The method may use the type
@@ -1928,17 +1932,21 @@ apply. A method named `enter`, `exit` or `iter` already works without an
 attribute. A lexical function with that name can still adapt a type that
 has no such method. See the [batch example in RFC 0151](../rfcs/0151-protocol-methods.md).
 
-For `add`, `getitem` and `eq`, take exactly one required parameter after
+For binary operators and `getitem`, take exactly one required parameter after
 `self`. The compiler evaluates the receiver first and checks the second
 expression against the parameter type. For example, `#[protocol(getitem)]`
 on `fn coordinate(self, axis: str) -> i32` enables `point["x"]`.
-Slices and indexed writes retain their own collection rules.
+A `setitem` method accepts `self`, the key and the value. It can
+write to a [native object](../rfcs/0311-native-objects.md). Ordinary
+lists retain their [indexed update rules](#indexed-updates). A protocol
+method receives `x[row, col]` as a single tuple key. A property can
+have only the `self` parameter. Reading it runs the method each time.
 
 Equality takes a second `Self`. It also runs in [structured comparisons](#comparing-structured-values)
 and searches. Compare the relevant fields inside the method, since
 `self == other` would call it recursively. Operator syntax always needs
 an explicit attribute to select a method. The [point example in RFC 0154](../rfcs/0154-operator-protocols.md)
-combines all three roles.
+combines addition, indexing and equality.
 
 ### Saving a method
 

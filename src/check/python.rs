@@ -830,6 +830,9 @@ impl Builder<'_, '_> {
     if receiver.ty == Ty::Never {
       return Ok(receiver);
     }
+    if let Some(get) = self.env.operator(&receiver.ty, "getitem", span)? {
+      return get.call(self, &receiver, &operators::tuple_key(axes, span)?);
+    }
     if !receiver.ty.is_python() {
       return Err(
         base

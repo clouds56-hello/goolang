@@ -22,6 +22,7 @@ pub(super) enum Selection<'p> {
   PythonAttribute(Ty),
   Interface(usize, Ty),
   Field(u32, Ty),
+  Property(super::operators::OperatorMethod),
   Exception(fn(Reg) -> Op),
   Method(calls::Targets<'p>),
   Sequence(Sequence, Ty),
@@ -278,6 +279,11 @@ impl<'p> Builder<'p, '_> {
     let Some(ty @ Ty::Struct(key, _)) = self.env.lookup_type(name) else {
       return Err(self.env.unknown_item(name, "struct"));
     };
+    if self.env.resources.contains_key(key.as_str()) {
+      return Err(name.span.error(format!(
+        "native type `{key}` cannot be constructed with a record literal"
+      )));
+    }
     unique(fields.iter().map(|(n, _)| n), "field")?;
     let (ty, slots) = self.env.expression_template(path, ty)?;
     let ty = ty.as_ref();
@@ -507,6 +513,9 @@ impl<'p> Builder<'p, '_> {
       if let Some((i, field)) = self.lookup_field(ty, name)? {
         return Ok(Selection::Field(i as u32, field));
       }
+      if let Some(property) = self.env.property(ty, name)? {
+        return Ok(Selection::Property(property));
+      }
       let field = match (ty, name.value.as_str()) {
         (_, "name") if ty.widens_exception_to(&Ty::EXCEPTION) => {
           Some(Selection::Exception(Op::ExceptionName))
@@ -573,6 +582,7 @@ impl<'p> Builder<'p, '_> {
       Selection::PythonAttribute(ty) => return Ok(self.python_attribute(&value, name, ty)),
       Selection::Interface(slot, ty) => return self.bound_requirement(value, slot, ty, name.span),
       Selection::Field(i, ty) => (Op::Field(value.reg, i), ty),
+      Selection::Property(method) => return method.emit(self, vec![value.reg]),
       Selection::Exception(property) => {
         let error = self.widen_exception(&value, &Ty::EXCEPTION);
         (property(error.reg), Ty::Str)

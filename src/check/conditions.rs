@@ -133,6 +133,30 @@ impl Builder<'_, '_> {
         Facts::default(),
       ));
     }
+    if matches!(&value.ty, Ty::Struct(name, _) if self.env.resources.contains_key(name.as_str())) {
+      let right = match target {
+        IsTarget::Computed(expr) => self.expr(expr, Some(&value.ty))?,
+        IsTarget::TypeOrName(ty)
+          if let TypeKind::Named(name, args) = &ty.value
+            && args.is_empty() =>
+        {
+          let rhs = self.read(&ty.span.at(name.clone()))?;
+          self.coerce(rhs, Some(&value.ty), ty.span)?
+        }
+        _ => {
+          return Err(
+            expr
+              .span
+              .error("native identity requires a value of the same type"),
+          );
+        }
+      };
+      let op = if negated { Binary::Ne } else { Binary::Eq };
+      return Ok((
+        self.op(Op::Binary(op, value.reg, right.reg)),
+        Facts::default(),
+      ));
+    }
     if value.ty.is_python() {
       let same = self.python_identity(value.reg, target)?;
       let reg = if negated {

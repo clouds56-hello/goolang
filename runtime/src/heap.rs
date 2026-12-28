@@ -43,6 +43,8 @@ struct Heap {
   addresses: native::Addresses,
   #[cfg(not(target_arch = "wasm32"))]
   foreign: native::Foreign,
+  #[cfg(not(target_arch = "wasm32"))]
+  resources: native::Resources,
   frames: Vec<Vec<u32>>,
   depth: usize,
   bytes: usize,
@@ -98,6 +100,7 @@ impl Heap {
     {
       self.addresses.sweep(&self.objects);
       self.foreign.sweep(&self.objects);
+      self.resources.sweep(&self.objects);
     }
     self.threshold = MIN_THRESHOLD.max(self.bytes.saturating_mul(2));
     (initial - self.objects.len()) as u32
@@ -237,6 +240,7 @@ mod exports {
         h.addresses = native::Addresses::default();
         h.foreign.sweep(&h.objects);
         h.foreign.reset_activity();
+        h.resources = native::Resources::default();
       }
       h.depth = 0;
       h.host_buffer.fill(0);

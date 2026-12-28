@@ -643,6 +643,7 @@ impl<'s> Parser<'s> {
         test,
         kernel,
         protocol,
+        native_status,
         transparent,
         python_defaults,
         python_method,
@@ -650,6 +651,7 @@ impl<'s> Parser<'s> {
       } = self.attributes()?;
       if test
         || kernel.is_some()
+        || native_status.is_some()
         || transparent.is_some()
         || python_defaults.is_some()
         || python_method.is_some()
@@ -693,11 +695,27 @@ impl<'s> Parser<'s> {
     Ok((name, ItemKind::Interface(generics, methods)))
   }
 
+  fn native_symbol(&mut self) -> Result<(Ident, Ident)> {
+    self.expect("::")?;
+    let library = self.ident()?;
+    self.expect("::")?;
+    let symbol = self.word()?;
+    if !symbol.value.is_ascii() {
+      return Err(
+        symbol
+          .span
+          .error("a native symbol requires an ASCII identifier"),
+      );
+    }
+    Ok((library, symbol))
+  }
+
   fn item(&mut self) -> Result<Item> {
     let attributes::Attributes {
       test,
       kernel,
       protocol,
+      native_status,
       transparent,
       python_defaults,
       python_method,
@@ -706,6 +724,11 @@ impl<'s> Parser<'s> {
     self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if let Some(span) = native_status
+      && self.text() != "fn"
+    {
+      return Err(span.error("`#[native(status)]` requires a native function"));
+    }
     if let Some(span) = transparent
       && self.text() != "enum"
     {
@@ -919,19 +942,16 @@ impl<'s> Parser<'s> {
               "a native binding requires a plain function without attributes, generics or defaults",
             ));
           }
-          self.expect("::")?;
-          let library = self.ident()?;
-          self.expect("::")?;
-          let symbol = self.word()?;
-          if !symbol.value.is_ascii() {
-            return Err(
-              symbol
-                .span
-                .error("a native symbol requires an ASCII identifier"),
-            );
-          }
+          let (library, symbol) = self.native_symbol()?;
           let span = target.span.through(symbol.span);
-          (FunctionBinding::Native { library, symbol }, span)
+          (
+            FunctionBinding::Native {
+              library,
+              symbol,
+              checked: native_status.is_some(),
+            },
+            span,
+          )
         } else {
           if attributed || !generics.is_empty() {
             return Err(
@@ -961,6 +981,11 @@ impl<'s> Parser<'s> {
       } else {
         (None, self.block()?)
       };
+      if let Some(span) = native_status
+        && !matches!(binding, Some(FunctionBinding::Native { .. }))
+      {
+        return Err(span.error("`#[native(status)]` requires a native function"));
+      }
       self.check_block_names(first_block, &generics)?;
       (
         name,
@@ -1001,9 +1026,28 @@ impl<'s> Parser<'s> {
       let name = self.ident()?;
       let generics = self.type_parameters()?;
       self.expect("=")?;
-      let ty = self.ty()?;
-      self.expect(";")?;
-      (name, ItemKind::Alias(generics, ty))
+      if self.text() == "native"
+        && self
+          .tokens
+          .get(self.pos + 1)
+          .is_some_and(|t| t.value.text() == "::")
+        && self
+          .tokens
+          .get(self.pos + 3)
+          .is_some_and(|t| t.value.text() == "::")
+      {
+        if !generics.names.is_empty() {
+          return Err(name.span.error("a native type cannot have type parameters"));
+        }
+        self.pos += 1;
+        let release = self.native_symbol()?;
+        self.expect(";")?;
+        (name, ItemKind::Struct(generics, vec![], Some(release)))
+      } else {
+        let ty = self.ty()?;
+        self.expect(";")?;
+        (name, ItemKind::Alias(generics, ty))
+      }
     } else if self.eat("interface") {
       self.interface()?
     } else if self.eat("struct") {
@@ -1015,7 +1059,7 @@ impl<'s> Parser<'s> {
         p.reject_default()?;
         Ok(field)
       })?;
-      (name, ItemKind::Struct(generics, fields))
+      (name, ItemKind::Struct(generics, fields, None))
     } else if self.eat("enum") {
       let name = self.ident()?;
       let generics = self.type_parameters()?;

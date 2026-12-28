@@ -61,7 +61,7 @@ static W py_callback(PyMethodDef *method, W closure, W size, const GooArg *args)
   }
   W image = gc_capture_callback(closure, GOO_ALLOC_LIMIT);
   if (!image) {
-    PyErr_SetString(PyExc_OverflowError, "callback captures exceed the native object limit");
+    PyErr_SetString(PyExc_OverflowError, "callback captures exceed the native object limit or contain native resources");
     py_error();
   }
   W *words = data(image);

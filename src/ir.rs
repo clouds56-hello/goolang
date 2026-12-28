@@ -180,7 +180,7 @@ impl Program {
 }
 
 /// ABI types at a foreign call, distinct from Goo's managed representation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum NativeType {
   Void,
   I32,
@@ -188,7 +188,37 @@ pub enum NativeType {
   Float,
   Bytes,
   I32Slice,
+  FloatSlice,
+  TextSlice,
+  Text,
+  Resource(Box<NativeResource>),
+  Resources(Box<NativeResource>),
   PyObject,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct NativeResource {
+  pub(crate) name: String,
+  pub(crate) release: String,
+  #[serde(skip)]
+  pub(crate) archive: std::path::PathBuf,
+  #[serde(skip)]
+  pub(crate) id: usize,
+  #[serde(skip)]
+  pub(crate) tag: usize,
+}
+
+impl NativeCall {
+  pub(crate) fn resources(&self) -> impl Iterator<Item = &NativeResource> {
+    self
+      .params
+      .iter()
+      .chain([&self.result])
+      .filter_map(|ty| match ty {
+        NativeType::Resource(r) | NativeType::Resources(r) => Some(r.as_ref()),
+        _ => None,
+      })
+  }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -199,6 +229,8 @@ pub struct NativeCall {
   pub(crate) result: NativeType,
   /// A Result<T, i32> uses an i32 status and writes T on success.
   pub(crate) status: bool,
+  /// Raise a portable exception on nonzero status instead of producing a Result.
+  pub(crate) checked: bool,
   /// Resolved relative to the declaring package. Never expose host paths
   /// in portable inspection output.
   #[serde(skip)]

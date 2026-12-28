@@ -27,7 +27,24 @@ pub(super) fn check(
     );
   }
   let name = role.value.as_str();
-  if matches!(name, "eq" | "add" | "getitem") {
+  if name == "property" {
+    if sig.params.len() != 1 {
+      return Err(span.error("a property requires only `self`"));
+    }
+    return Ok(());
+  }
+  if name == "setitem" {
+    if sig.params.len() != 3 || !sig.defaults.is_empty() || sig.result != Ty::NoneType {
+      return Err(
+        span.error("protocol `setitem` requires `self`, a key, a value and a `()` result"),
+      );
+    }
+    return Ok(());
+  }
+  if matches!(
+    name,
+    "eq" | "add" | "sub" | "mul" | "div" | "lt" | "le" | "gt" | "ge" | "getitem"
+  ) {
     if sig.params.len() != 2 || !sig.defaults.is_empty() {
       return Err(
         span
@@ -73,7 +90,7 @@ pub(super) fn check(
       return Err(
         span
           .error(format!("unknown protocol `{name}`"))
-          .help("Choose `enter`, `exit`, `iter`, `next`, `len`, `str`, `add`, `getitem` or `eq`."),
+          .help("Choose `enter`, `exit`, `iter`, `next`, `len`, `str`, `add`, `sub`, `mul`, `div`, `lt`, `le`, `gt`, `ge`, `getitem`, `setitem` or `eq`."),
       );
     }
   };
@@ -124,6 +141,20 @@ impl<'a> Environment<'a> {
       let (owner, member) = sig.name.value.rsplit_once("::").unwrap();
       let name = role.value.as_str();
       let methods = &self.associated[owner];
+      if name == "property" {
+        if self
+          .structs
+          .get(owner)
+          .is_some_and(|fields| fields.iter().any(|(field, _)| field == member))
+        {
+          return Err(
+            role
+              .span
+              .error(format!("property `{member}` conflicts with a stored field")),
+          );
+        }
+        continue;
+      }
       if let Some(other) = self
         .protocols
         .entry(owner)
@@ -153,6 +184,7 @@ impl<'a> Environment<'a> {
       }
       self.method_names.insert(name);
       self.has_addition |= name == "add";
+      self.has_comparison |= matches!(name, "lt" | "le" | "gt" | "ge");
       self.private_equality |= name == "eq" && !methods[member].public;
     }
     for sig in &self.functions {

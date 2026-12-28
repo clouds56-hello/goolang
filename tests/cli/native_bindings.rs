@@ -80,7 +80,7 @@ fn declarations_and_call_sites_are_checked_before_linking() {
       "unsupported native result type",
     ),
     (
-      "fn f(x: [float]) = native::stats::f;",
+      "fn f(x: [bool]) = native::stats::f;",
       "unsupported native parameter type",
     ),
     (
@@ -440,4 +440,216 @@ fn native_science_against_python() {
     "{}",
     String::from_utf8_lossy(&client.stderr)
   );
+}
+
+#[test]
+fn managed_native_objects_keep_aliases_and_release_dead_intermediates() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  let guide = include_str!("../../rfcs/0311-native-objects.md");
+  write(root, "Goo.toml", rfc_sample(guide, "toml"));
+  write(root, "src/main.goo", rfc_sample(guide, "rust"));
+  success(root, &["check", "-t", "native"]);
+  for target in ["python", "wasm"] {
+    fails(root, &["build", "-t", target], "cannot link native binding");
+  }
+  archive(root, rfc_sample(guide, "cpp"));
+  assert_eq!(
+    success(root, &["run", "-t", "native"]),
+    rfc_sample(guide, "text")
+  );
+  let ir = success(root, &["ir"]);
+  assert!(ir.contains("Resource") && !ir.contains(&*root.to_string_lossy()));
+  archive(
+    root,
+    r#"
+#include <cstdint>
+#include <cstddef>
+#include <numeric>
+#include <new>
+struct Num { double n; };
+static int live;
+extern "C" {
+  void release(Num *p) { delete p; --live; }
+  int32_t alive() { return live; }
+  double get(Num *p) { return p->n; }
+  int32_t set(Num *p, int32_t i, double x) {
+    if (i != 0) return 2;
+    p->n = x;
+    return 0;
+  }
+  int32_t make(const double *x, size_t n, Num **out) {
+    if (!n) return 1;
+    *out = new (std::nothrow) Num {std::accumulate(x, x + n, 0.0)};
+    if (!*out) return 7;
+    ++live;
+    return 0;
+  }
+  double add(Num *const *x, size_t count) {
+    double s = 0;
+    for (size_t i = 0; i < count; i++) s += x[i]->n;
+    return s;
+  }
+  struct Text { const uint8_t *ptr; size_t n; };
+  Text last(const Text *s, size_t n) { return n ? s[n - 1] : Text {nullptr, 0}; }
+  Text echo(const uint8_t *ptr, size_t n) { return Text {ptr, n}; }
+}
+"#,
+  );
+  write(
+    root,
+    "src/main.goo",
+    r#"
+type Num = native::math::release;
+#[native(status)]
+fn make(x: [float]) -> Num = native::math::make;
+fn get(x: Num) -> float = native::math::get;
+fn add(xs: [Num]) -> float = native::math::add;
+fn echo(value: str) -> str = native::math::echo;
+fn last(xs: [str]) -> str = native::math::last;
+fn alive() -> i32 = native::math::alive;
+
+#[native(status)]
+fn update(x: Num, index: i32, value: float) = native::math::set;
+
+impl Num {
+  #[property]
+  pub fn size(self) -> i32 { 1 }
+
+  #[property]
+  pub fn value(self) -> float { get(self) }
+
+  #[protocol(getitem)]
+  fn item(self, i: i32) -> float { assert(i == 0); get(self) }
+
+  #[protocol(setitem)]
+  fn store(self, i: i32, v: float) { update(self, i, v); }
+
+  #[protocol(ge)]
+  fn test_ge(self, x: i32) -> str { if get(self) >= float(x) { "high" } else { "low" } }
+
+  #[protocol(mul)]
+  fn scale(self, x: float) -> Num { make([get(self) * x]) }
+}
+
+fn main() {
+  let x = make([4.5, 7.0]);
+  let y = x;
+  assert(x is y && x == y);
+  assert(x is not (make([11.5])));
+  assert(get(x) == 11.5);
+  assert(add([x, y]) == 23.0);
+  assert(make([]).#try(ValueError).is_err());
+  assert(echo("abc\x00你好") == "abc\x00你好");
+  for i in 0..1000 {
+    assert(get(make([float(i)])) == float(i));
+  }
+  assert(x.size == 1 && x.value == 11.5);
+  y[0] = 4.0;
+  assert(x[0] == 4.0 && (y >= 4) == "high" && (x >= 5) == "low");
+  assert((y * 2.0).value == 8.0);
+  assert(update(y, 1, 9.0).#try(IndexError).is_err());
+  assert(last(["alpha", "β\x00γ"]) == "β\x00γ" && last([]) == "");
+  assert(alive() < 64);
+  println(get(y));
+}
+"#,
+  );
+  assert_eq!(success(root, &["run", "-t", "native"]), "4.0\n");
+}
+
+#[test]
+fn native_resource_bindings_reject_forged_values_and_bad_signatures() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  write(root, "Goo.toml", rfc_sample(GUIDE, "toml"));
+  let header = "type A = native::stats::drop_a; type B = native::stats::drop_b; ";
+  for (case, reason) in [
+    ("fn main() { let invalid = A {}; }", "cannot be constructed"),
+    (
+      "type Bad<T> = native::stats::drop_bad;",
+      "cannot have type parameters",
+    ),
+    (
+      "type Bad = native::other::release;",
+      "unknown native library",
+    ),
+    (
+      "pub fn f(a: A) = native::stats::drop_a;",
+      "cannot be called directly",
+    ),
+    (
+      "pub fn f(a: A) = native::stats::go; pub fn g(b: B) = native::stats::go;",
+      "conflicting native bindings",
+    ),
+    (
+      "pub fn f() -> A = native::stats::go; pub fn g() -> B = native::stats::go;",
+      "conflicting native bindings",
+    ),
+    (
+      "pub fn f(a: A, b: B) -> bool { a is b }",
+      "expected A, found B",
+    ),
+    ("#[native(status)] fn f() {}", "requires a native function"),
+    (
+      "#[native(status)] fn f() -> Result<i32, i32> = native::stats::f;",
+      "without `#[native(status)]`",
+    ),
+  ] {
+    write(root, "src/main.goo", &format!("{header}{case}"));
+    fails(root, &["check", "-t", "native"], reason);
+  }
+}
+
+#[test]
+fn two_packages_can_share_one_native_archive_and_object_type() {
+  let temp = tempdir().unwrap();
+  let root = temp.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname='client'\n[dependencies]\nmaker={path='maker'}\nreader={path='reader'}",
+  );
+  write(
+    root,
+    "src/main.goo",
+    "use maker::make; use reader::read; fn main() { println(read(make(7))); }",
+  );
+  for package in ["maker", "reader"] {
+    let dep = if package == "reader" {
+      "[dependencies]\nmaker={path='../maker'}"
+    } else {
+      ""
+    };
+    write(
+      root,
+      &format!("{package}/Goo.toml"),
+      &format!("[package]\nname='{package}'\n[native]\nlocal='../libstats.a'\n{dep}"),
+    );
+  }
+  write(
+    root,
+    "maker/src/new.goo",
+    r#"
+pub type Cell = native::local::release;
+pub fn make(value: i32) -> Cell = native::local::make;
+"#,
+  );
+  write(
+    root,
+    "reader/src/input.goo",
+    "use maker::Cell; pub fn read(cell: Cell) -> i32 = native::local::read_cell;",
+  );
+  archive(
+    root,
+    r#"
+static int cells = 0;
+extern "C" {
+  int *make(int value) { ++cells; return new int(value); }
+  void release(int *p) { --cells; delete p; }
+  int read_cell(int *p) { return cells == 1 ? *p : -1; }
+}
+"#,
+  );
+  assert_eq!(success(root, &["run", "-t", "native"]), "7\n");
 }

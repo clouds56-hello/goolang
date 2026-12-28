@@ -544,7 +544,15 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
     )?;
     ("py_start(argc, argv); py_imports();", "py_done()")
   } else {
-    ("", "0")
+    if program
+      .native_calls()
+      .iter()
+      .any(|call| call.resources().next().is_some())
+    {
+      ("", "(goo_reset(), 0)")
+    } else {
+      ("", "0")
+    }
   };
   if hosted && contexts {
     out.push_str(include_str!("contexts.c"));

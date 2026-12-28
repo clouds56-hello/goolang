@@ -72,7 +72,7 @@ impl Environment<'_> {
           views.insert(name, self.scopes.type_name(&item.name));
           (&no_params, Some(&view.base))
         }
-        ItemKind::Struct(params, _)
+        ItemKind::Struct(params, ..)
         | ItemKind::Enum { params, .. }
         | ItemKind::Interface(params, _) => (params, None),
         _ => continue,

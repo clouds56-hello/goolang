@@ -55,7 +55,7 @@ pub(super) fn collect(env: &Environment<'_>, module: &Module) -> Result<Vec<Type
       continue;
     };
     let (kind, params) = match &item.kind {
-      ItemKind::Struct(params, _) => ("struct", params),
+      ItemKind::Struct(params, ..) => ("struct", params),
       ItemKind::Enum { params, .. } => ("enum", params),
       ItemKind::Interface(params, _) => ("interface", params),
       ItemKind::Alias(params, _) => ("type", params),

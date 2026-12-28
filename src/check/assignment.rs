@@ -27,13 +27,17 @@ impl Builder<'_, '_> {
     // Preserve contextual typing and mutability diagnostics for a Goo
     // collection. A local shadows an imported Python name.
     if let (Some(target), E::Var(name)) = (local, &base.value) {
-      let python = match self.vars.get(name.local_key().as_ref()) {
-        Some(var) => var.value.ty.is_python(),
+      let through_receiver = match self.vars.get(name.local_key().as_ref()) {
+        Some(var) => {
+          var.value.ty.is_python()
+            || matches!((&var.value.ty, &target), (Ty::Struct(owner, _) | Ty::Enum(owner, _), Target::Index(..))
+            if self.env.protocol_method(owner, "setitem").is_some())
+        }
         None => {
           self.env.scopes.python_name(name).is_some() || self.spreads.contains_key(&name.value)
         }
       };
-      if !python {
+      if !through_receiver {
         if let Some(facts) = &mut self.generated.inspection
           && let Some(var) = self.vars.get(name.local_key().as_ref())
         {
@@ -46,6 +50,23 @@ impl Builder<'_, '_> {
     let receiver = self.expr(base, None)?;
     if receiver.ty == Ty::Never {
       return Ok(true);
+    }
+    if matches!(access.value, E::Index(..) | E::Axes(..))
+      && let Some(set) = self.env.operator(&receiver.ty, "setitem", span)?
+    {
+      let tuple;
+      let index = match &access.value {
+        E::Index(_, index) => index.as_ref(),
+        E::Axes(_, axes) => {
+          tuple = operators::tuple_key(axes, span)?;
+          &tuple
+        }
+        _ => unreachable!(),
+      };
+      if op.is_some() {
+        return Err(span.error("protocol `setitem` supports simple assignment only"));
+      }
+      return set.assign(self, &receiver, index, rhs);
     }
     if !receiver.ty.is_python() {
       let message = match access.value {
@@ -148,8 +169,8 @@ impl Builder<'_, '_> {
   }
 
   fn compound(&mut self, old: Value, op: Binary, rhs: &Expr, span: Span) -> Result<Value> {
-    if op == Binary::Add
-      && let Some(add) = self.env.operator(&old.ty, "add", span)?
+    if let Some(role) = op.operator_role()
+      && let Some(add) = self.env.operator(&old.ty, role, span)?
     {
       let result = add.call(self, &old, rhs)?;
       return self.coerce(result, Some(&old.ty), span);

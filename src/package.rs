@@ -204,7 +204,16 @@ impl Package {
           path.display()
         ));
       }
-      *archive = root.join(&*archive);
+      // Package roots are canonical. Sibling bindings can name a
+      // common archive with leading ../ without opening it at check time.
+      // Keep internal parent traversals intact in case they cross a symlink.
+      let mut base = root;
+      let mut relative = archive.as_path();
+      while let Ok(rest) = relative.strip_prefix("..") {
+        base = base.parent().unwrap_or(base);
+        relative = rest;
+      }
+      *archive = base.join(relative);
     }
     if let Some(roots) = &manifest.python.type_paths
       && roots.iter().any(|p| p.as_os_str().is_empty())

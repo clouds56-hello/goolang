@@ -245,3 +245,62 @@ fn right_hand_lists_cannot_preempt_receiver_methods_after_an_overload() {
     "4\nt5\ntright\nt4\nt6\n",
   );
 }
+
+#[test]
+fn stored_values_computed_properties_and_operator_results_work_in_all_backends() {
+  expect(
+    r#"
+struct Grid<T> { cells: [T], width: i32 }
+impl<T> Grid<T> {
+  #[property]
+  fn height(self) -> i32 { self.cells.len() / self.width }
+  #[property]
+  fn shape(self) -> (i32, i32) { (self.height, self.width) }
+  #[protocol(getitem)]
+  fn at(self, index: (i32, i32)) -> T {
+    self.cells[index.0 * self.width + index.1]
+  }
+  #[protocol(setitem)]
+  fn write(self, index: (i32, i32), value: T) {
+    println(index);
+  }
+  #[protocol(gt)]
+  fn greater(self, n: i32) -> (i32, bool) { (self.height, self.height > n) }
+  #[protocol(le)]
+  fn smaller(self, n: i32) -> bool { self.height <= n }
+  #[protocol(mul)]
+  fn area(self, by: i32) -> i32 { self.width * by }
+  #[protocol(sub)]
+  fn subtract(self, by: i32) -> i32 { self.width - by }
+  #[protocol(div)]
+  fn divide(self, by: i32) -> i32 { self.width / by }
+}
+fn mark(n: i32) -> i32 { print(n); n }
+fn main() {
+  let g = Grid { cells: [1, 2, 3, 4], width: 2 };
+  println(g.shape, g[1, 0], (g > 1).1, g <= 1, g * 3, g - 1, g / 2);
+  g[mark(0), mark(1)] = mark(7);
+}
+"#,
+    "(2, 2) 3 true false 6 1 1\n017(0, 1)\n",
+  );
+}
+
+#[test]
+fn distinct_list_literal_shapes_select_one_compatible_union_member() {
+  expect(
+    r#"
+type Number = i32 | float;
+type Input = [i32] | [float] | [[i32]] | [Number] | [[Number]];
+fn feed(x: Input) { println(x); }
+fn main() {
+  feed([1, -2.5]);
+  feed([[1], [2.0]]);
+  feed([1, 2]);
+  let values = [3.5, 2.5];
+  feed(values);
+}
+"#,
+    "[1, -2.5]\n[[1], [2.0]]\n[1, 2]\n[3.5, 2.5]\n",
+  );
+}

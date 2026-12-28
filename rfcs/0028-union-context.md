@@ -40,12 +40,18 @@ None Parcel { body: bytearray(b'goo') } [[], [1, 2], None]
 - For record and enum constructors, match the resolved constructor template against each member. Honor fixed and repeated parameters of aliases. Explicit type arguments always determine the constructed type.
 - Match tuple literals and anonymous functions by arity. For lists, dictionaries and sets, match the corresponding collection form. Include comprehensions. A set literal may denote a set or a frozen set. The named constructors `list`, `dict`, `set` and `frozenset` select their respective forms.
 - Empty braces still yield unit if the expected union includes unit. Otherwise a unique dictionary member supplies the key and value types. An empty block elsewhere retains the existing block rules.
+- When several list types remain for a fresh literal, discard candidates
+  incompatible with the written list and tuple nesting or explicit scalar
+  literal kinds. This lets `[1, 2.5]` select `[i32 | float]` among
+  `[i32]`, `[float]`, `[i32 | float]` and `[[i32 | float]]`.
+  Keep computed elements unconstrained at this stage. An empty list
+  gives no element evidence. Do not cast an existing list.
 - If there is no unique match, keep ordinary inference. An independently typed expression can still select a member. Diagnose missing types when the expression cannot infer them. Do not resolve ambiguity by ordering types, examining alternate overloads, or evaluating an argument more than once.
 - Keep the existing integer and byte literal defaults. A selected member can supply context for its children, so a `Parcel<bytearray>` can receive `b"goo"` directly. Existing variables keep their own types. All values retain their target representations and garbage collection behavior.
 
 ## Alternatives and costs
 
-Explicit type arguments work for constructors. They leave no direct way to provide a short annotation for an empty literal embedded in a larger expression. Trying every possible typing of a whole expression would require backtracking and could make diagnostics depend on candidate order. Restricting the search to the outer form gives a local decision, with at most a scan of the expected members and template matching for constructors.
+Explicit type arguments work for constructors. They leave no direct way to provide a short annotation for an empty literal embedded in a larger expression. Trying every possible typing of a whole expression would require backtracking and could make diagnostics depend on candidate order. Using the written form keeps the decision local. Nested list literals can also rule out alternatives without trying the checker on each candidate.
 
 ## Compatibility
 

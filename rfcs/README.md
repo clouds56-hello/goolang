@@ -181,7 +181,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0151](0151-protocol-methods.md) | Protocol methods | Implemented, extended by [0154](0154-operator-protocols.md) and [0156](0156-lazy-iteration.md) |
 | [0152](0152-compile-time-macros.md) | Compile-time expression and declaration macros | Implemented |
 | [0153](0153-logging-macros.md) | Tracing calls and inspecting values | Implemented |
-| [0154](0154-operator-protocols.md) | Addition, indexing and equality protocols | Implemented, extended by [0293](0293-interface-protocols.md) |
+| [0154](0154-operator-protocols.md) | Operator protocols and computed properties | Implemented, extended by [0293](0293-interface-protocols.md) |
 | [0155](0155-streaming-training.md) | Streaming training batches | Implemented, byte overloads added by [0168](0168-byte-windows.md) |
 | [0156](0156-lazy-iteration.md) | Lazy iteration | Implemented |
 | [0157](0157-lexical-paths.md) | Lexical paths | Implemented |
@@ -337,4 +337,5 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0307](0307-multiple-dispatch.md) | Multiple dispatch on values | Implemented |
 | [0308](0308-python-container-literals.md) | Fresh containers in Python arguments | Implemented |
 | [0309](0309-numpy-polars-bindings.md) | Reusable NumPy and Polars bindings | Implemented |
-| [0310](0310-native-bindings.md) | Calling native libraries from Goo | Implemented |
+| [0310](0310-native-bindings.md) | Calling native libraries from Goo | Implemented, extended by [0311](0311-native-objects.md) |
+| [0311](0311-native-objects.md) | Managed native objects | Implemented |

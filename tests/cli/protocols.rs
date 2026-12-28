@@ -282,6 +282,31 @@ fn operator_roles_are_explicit_and_their_inputs_are_checked() {
   let root = dir.path();
   for (method, use_site, message) in [
     (
+      "#[property] fn cost(self, other: i32) -> i32 { other }",
+      "",
+      "property requires only",
+    ),
+    (
+      "#[protocol(setitem)] fn update(self, key: i32) {}",
+      "",
+      "protocol `setitem` requires",
+    ),
+    (
+      "#[protocol(setitem)] fn update(self, key: i32, value: str) {}",
+      "p[0] = 3;",
+      "expected str",
+    ),
+    (
+      "#[protocol(setitem)] fn update(self, key: i32, value: str) {}",
+      "p[0] += \"x\";",
+      "simple assignment only",
+    ),
+    (
+      "#[protocol(gt)] fn greater(self, key: i32) -> str { \"ok\" }",
+      "let result: bool = p > 1;",
+      "expected bool",
+    ),
+    (
       "#[protocol(add)] fn add(self) {}",
       "",
       "one required argument",

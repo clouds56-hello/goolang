@@ -215,7 +215,7 @@ impl Environment<'_> {
       .items
       .iter()
       .filter_map(|item| match &item.kind {
-        ItemKind::Struct(params, _)
+        ItemKind::Struct(params, ..)
         | ItemKind::Enum { params, .. }
         | ItemKind::Interface(params, _)
         | ItemKind::Alias(params, _) => Some((item, params)),
@@ -244,7 +244,7 @@ impl Environment<'_> {
         })
       };
       match &item.kind {
-        ItemKind::Struct(_, fields) => {
+        ItemKind::Struct(_, fields, _) => {
           for ((_, ty), (_, syntax)) in self.structs[name].iter().zip(fields) {
             observe(ty, syntax.span)?;
           }
