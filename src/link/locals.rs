@@ -186,6 +186,7 @@ macro_rules! input_visitor {
           args.$iter().for_each(visit);
         }
         Op::Host(_, args)
+        | Op::Native(_, args)
         | Op::Call(_, args)
         | Op::Closure(_, args)
         | Op::Pack(args)

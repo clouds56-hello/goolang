@@ -233,6 +233,7 @@ fn mnemonic(op: &Op) -> String {
   use Op::*;
   match op {
     Host(host, _) => format!("host.{}", host.name()),
+    Native(call, _) => format!("native.{}::{}", call.library, call.symbol),
     Python(op) => format!("python.{}", python(op)),
     ExceptionIs(_, kind) => format!("exception_is[{}]", kind.name()),
     ExceptionName(_) => "exception_name".into(),

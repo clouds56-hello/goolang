@@ -119,6 +119,7 @@ pub(crate) struct Scopes {
   standard: Option<usize>,
   pub(crate) python_imports: Option<BTreeSet<String>>,
   pub(crate) python_type_paths: Vec<Vec<PathBuf>>,
+  native: Vec<BTreeMap<String, PathBuf>>,
   builtins: BTreeSet<String>,
   pub(crate) namesakes: BTreeMap<String, Spellings>,
 }
@@ -136,6 +137,10 @@ impl Scopes {
       python_type_paths: package
         .python_settings()
         .map(|(root, python)| python.roots(root))
+        .collect(),
+      native: std::iter::once(&package.native)
+        .chain(package.graph.units.iter().skip(1).map(|unit| &unit.native))
+        .cloned()
         .collect(),
       builtins: crate::resolve::builtin_types().into_keys().collect(),
       ..Self::default()
@@ -413,6 +418,21 @@ impl Scopes {
 
   pub fn is_root(&self, span: Span) -> bool {
     self.files.is_empty() || self.files[span.file].unit == 0
+  }
+
+  pub(crate) fn native_archive(&self, library: &Ident) -> Result<&Path, Diagnostic> {
+    self
+      .files
+      .get(library.span.file)
+      .and_then(|file| self.native.get(file.unit))
+      .and_then(|libraries| libraries.get(&library.value))
+      .map(PathBuf::as_path)
+      .ok_or_else(|| {
+        library
+          .span
+          .error(format!("unknown native library `{}`", library.value))
+          .help("Declare this archive under [native] in the binding package's Goo.toml.")
+      })
   }
 
   pub fn check_imports(&self, module: &Module) -> Result<(), Diagnostic> {

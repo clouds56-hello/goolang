@@ -32,6 +32,9 @@ mod macros;
 mod mir;
 #[path = "cli/modules.rs"]
 mod modules;
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[path = "cli/native_bindings.rs"]
+mod native_bindings;
 #[path = "cli/numpy_polars.rs"]
 mod numpy_polars;
 #[path = "cli/process.rs"]

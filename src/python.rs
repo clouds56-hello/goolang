@@ -38,6 +38,10 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
   emit_for(program, Version::default())
 }
 
+pub fn check_target(program: &Program) -> Result<()> {
+  program.reject_native("CPython bytecode")
+}
+
 pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
   emit_module(program, version, None, None)
 }
@@ -54,6 +58,7 @@ fn emit_module(
   tests: Option<&crate::TestSuite>,
   mut listing: Option<&mut Vec<FunctionListing>>,
 ) -> Result<Vec<u8>> {
+  check_target(program)?;
   let python_source = program.python_imports.is_some();
   let (prepared, callables) = crate::ir::callables::prepare(program);
   let program = prepared.as_ref();

@@ -129,7 +129,7 @@ with credit 325
 
 WebAssembly execution uses Bun or Node.js. Select the Python version when running as well, for example `goo run examples/checkout -t python --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
 
-On little-endian Linux with Clang, `goo build examples/checkout -t native` produces a standalone executable at `examples/checkout/build/checkout`. See [native compilation](docs/native.md) for shared libraries, the C interface and a numerical benchmark.
+On little-endian Linux with Clang, `goo build examples/checkout -t native` produces a standalone executable at `examples/checkout/build/checkout`. See [native compilation](docs/native.md) for shared libraries, the C interface and a numerical benchmark. Goo can also [call Rust and C++ functions](docs/native.md#call-rust-or-c-from-goo) in static libraries.
 
 ## Create a package
 

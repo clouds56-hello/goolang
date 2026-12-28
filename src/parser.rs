@@ -901,6 +901,37 @@ impl<'s> Parser<'s> {
               .error(format!("unknown host operation `{}`", operation.value))
           })?;
           (FunctionBinding::Host(host), operation.span)
+        } else if target.value == "native"
+          && self.text() == "::"
+          && self
+            .tokens
+            .get(self.pos + 2)
+            .is_some_and(|t| t.value.text() == "::")
+        {
+          if implementation.is_some()
+            || multi
+            || attributed
+            || !generics.is_empty()
+            || !defaults.is_empty()
+            || !requirements.is_empty()
+          {
+            return Err(name.span.error(
+              "a native binding requires a plain function without attributes, generics or defaults",
+            ));
+          }
+          self.expect("::")?;
+          let library = self.ident()?;
+          self.expect("::")?;
+          let symbol = self.word()?;
+          if !symbol.value.is_ascii() {
+            return Err(
+              symbol
+                .span
+                .error("a native symbol requires an ASCII identifier"),
+            );
+          }
+          let span = target.span.through(symbol.span);
+          (FunctionBinding::Native { library, symbol }, span)
         } else {
           if attributed || !generics.is_empty() {
             return Err(

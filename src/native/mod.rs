@@ -1,4 +1,5 @@
 //! Native compilation through the Clang/LLVM toolchain.
+mod bindings;
 mod emit;
 mod exceptions;
 mod extension;
@@ -154,6 +155,7 @@ fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String>
     .map_err(|e| e.to_string())?
     .into_temp_path();
   command.arg(dir.join("module.c")).arg(dir.join("runtime.a"));
+  bindings::configure(&mut command, program, dir)?;
   if extension || program.python_imports.is_some() {
     python::configure(&mut command, extension)?;
   }

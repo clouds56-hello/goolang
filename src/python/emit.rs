@@ -693,6 +693,7 @@ impl Builder {
         self.asm.op(Call, 1);
       }
       Op::Host(kind, args) => self.host_call(*kind, args, dest),
+      Op::Native(..) => unreachable!("native binding in CPython bytecode"),
       Op::Python(op) => self.python_op(op, last),
       Op::Unit => self.literal(Literal::None),
       Op::Bool(b) => self.literal(Literal::Bool(*b)),

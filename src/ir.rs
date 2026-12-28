@@ -117,8 +117,28 @@ impl Program {
     })
   }
 
-  pub(crate) fn visit_ops(&self, mut visit: impl FnMut(&Op)) {
-    fn collect(code: &[Inst], visit: &mut impl FnMut(&Op)) {
+  pub(crate) fn native_calls(&self) -> Vec<&NativeCall> {
+    let mut calls = Vec::new();
+    self.visit_ops(|op| {
+      if let Op::Native(call, _) = op {
+        calls.push(call.as_ref());
+      }
+    });
+    calls
+  }
+
+  pub(crate) fn reject_native(&self, target: &str) -> Result<(), String> {
+    if let Some(call) = self.native_calls().first() {
+      return Err(format!(
+        "{target} cannot link native binding `native::{}::{}`. Use --target native or --target extension.",
+        call.library, call.symbol
+      ));
+    }
+    Ok(())
+  }
+
+  pub(crate) fn visit_ops<'a>(&'a self, mut visit: impl FnMut(&'a Op)) {
+    fn collect<'a>(code: &'a [Inst], visit: &mut impl FnMut(&'a Op)) {
       for inst in code {
         match inst {
           Inst::Set(_, op) => visit(op),
@@ -157,6 +177,36 @@ impl Program {
     }
     ids
   }
+}
+
+/// ABI types at a foreign call, distinct from Goo's managed representation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum NativeType {
+  Void,
+  I32,
+  Bool,
+  Float,
+  Bytes,
+  I32Slice,
+  PyObject,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct NativeCall {
+  pub(crate) library: String,
+  pub(crate) symbol: String,
+  pub(crate) params: Vec<NativeType>,
+  pub(crate) result: NativeType,
+  /// A Result<T, i32> uses an i32 status and writes T on success.
+  pub(crate) status: bool,
+  /// Resolved relative to the declaring package. Never expose host paths
+  /// in portable inspection output.
+  #[serde(skip)]
+  pub(crate) archive: std::path::PathBuf,
+  #[serde(skip)]
+  pub(crate) id: usize,
+  #[serde(skip)]
+  pub(crate) span: Span,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -442,6 +492,7 @@ pub enum Op {
   ExceptionName(Reg),
   ExceptionMessage(Reg),
   Host(Host, Vec<Reg>),
+  Native(Box<NativeCall>, Vec<Reg>),
   Python(Box<PythonOp>),
   Unit,
   Bool(bool),

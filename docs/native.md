@@ -118,6 +118,45 @@ receiver, so the test also exercises two handles for one Python object.
 Bytecode was faster on three of these four cases. Measure your own
 mix of calls and retained data.
 
+## Call Rust or C++ from Goo
+
+Use a native binding to call a C ABI function in a static archive.
+The [complete C++ example](../rfcs/0310-native-bindings.md#guide)
+computes the sum of a Goo list. In `Goo.toml`, name a library relative
+to the package directory.
+
+```toml
+[native]
+stats = "libstats.a"
+```
+
+Give the Goo function a typed signature and the external symbol name.
+
+```rust
+pub fn total(values: [i32]) -> float = native::stats::total_i32;
+```
+
+The matching function in C++ has this signature.
+
+```cpp
+extern "C" double total_i32(const int32_t *values, size_t count) noexcept;
+```
+
+Goo passes a read-only pointer and element count for `[i32]` or
+`bytes`. Both refer to the original storage just for this call.
+Scalars cross directly. A `Result<float, i32>` binding
+expects the function to write a `double` through a final pointer
+on success and return a signed status code. See the
+[ABI table and lifetime rules](../rfcs/0310-native-bindings.md#calling-convention).
+
+Use `goo check -t native` before building the archive. Build it with
+the library's own tools, then use `goo run -t native` or
+`goo build -t extension`. On little-endian Linux this needs Clang,
+libstdc++ and GNU binutils with `ld --require-defined`, `objcopy`
+and `nm`. Compile position independent code for shared libraries.
+Only link trusted archives. Goo checks the declared types and symbol
+names. The author must check that the external ABI matches.
+
 ## Call a shared library
 
 Build a package without `main` to produce `build/lib<name>.so`.

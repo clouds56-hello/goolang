@@ -17,6 +17,7 @@ mod inspect;
 mod kernels;
 mod list_ops;
 mod loops;
+mod native;
 mod nullable;
 mod operands;
 mod operators;
@@ -149,6 +150,9 @@ fn declarations(
         b.value(sig.result.clone(), Op::Host(*host, args))
       }
       Some(FunctionBinding::Python(target)) => b.python_binding(target, sig)?,
+      Some(FunctionBinding::Native { library, symbol }) => {
+        b.native_binding(library, symbol, sig)?
+      }
       None => b.block(sig.body, Hint::returning(Some(result)), true)?,
     };
     if value.ty != Ty::Never {
@@ -255,7 +259,9 @@ fn lower(
       .program(pkg, env, &program.type_requirements);
     hir
   });
-  crate::link::link(program, env, hir, mir)
+  let program = crate::link::link(program, env, hir, mir)?;
+  native::validate(&program)?;
+  Ok(program)
 }
 
 #[derive(Clone, Debug)]

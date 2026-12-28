@@ -22,6 +22,8 @@ struct Manifest {
   package: Metadata,
   #[serde(default)]
   dependencies: BTreeMap<String, Dependency>,
+  #[serde(default)]
+  native: BTreeMap<String, PathBuf>,
   #[serde(default, deserialize_with = "python_table")]
   python: PythonMetadata,
 }
@@ -82,6 +84,7 @@ pub struct Package {
   pub version: Option<String>,
   pub root: PathBuf,
   pub sources: Vec<Source>,
+  native: BTreeMap<String, PathBuf>,
   python: PythonMetadata,
   graph: Graph,
 }
@@ -144,6 +147,7 @@ impl Package {
         name,
         root: dir.to_owned(),
         version: None,
+        native: BTreeMap::new(),
         python: PythonMetadata::default(),
         graph: Graph::default(),
         sources: vec![Source {
@@ -162,11 +166,13 @@ impl Package {
     let Manifest {
       package: Metadata { name, version },
       dependencies,
+      native,
       python,
     } = Self::manifest(root)?;
     Ok(Self {
       name,
       version,
+      native,
       python,
       root: root.to_owned(),
       sources: Self::read_sources(root)?,
@@ -176,11 +182,29 @@ impl Package {
 
   fn manifest(root: &Path) -> Result<Manifest, String> {
     let path = root.join(MANIFEST);
-    let manifest: Manifest =
+    let mut manifest: Manifest =
       toml::from_str(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
     let name = &manifest.package.name;
     if !valid_package_name(name) {
       return Err(format!("{}: invalid package name {name:?}", path.display()));
+    }
+    for (alias, archive) in &mut manifest.native {
+      if !parser::valid_identifier(alias) || alias == "_" {
+        return Err(format!(
+          "{}: invalid native library name `{alias}`",
+          path.display()
+        ));
+      }
+      if archive.is_absolute()
+        || archive.extension().is_none_or(|ext| ext != "a")
+        || archive.as_os_str().as_encoded_bytes().contains(&0)
+      {
+        return Err(format!(
+          "{}: native.{alias} requires a relative .a archive path",
+          path.display()
+        ));
+      }
+      *archive = root.join(&*archive);
     }
     if let Some(roots) = &manifest.python.type_paths
       && roots.iter().any(|p| p.as_os_str().is_empty())
@@ -220,6 +244,7 @@ impl Package {
     Self {
       name: "main".to_owned(),
       version: None,
+      native: BTreeMap::new(),
       python: PythonMetadata::default(),
       root: PathBuf::from("."),
       graph: Graph::default(),

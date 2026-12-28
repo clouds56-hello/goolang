@@ -577,6 +577,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
   } else if program.entry.is_none() && matches!(mode, Mode::Normal) {
     kernels::generate(&mut out, program, false);
   }
+  bindings::definitions(&mut out, program);
   let definition_start = out.len();
   for id in 0..program.functions.len() {
     writeln!(out, "static W f{id}(W, const W *);").unwrap();

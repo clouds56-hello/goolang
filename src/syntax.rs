@@ -218,6 +218,7 @@ pub(crate) const PYTHON_METHOD_MARKER: &str = "#[python(method)]";
 #[derive(Clone, Debug)]
 pub enum FunctionBinding {
   Host(Host),
+  Native { library: Ident, symbol: Ident },
   Python(Ident),
 }
 

@@ -143,7 +143,7 @@ impl BuildTarget {
       Self::Extension => native::check_extension(program),
       Self::Native => native::check_target(program),
       Self::Both | Self::Wasm => wasm::check_target(program),
-      Self::Python => Ok(()),
+      Self::Python => python::check_target(program),
     }
   }
 }

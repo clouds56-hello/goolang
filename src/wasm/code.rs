@@ -257,6 +257,7 @@ impl<'code> Codegen<'_, 'code> {
   fn expression(&mut self, w: &mut InstructionSink<'_>, dest: Reg, op: &Op) {
     let helpers = &self.layout.helpers;
     match op {
+      Op::Native(..) => unreachable!("native binding in WebAssembly"),
       Op::Host(kind, args) => {
         self.arguments(w, dest, args);
         w.call(helpers[&Helper::Host(*kind)]);

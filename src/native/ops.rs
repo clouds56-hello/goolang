@@ -95,6 +95,7 @@ pub(super) fn expression(op: &Op, hosted: bool) -> String {
     }
     Op::ExceptionName(error) => format!("exception_text(exception_name(r[{error}]))"),
     Op::ExceptionMessage(error) => format!("exception_text(exception_message(r[{error}]))"),
+    Op::Native(call, args) => super::bindings::expression(call, args),
     Op::Host(kind, args) => {
       let args = args.iter().map(|r| format!("r[{r}]")).collect::<Vec<_>>();
       format!("host_{}({})", kind.name(), args.join(", "))

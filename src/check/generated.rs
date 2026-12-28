@@ -30,6 +30,7 @@ pub(super) struct Generated {
   pub(super) inference: Option<requirements::Inference>,
   helper_evidence: requirements::HelperEvidence,
   pub(super) functions: Vec<Function>,
+  pub(super) native_symbols: BTreeMap<(std::path::PathBuf, String), usize>,
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   bound_entries: BTreeMap<usize, usize>,
   methods: BTreeMap<usize, usize>,
