@@ -410,7 +410,7 @@ fn c_type(ty: &Ty) -> &'static str {
 
 // Reserve one escape prefix so qualified or Unicode names cannot collide
 // with the spelling of any ordinary public declaration.
-pub(super) fn symbol(name: &str) -> String {
+pub(crate) fn symbol(name: &str) -> String {
   if !name.starts_with("__goo_") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
     return name.to_owned();
   }

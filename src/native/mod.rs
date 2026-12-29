@@ -14,6 +14,7 @@ use crate::{
 };
 use std::{env, fmt::Write, fs, process::Command};
 
+pub(crate) use emit::symbol;
 pub use extension::check_extension;
 pub use kernels::{check_ptx, emit_ptx};
 

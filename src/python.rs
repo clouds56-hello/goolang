@@ -462,6 +462,11 @@ impl Builder {
   }
 
   fn import_python(&mut self, path: &str) {
+    if path == crate::tilelang::CACHE {
+      self.asm.op(BuildMap, 0);
+      self.store_name(&format!("$python.{path}"));
+      return;
+    }
     self.int(0);
     let (parent, member) = match path.rsplit_once('.') {
       Some((parent, member)) => {

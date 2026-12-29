@@ -13,6 +13,51 @@ pub(super) struct Attributes {
 }
 
 impl Parser<'_> {
+  pub(super) fn tile_options(&mut self) -> Result<crate::tilelang::Options> {
+    use crate::tilelang::{Device, Framework, Options};
+    let span = self.span();
+    let mut options = Options::default();
+    while self.eat(",") && self.text() != ")" {
+      let key = self.ident()?;
+      self.expect(":")?;
+      let at = self.span();
+      let string = || match self.token() {
+        Token::Str(s) => Ok(s.as_str()),
+        _ => Err(at.error(format!("expected a string for `{}`", key.value))),
+      };
+      match key.value.as_str() {
+        "framework" if options.framework.is_none() => {
+          options.framework = Some(Framework::parse(string()?).map_err(|e| at.error(e))?);
+        }
+        "device" if options.device.is_none() => {
+          options.device = Some(Device::parse(string()?).map_err(|e| at.error(e))?);
+        }
+        "threads" if options.threads.is_none() => match self.token() {
+          Token::Int(n @ (32 | 64 | 128 | 256 | 512 | 1024)) => options.threads = Some(*n as u16),
+          _ => return Err(at.error("expected a power of two from 32 through 1024 for `threads`")),
+        },
+        "framework" | "device" | "threads" => {
+          return Err(
+            key
+              .span
+              .error(format!("duplicate tile option `{}`", key.value)),
+          );
+        }
+        _ => {
+          return Err(
+            key
+              .span
+              .error(format!("unknown tile option `{}`", key.value)),
+          );
+        }
+      }
+      self.pos += 1;
+    }
+    self.expect(")")?;
+    options.validate().map_err(|e| span.error(e))?;
+    Ok(options)
+  }
+
   // Reserve just the exact unqualified forms. Other uses of a macro
   // named python still follow the normal macro argument grammar.
   fn python_attribute(&self) -> Option<&str> {

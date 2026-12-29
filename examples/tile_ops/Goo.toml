@@ -1,0 +1,6 @@
+[package]
+name = "tile_ops"
+version = "0.1.0"
+
+[python]
+requires = ["tilelang==0.1.16", "torch"]

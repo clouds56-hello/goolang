@@ -1,0 +1,5 @@
+#[kernel(tile)]
+pub fn softmax(x: Tile) -> Tile {
+  let scores = (x - x.max()).exp();
+  scores / scores.sum()
+}

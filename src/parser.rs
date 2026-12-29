@@ -15,10 +15,11 @@ type Arguments = (Vec<Expr>, Vec<(Ident, Expr)>);
 
 /// Parse a single source. Package compilation parses each file independently.
 pub fn parse(source: &str) -> Result<Module> {
-  finish(parse_file(
-    SourceTokens::new(source, 0)?,
-    &Scopes::default(),
-  )?)
+  let module = parse_file(SourceTokens::new(source, 0)?, &Scopes::default())?;
+  if module.items.iter().any(|item| item.tile().is_some()) {
+    return crate::Package::single(source).parse();
+  }
+  finish(module)
 }
 
 pub(crate) fn finish(mut module: Module) -> Result<Module> {
@@ -33,6 +34,7 @@ pub(crate) fn finish(mut module: Module) -> Result<Module> {
     module.scopes.python_imports.get_or_insert_default();
   }
   crate::macros::expand(&mut module)?;
+  crate::tilelang::expand(&mut module).map_err(|e| module.trace_macro(e))?;
   Ok(module)
 }
 
@@ -605,6 +607,10 @@ impl<'s> Parser<'s> {
   fn kernel_options(&mut self) -> Result<KernelOptions> {
     let mut options = KernelOptions::default();
     if self.eat("(") {
+      if self.eat("tile") {
+        options.tile = Some(self.tile_options()?);
+        return Ok(options);
+      }
       if self.text() == ")" {
         return Err(self.span().error("expected a kernel option"));
       }

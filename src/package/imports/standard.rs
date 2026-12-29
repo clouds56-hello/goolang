@@ -210,11 +210,25 @@ impl Scopes {
       self.dependencies[unit].insert("std".into(), index);
       self.standard = Some(index);
     }
+    // The private TileLang adapter needs the same stable source numbering
+    // as other bundled code. It does not introduce a visible std import.
+    let tiles = module.items.iter().any(|item| item.tile().is_some());
+    if tiles {
+      self.standard = Some(index);
+    }
     if self.standard.is_some() {
       let mut modules = BTreeMap::new();
       for &(name, _) in STANDARD.iter() {
         modules.insert(name.to_owned(), self.files.len());
         self.files.push(File::new(index, name.to_owned()));
+      }
+      if tiles {
+        self.tile_runtime = Some(Span {
+          file: self.files.len(),
+          ..Span::default()
+        });
+        modules.insert("$tilelang".into(), self.files.len());
+        self.files.push(File::new(index, "$tilelang".into()));
       }
       self.modules.push(modules);
     }
@@ -226,6 +240,10 @@ impl Scopes {
         let file = self.modules[unit][*name];
         append_file(module, parser::SourceTokens::new(&source.text, file)?, self)?;
       }
+    }
+    if let Some(span) = self.tile_runtime {
+      let input = parser::SourceTokens::new(&crate::tilelang::RUNTIME.text, span.file)?;
+      append_file(module, input, self)?;
     }
     Ok(())
   }

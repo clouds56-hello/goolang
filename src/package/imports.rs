@@ -117,6 +117,7 @@ pub(crate) struct Scopes {
   modules: Vec<BTreeMap<String, usize>>,
   dependencies: Vec<BTreeMap<String, usize>>,
   standard: Option<usize>,
+  pub(crate) tile_runtime: Option<Span>,
   pub(crate) python_imports: Option<BTreeSet<String>>,
   pub(crate) python_type_paths: Vec<Vec<PathBuf>>,
   native: Vec<BTreeMap<String, PathBuf>>,
@@ -485,6 +486,13 @@ impl Scopes {
     for import in module.imports.iter().filter(|i| !i.public) {
       let target = self.resolve_import(&owners, module, import)?;
       self.bind_import(&import.local, target, None)?;
+    }
+    if let Some(span) = self.tile_runtime {
+      self.bind_import(
+        &span.at(crate::tilelang::CACHE.to_owned()),
+        Target::Python(crate::tilelang::CACHE.into()),
+        None,
+      )?;
     }
     self.python_aliases(module)?;
     for block in &module.block_imports {

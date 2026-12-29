@@ -309,7 +309,11 @@ impl Package {
     if let Some((_, source)) = self.graph.sources.get(index) {
       return source;
     }
-    &imports::STANDARD[index - self.graph.sources.len()].1
+    let bundled = index - self.graph.sources.len();
+    if bundled == imports::STANDARD.len() {
+      return &crate::tilelang::RUNTIME;
+    }
+    &imports::STANDARD[bundled].1
   }
 
   pub fn parse(&self) -> Result<Module, Diagnostic> {

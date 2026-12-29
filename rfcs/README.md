@@ -340,3 +340,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0310](0310-native-bindings.md) | Calling native libraries from Goo | Implemented, extended by [0311](0311-native-objects.md) |
 | [0311](0311-native-objects.md) | Managed native objects | Implemented |
 | [0312](0312-standalone-scientific-packages.md) | Standalone array and data frame packages | Implemented |
+| [0313](0313-tilelang-kernels.md) | Goo row kernels through TileLang | Implemented |

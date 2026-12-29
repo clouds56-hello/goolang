@@ -17,6 +17,9 @@ pub type Code = Vec<Inst>;
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Program {
   pub functions: Vec<Function>,
+  /// Target variants use the same checked plan for inspection and JIT compilation.
+  #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+  pub tiles: std::collections::BTreeMap<String, crate::tilelang::Kernel>,
   pub entry: Option<usize>,
   /// Source contracts survive even when linking drops all callers.
   #[serde(skip_serializing_if = "Vec::is_empty")]

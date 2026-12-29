@@ -1,0 +1,27 @@
+// This entry point is linked only into the CLI inspection driver.
+use python::sys;
+
+fn main() {
+  let plan = json::load(sys::stdin);
+  let backend = tile_backend();
+  let framework = str(plan["framework"]);
+  let func = tile_ir(
+    plan, plan["implementation"], framework, int(plan["rows"]), int(plan["width"]), str(plan["dtype"]), true,
+  );
+  if !bool(plan["source"]) {
+    py::print(func.script());
+    return;
+  }
+  let target = match framework {
+    "cpu" => backend.tvm.target.Target("c"),
+    "cann" => backend.tvm.target.Target("ascend"),
+    _ => {
+      let arch = if plan["arch"] is None { "sm_80" } else { str(plan["arch"]) };
+      backend.tvm.target.Target(py::dict(kind: "cuda", arch: arch))
+    },
+  };
+  with target {
+    let artifact = backend.lower(func, target: target);
+    py::print(artifact.kernel_source);
+  }
+}

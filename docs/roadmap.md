@@ -22,6 +22,11 @@ more experience migrating Python projects.
 
 ## What comes next
 
+Try [Goo tile kernels](tilelang.md) in an existing PyTorch inference
+workload. Compare correctness, first-call cost and warm latency against
+the operation it uses today. B200 and Ascend execution still need
+hardware checks. The current row model covers forward computations.
+
 Evaluate the boundary between Goo interfaces and Python callers.
 Today, a Goo helper can require a `Model` or `Sequence<T>`, while its
 public Python wrapper accepts a dynamic object. Try describing those
@@ -51,6 +56,7 @@ same seed gave different results. Hardware tests stay optional.
 | Train a decoder end to end | [Rotary training command](../workloads/rotary_train/README.md) | Run from Goo and resume the next epoch on another host |
 | Continue a batch of prompts | [Rotary generation](../workloads/rotary_lm/README.md#generate-from-padded-prompts) | Compare generated IDs, cache memory and latency on the target device |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
+| Combine reductions and elementwise work | [TileLang kernels](tilelang.md) | Compare RMSNorm and softmax with PyTorch on the same device |
 | Verify a complete step | [Training checks](../workloads/byte_lm/README.md#verify-against-pytorch) | Compare logits, loss, gradients, updated parameters and saved weights |
 | Process a corpus without installing Python packages | [Corpus statistics](../examples/corpus_stats.goo) and [JSON Lines](../examples/jsonl_stats.goo) | The same counts on Wasm, bytecode and native Linux |
 
@@ -1237,6 +1243,13 @@ uses native arrays and Rust Polars. The same two packages can
 by changing its dependency paths. Existing Python clients can try
 [isolated imports](../packages/standalone/README.md#try-unchanged-python-imports)
 of the supported operations.
+
+### 126. Compile Goo kernels through TileLang
+
+The [tile example](../examples/tile_ops/src) computes RMSNorm and
+softmax in Goo. The [target preview](tilelang.md#inspect-the-generated-code)
+shows the selected implementation, TileLang IR or generated source.
+Framework and device overrides share one typed host call.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

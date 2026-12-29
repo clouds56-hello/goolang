@@ -1,0 +1,28 @@
+use python::torch;
+use python::torch::cuda;
+use python::torch::Tensor;
+use std::env::var;
+use norm::rms_norm;
+use softmax::softmax;
+
+fn main() {
+  let default_device = if bool(cuda::is_available()) { "cuda" } else { "cpu" };
+  let device = var("GOO_DEVICE").unwrap_or(default_device);
+  let x = torch::randn([2, 7, 37], device: device)$Tensor;
+  let weight = torch::randn(37, device: device)$Tensor;
+  let eps = 0.00001;
+  let y = rms_norm(x, weight, eps);
+  let expected = x * (x.square().mean(-1, keepdim: true) + eps).rsqrt() * weight;
+  torch::testing.assert_close(y, expected);
+  torch::testing.assert_close(softmax(x), x.softmax(-1));
+  println(f"RMSNorm and softmax matched PyTorch on {device}");
+}
+
+#[test]
+fn uniform_rows() {
+  let x = torch::full([2, 37], 1000.0)$Tensor;
+  let weight = torch::ones(37)$Tensor;
+  let ones = torch::ones_like(x);
+  torch::testing.assert_close(softmax(x), ones / 37.0);
+  torch::testing.assert_close(rms_norm(x, weight, 0.0), ones);
+}

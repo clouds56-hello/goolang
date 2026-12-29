@@ -1,5 +1,10 @@
 # CPU and CUDA kernels
 
+To combine a row reduction with more arithmetic, see
+[TileLang kernels](tilelang.md). The `#[kernel(tile)]` form lets Goo
+select a different implementation by framework or device. The scalar
+forms below also support gradients and standalone targets.
+
 A `#[kernel]` function describes one scalar calculation. Call it like any Goo
 function on scalar inputs. A native library also exposes a loop over
 contiguous buffers. A Python extension can run the same calculation on

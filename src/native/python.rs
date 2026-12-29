@@ -167,7 +167,15 @@ pub(super) fn imports(
   out.push_str("static void py_imports(void) {\n");
   for path in paths {
     let full = escape(path.as_bytes());
-    if let Some((module, member)) = path.rsplit_once('.') {
+    if path == crate::tilelang::CACHE {
+      writeln!(
+        out,
+        "  PyObject *cache = checked(PyDict_New());
+  if (PyDict_SetItemString(imports, {full}, cache) < 0) py_error();
+  drop(cache);"
+      )
+      .unwrap();
+    } else if let Some((module, member)) = path.rsplit_once('.') {
       writeln!(
         out,
         "  py_bind({full}, {}, {});",

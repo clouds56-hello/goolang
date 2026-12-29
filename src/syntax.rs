@@ -50,6 +50,7 @@ impl Expr {
 #[derive(Clone, Debug, Default)]
 pub struct Module {
   pub items: Vec<Item>,
+  pub(crate) tiles: std::collections::BTreeMap<String, crate::tilelang::Kernel>,
   /// Signatures describe Python values visible in this file. They never
   /// define package-level functions or attach methods to a Goo type.
   pub(crate) python_stubs: Vec<PythonStub>,
@@ -130,6 +131,16 @@ pub struct Item {
 }
 
 impl Item {
+  pub(crate) fn tile(&self) -> Option<crate::tilelang::Options> {
+    match &self.kind {
+      ItemKind::Function {
+        kernel: Some(options),
+        ..
+      } => options.tile,
+      _ => None,
+    }
+  }
+
   pub(crate) fn is_multi(&self) -> bool {
     matches!(self.kind, ItemKind::Function { multi: true, .. })
   }
@@ -178,6 +189,9 @@ pub struct KernelOptions {
   pub grad: bool,
   #[serde(rename = "kernel_sum", skip_serializing_if = "std::ops::Not::not")]
   pub sum: bool,
+  /// Tile bodies are checked and expanded before scalar kernel validation.
+  #[serde(skip)]
+  pub tile: Option<crate::tilelang::Options>,
 }
 
 /// A closed set of typed host calls. The source name never becomes a

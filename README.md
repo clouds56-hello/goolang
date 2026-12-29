@@ -156,7 +156,8 @@ such as `#[protocol(enter)]`.
 | Command | What it does |
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |
-| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension` or `-t ptx` |
+| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension`, `-t ptx` or `-t tilelang` |
+| `goo tile [path]` | Preview a [tile kernel](docs/tilelang.md) for a framework or device. Add `--emit tir` or `--emit source` to use TileLang |
 | `goo wheel [path]` | Build a [Python wheel](docs/python.md#install-a-compiled-module) containing bytecode or a local native extension |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
@@ -202,6 +203,7 @@ such as `#[protocol(enter)]`.
 | [Dataset indexes](examples/shard_paths.goo) | `goo run examples/shard_paths.goo` | Map a training shard to its cache file using [lexical paths](docs/standard_library.md#lexical-paths) |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use a pair of [context managers](docs/language.md#context-managers) in one header to close each tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
+| [RMSNorm and softmax](examples/tile_ops/src/main.goo) | `goo run examples/tile_ops -t tilelang` | [Use TileLang](docs/tilelang.md) to run Goo row kernels on PyTorch tensors |
 | [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo -t python` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
 | [Fit batch times](examples/batch_fit/src/fit.goo) | `goo run examples/batch_fit -t python` | Use [checked NumPy and Polars bindings](docs/python.md#use-the-numpy-and-polars-bindings) to fit the fixed cost per batch and the cost per token |
 | [Model search](examples/model_neighbors/src/main.goo) | `goo run examples/model_neighbors -t native` | [Build the standalone array and frame packages](packages/standalone/README.md) to rank models by latency and memory without Python |
@@ -318,6 +320,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Inspect dataset manifests](packages/datasets/README.md) on any target and [train on ordered shards](workloads/byte_lm/README.md#train-on-shards) with bounded reads.
 - [Check PyTorch tensors](packages/tensors/README.md) for dtype, shape, device and contiguity, then use types such as `Tensor<Int64>` in Goo.
 - [Profile a training step](workloads/byte_lm/README.md#profile-a-complete-update) and compare both loss layouts at your vocabulary size.
+- [Write a TileLang kernel](docs/tilelang.md) in Goo and [override it](docs/tilelang.md#override-a-target) for a framework such as CANN or a device such as B200.
 - [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX. [Reuse Python arrays or NumPy buffers](docs/kernels.md#reuse-a-cpu-output-buffer) on CPU, or use PyTorch tensors for first-order gradients and last-axis sums.
 - [Python primitives](docs/primitives.md) shows how to choose `int`, `float`, `complex`, `bytes` and `None`.
 - The [language guide](docs/language.md) covers syntax, type rules and executable examples.

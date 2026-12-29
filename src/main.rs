@@ -1,3 +1,4 @@
+mod tile;
 mod wheel;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -93,6 +94,8 @@ enum Action {
   },
   /// Show the checked program as JSON, before target-specific emission.
   Ir(Input),
+  /// Inspect a tile kernel's target selection, TileLang IR or backend source.
+  Tile(tile::Inspect),
 }
 
 #[derive(Args)]
@@ -107,6 +110,8 @@ enum BuildTarget {
   Both,
   Extension,
   Ptx,
+  /// Build an importable Python module with TileLang JIT kernels.
+  Tilelang,
   /// Generate Python type declarations for the exported API.
   Pyi,
   Native,
@@ -119,6 +124,8 @@ enum BuildTarget {
 enum Target {
   Wasm,
   Native,
+  /// Run a module with TileLang kernels on the CPython host.
+  Tilelang,
   #[value(alias = "pyc")]
   Python,
 }
@@ -133,6 +140,7 @@ impl BuildTarget {
       Self::Native => &[Target::Native],
       Self::Wasm => &[Target::Wasm],
       Self::Python => &[Target::Python],
+      Self::Tilelang => &[Target::Tilelang],
     })
   }
 
@@ -140,6 +148,7 @@ impl BuildTarget {
     match self {
       Self::Pyi => python::emit_stub(program).map(drop),
       Self::Ptx => native::check_ptx(program),
+      Self::Tilelang => goolang::tilelang::check_target(program),
       Self::Extension => native::check_extension(program),
       Self::Native => native::check_target(program),
       Self::Both | Self::Wasm => wasm::check_target(program),
@@ -153,6 +162,7 @@ impl Target {
     match self {
       Self::Wasm => "wasm",
       Self::Python => "python",
+      Self::Tilelang => "tilelang",
       Self::Native => "native",
     }
   }
@@ -160,7 +170,7 @@ impl Target {
   fn extension(self) -> &'static str {
     match self {
       Self::Wasm => "wasm",
-      Self::Python => "pyc",
+      Self::Python | Self::Tilelang => "pyc",
       Self::Native => "native",
     }
   }
@@ -169,6 +179,10 @@ impl Target {
     match self {
       Self::Wasm => wasm::emit(program),
       Self::Python => python::emit_for(program, version),
+      Self::Tilelang => {
+        goolang::tilelang::check_target(program)?;
+        python::emit_for(program, version)
+      }
       Self::Native => native::emit(program),
     }
   }
@@ -261,7 +275,7 @@ fn build(
   let targets = target.targets()?;
   if targets.len() > 1 && output.is_some() {
     return Err(
-      "use -o with --target wasm, --target python, --target native, --target extension, --target pyi or --target ptx, or use --out-dir for both"
+      "use -o with --target wasm, --target python, --target native, --target extension, --target tilelang, --target pyi or --target ptx, or use --out-dir for both"
         .into(),
     );
   }
@@ -270,6 +284,7 @@ fn build(
     let path = output.clone().unwrap_or_else(|| match target {
       Target::Native if program.entry.is_none() => dir.join(format!("lib{}.so", pkg.name)),
       Target::Native => dir.join(&pkg.name),
+      Target::Tilelang => dir.join(format!("{}.pyc", pkg.name.replace('-', "_"))),
       _ => dir.join(format!("{}.{}", pkg.name, target.extension())),
     });
     validate_output(&path)?;
@@ -374,7 +389,7 @@ fn launch<T>(
   match target {
     Target::Native => execute(Command::new(path).args(test).args(args))
       .map_err(|e| format!("cannot launch native program: {e}")),
-    Target::Python => execute(
+    Target::Python | Target::Tilelang => execute(
       Command::new(version.interpreter())
         .args(if program.python_imports.is_some() {
           &["-P"][..]
@@ -472,7 +487,9 @@ fn test(
     for &target in targets {
       let path = match target {
         Target::Wasm => temporary(target, wasm::emit(&suite.program)?)?,
-        Target::Python => temporary(target, python::emit_tests(&suite, version)?)?,
+        Target::Python | Target::Tilelang => {
+          temporary(target, python::emit_tests(&suite, version)?)?
+        }
         Target::Native => native::compile_tests(&suite)?,
       };
       binaries.push((path, target));
@@ -529,6 +546,7 @@ fn test(
 fn execute(cli: Cli) -> Result<(), String> {
   match cli.command {
     Action::New { directory, lib } => new_package(&directory, lib),
+    Action::Tile(options) => options.show(cli.python_version),
     Action::Check { input, target } => {
       let (pkg, program) = input.check()?;
       if let Some(target) = target {

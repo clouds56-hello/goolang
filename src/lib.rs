@@ -38,6 +38,7 @@ pub mod hir;
 pub mod ir;
 pub mod mir;
 pub mod native;
+pub mod tilelang;
 pub use check::{TestSuite, check};
 pub mod python;
 pub mod wasm;

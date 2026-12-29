@@ -243,6 +243,7 @@ fn lower(
   kernels::validate(&functions)?;
   let mut program = Program {
     functions,
+    tiles: module.tiles.clone(),
     type_requirements: contracts::collect(env, module)?,
     entry: env.entry,
     python_imports: env.scopes.python_imports.clone(),

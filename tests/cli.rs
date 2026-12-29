@@ -95,6 +95,8 @@ mod standalone;
 mod support;
 #[path = "cli/tensors.rs"]
 mod tensors;
+#[path = "cli/tilelang.rs"]
+mod tilelang;
 #[path = "cli/wheels.rs"]
 mod wheels;
 

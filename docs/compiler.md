@@ -49,6 +49,24 @@ bun run scripts/verify.ts --release python3.12 python3.13 python3.14
 
 Use `--offline` with a populated Cargo cache. Set `GOO_PYTHON` for a custom test runtime or give its path as a positional argument to the script. To run a single example during development, try `cargo run --locked -- run examples/parity`. Inspect generated code with `cargo run --locked -- ir examples/checkout`.
 
+### Check the TileLang backend
+
+The [tile tests](../tests/cli/tilelang.rs) check the compiler and target
+selection without installing external libraries. To include the
+[backend checks](tilelang.md#try-it), run with `--include-ignored`.
+Set `GOO_TEST_NATIVE=1` for the Python extension and native executable.
+
+```sh
+cargo test --locked --test cli tilelang::
+cargo test --locked --test cli tilelang:: -- --include-ignored
+GOO_DEVICE=cuda cargo test --locked --test cli tilelang::run_with_real -- --ignored
+```
+
+`goo ir` includes the checked `tiles` alongside host functions.
+`goo tile` selects a single implementation from that same data.
+The [Goo runtime](../src/tilelang/runtime.goo) and inspection driver
+share one lowering to TileLang IR.
+
 ### Check the optional PyO3 runtime
 
 The [extension](../python_runtime/Cargo.toml) is a separate Cargo
