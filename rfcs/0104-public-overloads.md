@@ -63,7 +63,7 @@ pub multi fn sum(items: [int]) -> int {
 const BASE: int = 2n;
 ```
 
-Run `goo run .` or `goo run . -t python` from the application directory. Both print
+Run `goo run .` or `goo run . -t wasm` from the application directory. Both print
 
 ```text
 10 10 14

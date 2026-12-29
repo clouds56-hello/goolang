@@ -14,7 +14,7 @@ also splits type checking and makes the caller manage three interfaces.
 ## Guide
 
 On little-endian Linux with Clang and matching CPython headers, run this
-file with `goo run pipeline.goo -t python`. It prints `42`.
+file with `goo run pipeline.goo`. It prints `42`.
 
 ```goo
 fn main() {
@@ -80,8 +80,8 @@ conversion, so place a loop or a batch operation behind the boundary.
 
 ## Compatibility
 
-Remove `-t tilelang`. Use `-t python` for the module, preserving
-`#[kernel(tile)]` and `goo tile`. Ordinary Python modules keep their
+The default Python target hosts the module. Remove `-t tilelang` and keep
+`#[kernel(tile)]` and `goo tile`. Ordinary Python modules retain their
 single-file output. A mixed Python build must travel with its private
 libraries and uses a local platform wheel.
 

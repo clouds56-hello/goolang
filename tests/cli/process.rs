@@ -90,7 +90,7 @@ fn process_guide_and_closed_host_signatures() {
   write(root, "split.goo", section("```rust\n"));
   let run = Command::new(GOO)
     .current_dir(root)
-    .args(["run", "split.goo", "--", "--limit", "10"])
+    .args(["run", "split.goo", "-t", "wasm", "--", "--limit", "10"])
     .env("GOO_SPLIT", "eval")
     .output()
     .unwrap();

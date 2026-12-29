@@ -180,14 +180,14 @@ rustup target add wasm32-unknown-unknown
 cargo build --release --locked
 export PATH="$PWD/target/release:$PATH"`), "Shell")}
     <h2>Run a program</h2>
-    <p>Install Bun or Node.js to run WebAssembly from the command line. From your checkout, run the included hello example.</p>
+    <p>Goo runs programs on CPython by default. With CPython 3.14 available as <code>python3</code>, run the hello example from your checkout.</p>
     ${codeBlock("goo run examples/hello.goo", "Shell")}
-    <p>You should see <code>Hello, Goolang!</code>. Change the greeting in <code>examples/hello.goo</code> and run the command again.</p>
+    <p>You should see <code>Hello, Goolang!</code>. For CPython 3.12 or 3.13, add the matching <code>--python-version</code> flag. To run the same program on WebAssembly, install Bun or Node.js and add <code>-t wasm</code>.</p>
     <h2>Call Goo from Python</h2>
     <p>Save this as <code>add.goo</code>. The <code>pub</code> keyword makes the function available to Python.</p>
     ${codeBlock(highlight("pub fn add(a, b) {\n  a + b\n}"), "add.goo")}
     <p>Choose a bytecode version that matches your interpreter. This example uses CPython 3.14. For 3.12 or 3.13, change both version numbers.</p>
-    ${codeBlock(escape(`goo build add.goo -t python --python-version 3.14 -o add.pyc
+    ${codeBlock(escape(`goo build add.goo --python-version 3.14 -o add.pyc
 python3.14 -c 'import add; print(add.add(20, 22))'`), "Shell")}
     <p>Python prints <code>42</code>. Try passing two strings, or <a href="../playground/?example=add&amp;tab=hir">compare the three additions in HIR</a>.</p>
     <h2>Keep exploring</h2>

@@ -173,7 +173,7 @@ fn wheel_metadata_does_not_change_portable_modules() {
   let dir = tempdir().unwrap();
   let root = dir.path();
   package(root);
-  success(root, &["build", "--out-dir", "before"]);
+  success(root, &["build", "-t", "both", "--out-dir", "before"]);
   let manifest = fs::read_to_string(root.join("Goo.toml")).unwrap();
   write(
     root,
@@ -186,7 +186,7 @@ fn wheel_metadata_does_not_change_portable_modules() {
     "[package]\nname = 'math_helper'\n[python]\nrequires = ['absent==0']\n",
   );
   fails(root, &["wheel"], "conflicting Python requirements");
-  success(root, &["build", "--out-dir", "after"]);
+  success(root, &["build", "-t", "both", "--out-dir", "after"]);
   for suffix in ["pyc", "wasm"] {
     let file = format!("Wheel--Demo.{suffix}");
     let bytes = |dir: &str| fs::read(root.join(dir).join(&file)).unwrap();

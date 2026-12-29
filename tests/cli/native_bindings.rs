@@ -30,6 +30,7 @@ fn guide_checks_without_loading_the_library_and_links_on_demand() {
   let root = tmp.path().join("package with spaces");
   write(&root, "Goo.toml", rfc_sample(GUIDE, "toml"));
   write(&root, "src/main.goo", rfc_sample(GUIDE, "rust"));
+  fails(&root, &["check"], "cannot link native binding");
   success(&root, &["check", "-t", "native"]);
   let ir = success(&root, &["ir"]);
   assert!(ir.contains("\"Native\"") && ir.contains("I32Slice"));

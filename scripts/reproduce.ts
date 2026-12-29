@@ -112,8 +112,7 @@ function testPair(debug: Checkout, release: Checkout, selector: string, hosts: P
   if (!names.length) return 0;
   const nativeReport = native ? run([...right, "-t", "native"]) : undefined;
   for (const { path, version } of hosts) {
-    // Each goo test invocation also checks Wasm against Python.
-    const flags = ["--python-version", version];
+    const flags = ["-t", "both", "--python-version", version];
     const a = run([...left, ...flags], { GOO_JS: runners[0], GOO_PYTHON: path });
     const b = run([...right, ...flags], { GOO_JS: runners[1], GOO_PYTHON: path });
     compareBytes(`${selector} test report on ${path}`, a, b);

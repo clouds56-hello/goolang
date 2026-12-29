@@ -14,8 +14,8 @@ an error propagated by `!`.
 
 ## Guide
 
-Save this as `stages.goo`. Run `goo run stages.goo` for WebAssembly,
-`goo run stages.goo -t python` or `goo run stages.goo -t native`.
+Save this as `stages.goo`. Run `goo run stages.goo` for CPython,
+`goo run stages.goo -t wasm` for WebAssembly or `goo run stages.goo -t native`.
 
 ```rust
 struct Stage { name: str }

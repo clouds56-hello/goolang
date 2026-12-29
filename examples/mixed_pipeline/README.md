@@ -22,12 +22,12 @@ data transfers. Each call and copy has a cost.
 
 Use little-endian Linux, Clang, matching CPython development headers and
 the [TileLang environment](../../docs/tilelang.md#try-it). From the
-repository root, select the Python host once.
+repository root, run these commands with the default Python host.
 
 ```sh
-goo check examples/mixed_pipeline -t python
-goo test examples/mixed_pipeline -t python
-GOO_DEVICE=cpu goo run examples/mixed_pipeline -t python
+goo check examples/mixed_pipeline
+goo test examples/mixed_pipeline
+GOO_DEVICE=cpu goo run examples/mixed_pipeline
 goo tile examples/mixed_pipeline --kernel probabilities
 ```
 
@@ -39,7 +39,7 @@ matching `python3-config`. Use `--python-version` for 3.12 or 3.13.
 ## Call it from Python
 
 ```sh
-goo build examples/mixed_pipeline -t python
+goo build examples/mixed_pipeline
 goo wheel examples/mixed_pipeline
 ```
 

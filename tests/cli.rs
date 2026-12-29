@@ -223,19 +223,27 @@ fn create_check_build_run_and_inspect() {
   fails(dir, &["new", "app"], "cannot create");
   let app = dir.join("app");
   success(&app, &["check"]);
+  success(&app, &["check", "-t", "both"]);
   let ir: serde_json::Value = serde_json::from_str(&success(&app, &["ir"])).unwrap();
   assert_eq!(ir["functions"][0]["name"], "main");
   both(&app, "src/main.goo", "Hello, Goolang!\n");
   assert!(!app.join("build").exists());
   success(&app, &["build"]);
+  let bytecode = fs::read(app.join("build/app.pyc")).unwrap();
+  assert!(!app.join("build/app.wasm").exists());
+  success(&app, &["build", "-o", "custom.pyc"]);
+  assert_eq!(fs::read(app.join("custom.pyc")).unwrap(), bytecode);
+  success(&app, &["build", "-t", "both", "--out-dir", "alternate dir"]);
   for file in ["app.wasm", "app.pyc"] {
-    assert!(app.join("build").join(file).is_file());
+    assert!(app.join("alternate dir").join(file).is_file());
   }
-  success(&app, &["build", "--out-dir", "alternate dir"]);
-  assert!(app.join("alternate dir/app.pyc").is_file());
+  assert_eq!(
+    fs::read(app.join("alternate dir/app.pyc")).unwrap(),
+    bytecode
+  );
   success(&app, &["build", "-t", "wasm", "-o", "custom.wasm"]);
   assert!(app.join("custom.wasm").is_file());
-  fails(&app, &["build", "-o", "bad"], "use -o");
+  fails(&app, &["build", "-t", "both", "-o", "bad"], "use -o");
   fails(
     &app,
     &["build", "-t", "python", "-o", "src/main.goo"],
@@ -652,7 +660,7 @@ fn moving_items_between_files_preserves_behavior() {
       fs::write(root.join(file.path), file.text).unwrap();
     }
     both(&src, "other.goo", "true 80 7 7\n");
-    success(&src, &["build"]);
+    success(&src, &["build", "-t", "both"]);
     let binary = (
       fs::read(root.join("build/shuffle.wasm")).unwrap(),
       fs::read(root.join("build/shuffle.pyc")).unwrap(),
@@ -666,13 +674,17 @@ fn a_failed_build_preserves_previous_artifacts() {
   let temp = tempdir().unwrap();
   success(temp.path(), &["new", "app"]);
   let root = temp.path().join("app");
-  success(&root, &["build"]);
+  success(&root, &["build", "-t", "both"]);
   let wasm = root.join("build/app.wasm");
   let pyc = root.join("build/app.pyc");
   let before = (fs::read(&wasm).unwrap(), fs::read(&pyc).unwrap());
   let bad = root.join("src/bad.goo");
   fs::write(&bad, "fn oops() -> i32 {\n  true\n}").unwrap();
-  fails(&root, &["build", "src/main.goo"], "bad.goo:2:3");
+  fails(
+    &root,
+    &["build", "src/main.goo", "-t", "both"],
+    "bad.goo:2:3",
+  );
   fs::write(&bad, "fn main() {}").unwrap();
   fails(&root, &["check"], "duplicate package name");
   assert_eq!(before, (fs::read(wasm).unwrap(), fs::read(pyc).unwrap()));
@@ -688,7 +700,7 @@ fn both_targets_compile_without_interpreters_or_external_tools() {
     .current_dir(root)
     .arg("build")
     .arg(inputs)
-    .args(["--out-dir", "artifacts"])
+    .args(["-t", "both", "--out-dir", "artifacts"])
     .env("PATH", root)
     .env("GOO_PYTHON", root.join("no-interpreter"))
     .env("GOO_JS", root.join("no-engine"))
@@ -727,7 +739,7 @@ fn run_tests_across_members_without_replacing_the_application() {
     fn double(x: i32) -> i32 { x * 2 }",
   )
   .unwrap();
-  success(&root, &["build"]);
+  success(&root, &["build", "-t", "both"]);
   let app = || {
     (
       fs::read(root.join("build/calc.wasm")).unwrap(),
@@ -769,6 +781,8 @@ fn run_tests_across_members_without_replacing_the_application() {
       .current_dir(&root)
       .args([
         "test",
+        "-t",
+        "both",
         "--filter",
         "works",
         "--python-version",
@@ -783,6 +797,11 @@ fn run_tests_across_members_without_replacing_the_application() {
   let output = command(&root, &["test"]);
   assert!(!output.status.success());
   let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("broken [python] failed"), "{stderr}");
+  assert!(!stderr.contains("[wasm]"), "{stderr}");
+  let output = command(&root, &["test", "-t", "both"]);
+  assert!(!output.status.success());
+  let stderr = String::from_utf8_lossy(&output.stderr);
   for message in [
     "before failure",
     "broken [wasm] failed",
@@ -795,7 +814,7 @@ fn run_tests_across_members_without_replacing_the_application() {
     b"test broken ... FAILED\ntest works ... ok\n1 passed, 1 failed\n"
   );
   assert_eq!(app(), before);
-  success(&root, &["build"]);
+  success(&root, &["build", "-t", "both"]);
   assert_eq!(app(), before);
 }
 
@@ -817,7 +836,7 @@ fn library_and_rfc_tests() {
     .0;
   fs::write(root.join("rfc.goo"), example).unwrap();
   assert_eq!(
-    success(root, &["test", "rfc.goo"]),
+    success(root, &["test", "rfc.goo", "-t", "both"]),
     "test doubles_negative_values ... ok\n1 passed, 0 failed\n"
   );
   assert!(!root.join("build").exists());
@@ -918,7 +937,7 @@ fn library_and_rfc_tests() {
     ("turnstile.goo", 2),
     ("varints.goo", 2),
   ] {
-    let output = success(&examples, &["test", package]);
+    let output = success(&examples, &["test", package, "-t", "both"]);
     let expected = format!("{count} passed, 0 failed");
     assert_eq!(output.lines().last(), Some(expected.as_str()), "{package}");
   }
@@ -1162,7 +1181,7 @@ fn readme_and_language_guide_examples() {
     let file = format!("guide{i}.goo");
     fs::write(dir.path().join(&file), src).unwrap();
     if src.contains("#[test]") {
-      assert_eq!(success(dir.path(), &["test", &file]), output);
+      assert_eq!(success(dir.path(), &["test", &file, "-t", "both"]), output);
     } else {
       both(dir.path(), &file, output);
     }
@@ -1175,7 +1194,14 @@ fn library_host_samples_receive_only_binary_artifacts() {
   let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/numbers");
   success(
     temp.path(),
-    &["build", lib.to_str().unwrap(), "--out-dir", "."],
+    &[
+      "build",
+      lib.to_str().unwrap(),
+      "-t",
+      "both",
+      "--out-dir",
+      ".",
+    ],
   );
   for sample in ["host.mjs", "host.py"] {
     fs::copy(lib.join(sample), temp.path().join(sample)).unwrap();

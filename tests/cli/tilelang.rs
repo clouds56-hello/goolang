@@ -425,7 +425,7 @@ fn example_builds_without_running_the_backend() {
     success(root, &["check", SAMPLE, "-t", target]);
   }
   assert_eq!(
-    success(root, &["test", SAMPLE, "-t", "python", "--list"]).trim(),
+    success(root, &["test", SAMPLE, "--list"]).trim(),
     "uniform_rows"
   );
   fails(root, &["check", SAMPLE, "-t", "wasm"], "Python");
@@ -456,7 +456,7 @@ fn example_builds_without_running_the_backend() {
   let choices = &ir["tiles"]["rms_norm"]["variants"];
   assert_eq!(choices["b200"]["threads"], 256);
   assert!(choices["cann"].is_object());
-  success(root, &["build", SAMPLE, "-t", "python", "--out-dir", "out"]);
+  success(root, &["build", SAMPLE, "--out-dir", "out"]);
   assert!(root.join("out/tile_ops.pyc").exists());
   success(root, &["build", SAMPLE, "-t", "pyi", "--out-dir", "out"]);
   let pyi = fs::read_to_string(root.join("out/tile_ops.pyi")).unwrap();
@@ -469,18 +469,18 @@ fn example_builds_without_running_the_backend() {
 fn one_source_module_can_mix_four_backends() {
   let dir = tempdir().unwrap();
   let root = dir.path();
-  success(root, &["check", MIXED, "-t", "python"]);
+  success(root, &["check", MIXED]);
   let plan = success(root, &["tile", MIXED, "--kernel", "probabilities"]);
   assert!(plan.contains("probabilities"));
   let ir = success(root, &["ir", MIXED]);
   for target in ["native", "wasm"] {
     assert!(ir.contains(&format!("\"target\": \"{target}\"")));
   }
-  success(root, &["build", MIXED, "-t", "python", "-o", "model.pyc"]);
+  success(root, &["build", MIXED, "-o", "model.pyc"]);
   for file in ["model.pyc", "model.pyc.native.so", "model.pyc.wasm.so"] {
     assert!(root.join(file).is_file());
   }
-  let result = success(root, &["test", MIXED, "-t", "python"]);
+  let result = success(root, &["test", MIXED]);
   assert!(result.contains("1 passed, 0 failed"));
 }
 
@@ -493,14 +493,7 @@ fn mixed_pipeline_matches_pytorch() {
   let result = Command::new(GOO)
     .current_dir(dir.path())
     .env("GOO_DEVICE", &device)
-    .args([
-      "--python-version",
-      support::python_version(),
-      "run",
-      MIXED,
-      "-t",
-      "python",
-    ])
+    .args(["--python-version", support::python_version(), "run", MIXED])
     .output()
     .unwrap();
   assert!(

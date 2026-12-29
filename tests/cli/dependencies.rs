@@ -35,7 +35,14 @@ fn package_guide_runs_from_every_selector_and_standalone_artifacts() {
     both(root, "app/src/imports.goo", "300\n");
     success(
       root,
-      &["build", "app", "--out-dir", output.path().to_str().unwrap()],
+      &[
+        "build",
+        "app",
+        "-t",
+        "both",
+        "--out-dir",
+        output.path().to_str().unwrap(),
+      ],
     );
     assert!(!root.join("units/build").exists());
   }
@@ -210,8 +217,9 @@ fn package_scopes_keep_private_helpers_tests_and_main_separate() {
   both(root, "lib", "library\n");
   assert_eq!(success(root, &["test", "app", "--list"]), "root_test\n");
   assert_eq!(success(root, &["test", "lib", "--list"]), "library_test\n");
-  assert!(success(root, &["test", "app"]).contains("1 passed, 0 failed"));
-  assert!(success(root, &["test", "lib"]).contains("1 passed, 0 failed"));
+  for package in ["app", "lib"] {
+    assert!(success(root, &["test", package, "-t", "both"]).contains("1 passed, 0 failed"));
+  }
   write(
     root,
     "app/src/mistake.goo",
@@ -261,7 +269,10 @@ fn linked_host_libraries_only_export_the_root_interface() {
     "pub use api::{calculate as apply, INCREMENT as STEP};",
   );
   fails(root, &["run", "root"], "no main");
-  success(root, &["build", "root", "--out-dir", "binary"]);
+  success(
+    root,
+    &["build", "root", "-t", "both", "--out-dir", "binary"],
+  );
   let out = root.join("binary");
   for js in ["bun", "node"] {
     let output = Command::new(js)
@@ -541,7 +552,7 @@ fn nominal_union_tags_keep_shared_dependency_types_across_both_import_routes() {
   let build = |text: &str| {
     write(root, "src/main.goo", text);
     both(root, ".", "1 12 13\n");
-    success(root, &["build", ".", "--out-dir", "out"]);
+    success(root, &["build", ".", "-t", "both", "--out-dir", "out"]);
     ["venue.wasm", "venue.pyc"].map(|file| fs::read(root.join("out").join(file)).unwrap())
   };
   let before = build(main);

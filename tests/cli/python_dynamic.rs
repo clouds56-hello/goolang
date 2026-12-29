@@ -128,6 +128,8 @@ fn direct() { assert(add(1, 2)$int == 3n); }
     "{}",
     String::from_utf8_lossy(&offline.stderr)
   );
+  assert_eq!(success(root, &["run"]), "42\n[1, 2]\ngogo\n43\n");
+  assert!(success(root, &["test"]).contains("1 passed, 0 failed"));
   for host in hosts() {
     let target = if host == "extension" { "native" } else { host };
     assert_eq!(
@@ -147,7 +149,7 @@ fn direct() { assert(add(1, 2)$int == 3n); }
     fails(root, &["check", "-t", "native"], "--target extension");
   }
   write(root, "build/demo.pyc", "previous");
-  fails(root, &["build"], "Use --target python");
+  fails(root, &["build", "-t", "both"], "Use --target python");
   assert_eq!(fs::read(root.join("build/demo.pyc")).unwrap(), b"previous");
   assert!(!root.join("build/demo.wasm").exists());
 }

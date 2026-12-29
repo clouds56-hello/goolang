@@ -147,7 +147,7 @@ bun run scripts/reproduce.ts --debug-root ../clean-goo python3.12 python3.13 pyt
 
 The last command uses the examples and debug compiler from another checkout. Build the debug compiler there first. Both checkouts must contain the same examples. A package counts once even if it has several source files. Nested packages, libraries and loose `.goo` files are discovered independently.
 
-The script compares Wasm and all three CPython formats byte for byte in a temporary directory. It runs the matching application files on Bun, Node.js and each supplied Python interpreter and compares raw output. It also validates library modules, checks that Python libraries start quietly, compares the two test lists and runs every registered suite with both compilers. Add `--native` to compare machine code and check the native application output and test reports. The first difference reports the example and byte offset. Files in existing build directories stay in place.
+The script compares Wasm and all three CPython formats byte for byte in a temporary directory. It runs the matching application files on Bun, Node.js and each supplied Python interpreter and compares raw output. It also validates library modules, checks that Python libraries start quietly, compares the two test lists and runs `goo test -t both` with each compiler. Add `--native` to compare machine code and check the native application output and test reports. The first difference reports the example and byte offset. Files in existing build directories stay in place.
 
 ## Inspect typed expressions
 

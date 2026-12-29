@@ -13,7 +13,7 @@ goo build examples/checkout -t native
 goo test std -t native
 ```
 
-`goo run` and `goo test` use temporary executables. Each selected test
+With `-t native`, `goo run` and `goo test` use temporary executables. Each selected test
 runs in its own process. `goo build` stores an application at
 `build/<name>` with user execute permission. Use `-o path` for an exact
 destination or `--out-dir dir` for a different build directory. A failed
@@ -21,7 +21,8 @@ compile or link leaves previous artifacts intact. Set `GOO_CLANG` to a
 compiler executable path if Clang is outside the search path. Checking
 a package does not invoke the linker.
 
-The default `goo build` and `goo test` targets remain Wasm and CPython.
+Omitting `-t native` selects the default Python target. Use `-t both` with
+`goo build` or `goo test` to include WebAssembly.
 
 ## Host Python in a native executable
 

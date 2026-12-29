@@ -27,6 +27,7 @@ export const guides = [
   ["targets", "Compilation targets", "Build, run and embed a Goo package."],
   ["native", "Native code", "Build native executables and shared libraries."],
   ["kernels", "CPU and CUDA kernels", "Write and launch numeric kernels."],
+  ["tilelang", "TileLang kernels", "Write tiled kernels in Goo and call them from a Python module."],
   ["macros", "Macros", "Expand syntax at compile time."],
   ["compiler", "Compiler development", "Build, test and understand the compiler."],
   ["roadmap", "Roadmap", "Explore priorities for Python migration and training."],

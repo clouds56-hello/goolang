@@ -1,6 +1,6 @@
 # Writing Goolang
 
-Each program in this guide runs independently. Save one as `scratch.goo` and run `goo run scratch.goo` or `goo run scratch.goo -t python`. The [CLI tests](../tests/cli.rs) execute the same snippets on both targets.
+Each program in this guide runs independently. Save one as `scratch.goo` and use `goo run scratch.goo` for CPython or `goo run scratch.goo -t wasm` for WebAssembly. The [CLI tests](../tests/cli.rs) execute the same snippets on both targets.
 
 A public function marked `#[kernel]` can also run elementwise on native buffers and GPU tensors. Use `#[kernel(grad)]` for [first-order differentiation](kernels.md#differentiate-a-kernel) or `#[kernel(sum)]` to [sum contributions over the last dimension](kernels.md#sum-over-the-last-dimension). Combine both options with `#[kernel(sum, grad)]`. The [kernel guide](kernels.md) explains the checked arithmetic subset, storage formats and tensor interface.
 
@@ -3033,7 +3033,7 @@ fn doubles_negative_values() {
 pub fn double(n: i32) -> i32 { n * 2 }
 ```
 
-Run `goo test` for both targets, `goo test -t wasm` for one, or `goo test --filter negative` to select names by substring. `goo test --list` only checks and lists. An unmatched filter fails. Each selected test runs in its own process for each target. The default requires matching output as well as successful execution. Tests never start `main` implicitly. Checking a package also checks test bodies.
+Run `goo test` for CPython or `goo test -t wasm` for WebAssembly. Use `goo test --filter negative` to select names by substring. `goo test --list` only checks and lists. An unmatched filter fails. Each selected test runs in its own process for each target. With `goo test -t both`, both runs must succeed and produce identical output. Tests never start `main` implicitly. Checking a package also checks test bodies.
 
 ## Implementation limits
 

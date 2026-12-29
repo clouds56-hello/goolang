@@ -1,6 +1,6 @@
 # Python primitives in Goolang
 
-Run `goo run examples/primitives.goo` or add `-t python`. Both targets support the same scalar types. A Python host sees native objects when it imports the generated `.pyc`. See the [host layouts](targets.md#value-representation) for the Wasm equivalents.
+Run `goo run examples/primitives.goo` on CPython or add `-t wasm` for WebAssembly. Both targets support the same scalar types. A Python host sees native objects when it imports the generated `.pyc`. See the [host layouts](targets.md#value-representation) for the Wasm equivalents.
 
 ## Choosing a number
 

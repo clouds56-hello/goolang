@@ -202,9 +202,9 @@ fn repeated_public_names_and_test_names_have_distinct_exports() {
     success(root, &["test", "--list"]),
     "east::calculate\nwest::calculate\n"
   );
-  assert!(success(root, &["test"]).contains("2 passed, 0 failed"));
+  assert!(success(root, &["test", "-t", "both"]).contains("2 passed, 0 failed"));
   assert!(success(root, &["test", "--filter", "west::"]).contains("1 passed, 0 failed"));
-  success(root, &["build"]);
+  success(root, &["build", "-t", "both"]);
   let program = r#"
 import importlib.util
 spec = importlib.util.spec_from_file_location("scores", "build/scores.pyc")

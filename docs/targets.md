@@ -1,26 +1,33 @@
 # Running and embedding Goolang
 
-`goo build` checks a portable package once and writes two independently runnable artifacts. The compiler includes the binary emitters. It needs no interpreter, Python source, WebAssembly text assembler or external linker. For a single target, a chosen output path or a different CPython version, use the following forms.
+`goo check`, `goo build`, `goo run`, `goo test` and `goo wheel` default to
+`-t python`. A plain `goo build` produces CPython bytecode in `build/`.
+For a portable package, `-t wasm` selects WebAssembly and `-t both`
+builds both artifacts from one checked package. Both binary emitters
+run inside the compiler without an interpreter or external linker.
 
 ```sh
 goo build examples/checkout
 goo build examples/checkout -t wasm -o receipt.wasm
-goo build examples/checkout -t python --python-version 3.13 -o receipt.pyc
-goo build examples/numbers --out-dir build/libs
+goo build examples/checkout --python-version 3.13 -o receipt.pyc
+goo build examples/numbers -t both --out-dir build/libs
 ```
 
 Use [`goo build -t pyi`](python.md#generate-type-declarations-for-python-callers)
 to write the package's Python type declarations separately. The
 same stub can describe a bytecode module or native extension.
 
-`goo run` and `goo test` use temporary files. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to Wasm and CPython. Use `-t wasm`, `-t python` or `-t native` to select one.
+`goo check` checks compatibility with the selected target. Use `goo check -t both`
+to verify portability. `goo run` and `goo test` use temporary files and leave
+existing builds intact. Use `-t wasm` or `-t native` to run on another backend.
+`goo test -t both` runs each test on CPython and Wasm and compares their output.
 
 `#[kernel(tile)]` selects [TileLang](tilelang.md) for one function.
-Choose `-t python` for a CPython module containing every implementation.
+The default CPython module contains every implementation.
 TileLang compiles the selected device code on first use. Preview one implementation without running the caller.
 
 ```sh
-goo build examples/tile_ops -t python
+goo build examples/tile_ops
 goo tile examples/tile_ops --kernel rms_norm --device b200
 goo tile examples/tile_ops --kernel rms_norm --framework cann --emit source
 goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 --flag causal --emit tir
@@ -28,7 +35,7 @@ goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 -
 
 ## Choose a backend for one function
 
-Use `-t python` to build a Python module. Write ordinary Goo functions for
+In the default Python module, write ordinary Goo functions for
 the Python host and select a backend on the functions that need one.
 All the functions can live in [one file](../examples/mixed_pipeline/src/main.goo).
 The package is still checked together.
@@ -51,7 +58,7 @@ fn classify(score: i32) -> i32 {
 
 Save this as `pipeline.goo`. On little-endian Linux with Clang and
 [matching CPython headers](python.md#compile-a-python-extension),
-`goo run pipeline.goo -t python` prints `42`. `goo mir pipeline.goo`
+`goo run pipeline.goo` prints `42`. `goo mir pipeline.goo`
 shows the selected backend on each function.
 
 | Declaration | Implementation in a Python build | Data at a call |
@@ -83,7 +90,7 @@ A Wasm trap raises a Python `RuntimeError`. Use `#try(...)` in the host
 to handle it. A native helper can call a [linked archive](native.md).
 
 Both private libraries currently require little-endian Linux.
-`goo build pipeline.goo -t python -o model.pyc` writes the following
+`goo build pipeline.goo -o model.pyc` writes the following
 files. Only the libraries used by reachable functions are written.
 
 | File | Contents |
@@ -101,7 +108,7 @@ still produce a single `.pyc`.
 
 `-t wasm` accepts `#[target(wasm)]` and `-t native` and `-t extension`
 accept `#[target(native)]`. Each reports a reachable function selected
-for the other backend. Use `-t python` to combine them.
+for the other backend. The default Python host can combine them.
 
 ## Process inputs
 
@@ -180,7 +187,7 @@ requires CPython bytecode or a native Python extension.
 The [numbers package](../examples/numbers/src/lib.goo) exports `gcd`, `is_prime`, `describe` and `SMALLEST_PRIME`. Its implementation can be shared by a JavaScript host and a CPython host. Run these commands from the repository root with CPython 3.14.
 
 ```sh
-goo build examples/numbers
+goo build examples/numbers -t both
 bun examples/numbers/host.mjs
 python3 examples/numbers/host.py
 ```
@@ -197,9 +204,9 @@ The [JavaScript sample](../examples/numbers/host.mjs) also runs in Node.js. It r
 
 ## CPython bytecode
 
-Packages with [Python imports](python.md) or [unannotated function parameters](python.md#start-without-annotations) need a Python host. Use `-t python` for bytecode or select [native Python hosting](native.md#host-python-in-a-native-executable) for applications and tests. Checking a package never loads imported modules. Use `goo check -t wasm` to check portability.
+Packages with [Python imports](python.md) or [unannotated function parameters](python.md#start-without-annotations) need a Python host. Use the default bytecode target or select [native Python hosting](native.md#host-python-in-a-native-executable) for applications and tests. Checking a package never loads imported modules. Use `goo check -t wasm` to check portability.
 
-Choose the format explicitly at build time. The same flag selects the default interpreter command for `run` and `test`. `GOO_PYTHON` overrides the executable path. It leaves the bytecode format unchanged.
+The bytecode format defaults to CPython 3.14. Set `--python-version` to match your interpreter. The same flag selects the default interpreter command for `run` and `test`. `GOO_PYTHON` overrides the executable path. It leaves the bytecode format unchanged.
 
 | Flag | Default executable | Bytecode magic |
 | --- | --- | --- |
@@ -210,8 +217,8 @@ Choose the format explicitly at build time. The same flag selects the default in
 For example, if `python3` is CPython 3.13, use the following commands.
 
 ```sh
-GOO_PYTHON=python3 goo run examples/decimal -t python --python-version 3.13
-goo build examples/numbers -t python --python-version 3.13
+GOO_PYTHON=python3 goo run examples/decimal --python-version 3.13
+goo build examples/numbers --python-version 3.13
 python3 examples/numbers/host.py
 ```
 
@@ -225,7 +232,7 @@ A “bad magic number” error usually means the bytecode and interpreter versio
 
 ## WebAssembly
 
-The `.wasm` artifact is a wasm32 module. `goo run` uses Bun, falling back to Node.js when Bun is absent. Set `GOO_JS=node` to choose Node.js. A module containing reachable output imports `wasi_snapshot_preview1.fd_write`. Pure computation has no imports.
+The `.wasm` artifact is a wasm32 module. `goo run -t wasm` uses Bun, falling back to Node.js when Bun is absent. Set `GOO_JS=node` to choose Node.js. A module containing reachable output imports `wasi_snapshot_preview1.fd_write`. Pure computation has no imports.
 
 Modules with a reachable `#try` or cleanup use WebAssembly exception
 handling (`try_table`). Goo uses a private tag while unwinding between

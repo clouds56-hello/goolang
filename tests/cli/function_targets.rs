@@ -124,10 +124,7 @@ fn keep_placement_on_the_same_declaration_at_each_stage() {
       &["check", "pipeline.goo", "-t", "extension"],
       "--target python",
     );
-    assert_eq!(
-      success(root, &["run", "pipeline.goo", "-t", "python"]),
-      "42\n"
-    );
+    assert_eq!(success(root, &["run", "pipeline.goo"]), "42\n");
   }
 }
 
@@ -178,7 +175,7 @@ fn mixed_tests_callbacks_default_arguments_and_python_imports() {
     let f = listing.iter().find(|f| f.name == name).unwrap();
     assert!(f.body.contains(call), "{}", f.body);
   }
-  success(root, &["check", "mixed.goo", "-t", "python"]);
+  success(root, &["check", "mixed.goo"]);
   success(
     root,
     &["build", "mixed.goo", "-t", "pyi", "-o", "mixed.pyi"],
@@ -186,7 +183,7 @@ fn mixed_tests_callbacks_default_arguments_and_python_imports() {
   let stub = fs::read_to_string(root.join("mixed.pyi")).unwrap();
   assert!(stub.contains("def tokenize(text: str) -> list[int]"));
   assert!(!stub.contains("$native") && !stub.contains("_goo_wasm"));
-  let output = success(root, &["test", "mixed.goo", "-t", "python"]);
+  let output = success(root, &["test", "mixed.goo"]);
   assert!(output.contains("2 passed, 0 failed"), "{output}");
   fails(
     root,
@@ -230,7 +227,7 @@ fn libraries_are_required_siblings_of_the_requested_output() {
   let root = dir.path();
   write(root, "pipeline.goo", rfc_sample(GUIDE, "goo"));
   let output = "custom build/pipeline.pyc";
-  let args = ["build", "pipeline.goo", "-t", "python", "-o", output];
+  let args = ["build", "pipeline.goo", "-o", output];
   write(root, output, "previous");
   fs::create_dir(root.join(format!("{output}.wasm.so"))).unwrap();
   fails(root, &args, "output is a directory");

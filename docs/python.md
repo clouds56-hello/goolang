@@ -34,20 +34,21 @@ fn main() {
 ```
 
 ```sh
-goo check counts.goo -t python
-goo run counts.goo -t python
-goo build counts.goo -t python -o counts.pyc
+goo check counts.goo
+goo run counts.goo
+goo build counts.goo -o counts.pyc
 python3 counts.pyc
 goo run counts.goo -t native
 ```
 
-The default bytecode version is 3.14. Match the interpreter with
+The default target is `python` and the default bytecode version is 3.14.
+Match the interpreter with
 `--python-version 3.12`, `3.13` or `3.14`. Set `GOO_PYTHON` to the
 interpreter in a virtual environment. To import a project that has not
 been installed, put its source directory on `PYTHONPATH`.
 
 ```sh
-GOO_PYTHON=.venv/bin/python PYTHONPATH=src goo run app.goo -t python
+GOO_PYTHON=.venv/bin/python PYTHONPATH=src goo run app.goo
 ```
 
 On the bytecode target a program with Python imports or unannotated
@@ -73,8 +74,8 @@ create one with `uv`. Set `GOO_PYTHON` to the environment's interpreter.
 uv venv --python 3.14 target/numpy_polars
 export GOO_PYTHON="$PWD/target/numpy_polars/bin/python"
 uv pip install --python "$GOO_PYTHON" numpy polars
-goo run examples/numpy_polars.goo -t python
-goo test examples/numpy_polars.goo -t python
+goo run examples/numpy_polars.goo
+goo test examples/numpy_polars.goo
 ```
 
 The program prints two reports.
@@ -131,7 +132,7 @@ To use these functions in a Python project, build the module and its
 [type declarations](#generate-type-declarations-for-python-callers).
 
 ```sh
-goo build examples/numpy_polars.goo -t python -o target/numpy_polars.pyc
+goo build examples/numpy_polars.goo -o target/numpy_polars.pyc
 goo build examples/numpy_polars.goo -t pyi -o target/numpy_polars.pyi
 PYTHONPATH=target "$GOO_PYTHON" -c 'from numpy_polars import throughput, rank_by_distance'
 ```
@@ -489,8 +490,10 @@ rules at omitted annotations.
   list can fail at runtime. Give Goo callers [typed bindings](#declare-a-typed-python-function)
   for common operations.
 
-The entire package graph, including tests and local dependencies, shares
-a target. `goo check` checks the Goo code without executing Python.
+Goo checks the entire package graph, including tests and local dependencies,
+for the requested target. `goo check` checks Python compatibility without
+executing Python. The default host can [run individual functions on other
+backends](targets.md#choose-a-backend-for-one-function).
 `goo check -t wasm` rejects Python imports and unannotated function
 parameters, including those in unused declarations.
 Keep reusable preprocessing in a separate portable package and depend on

@@ -59,7 +59,7 @@ fn centimeters(n: int) -> int {
 }
 ```
 
-`goo run app` and `goo run app -t python` both print `300`. Moving the import below `centimeters` preserves the result. It applies only in `imports.goo`. `use units::CENTIMETERS;` fails because that constant is private. Export it explicitly with `pub const` if callers need it.
+`goo run app` and `goo run app -t wasm` both print `300`. Moving the import below `centimeters` preserves the result. It applies only in `imports.goo`. `use units::CENTIMETERS;` fails because that constant is private. Export it explicitly with `pub const` if callers need it.
 
 ## Rules
 

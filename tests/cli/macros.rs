@@ -146,7 +146,7 @@ fn stacked_test_attribute_keeps_the_test_entry() {
   "#,
   );
   assert_eq!(
-    success(root, &["test", "."]),
+    success(root, &["test", ".", "-t", "both"]),
     "test after ... ok\ntest before ... ok\n2 passed, 0 failed\n"
   );
 }

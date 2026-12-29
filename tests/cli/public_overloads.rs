@@ -213,7 +213,7 @@ fn public_groups_do_not_claim_host_symbols() {
     success(root, &["test", "--list"]),
     "the_interface_is_still_scalar\n"
   );
-  success(root, &["build", "--out-dir", "out"]);
+  success(root, &["build", "-t", "both", "--out-dir", "out"]);
   let dir = root.join("out");
   for runtime in ["bun", "node"] {
     let output = Command::new(runtime)

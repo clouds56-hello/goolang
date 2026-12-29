@@ -21,7 +21,7 @@ fn doubles_negative_values() {
 fn double(x: i32) -> i32 { x * 2 }
 ```
 
-Run `goo test` to exercise both targets, `goo test --target wasm` to choose one, or `goo test --list` to list names. Use `--filter negative` to select names containing `negative`.
+Run `goo test` on CPython, `goo test -t wasm` on WebAssembly or `goo test -t both` to compare the two. List names with `goo test --list`. Use `--filter negative` to select names containing `negative`.
 
 ## Rules
 

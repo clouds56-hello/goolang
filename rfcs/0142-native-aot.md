@@ -35,8 +35,8 @@ Save as `runs.goo`. Use `goo run runs.goo -t native` or
 
 ## Rules
 
-- Expose `native` as a single target for check, run, build and test. Keep
-  the existing defaults. `both` continues to mean Wasm and Python.
+- Expose `native` as a single target for check, run, build and test.
+  The default target is Python. `both` means Wasm and Python.
   Native compilation selects the host architecture. The first implementation
   targets little-endian Linux with Clang and the system linker.
 - Use the shared linked Goo IR. Lower to C11 for the LLVM toolchain, including

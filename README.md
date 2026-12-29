@@ -46,7 +46,7 @@ Python. The default bytecode format is CPython 3.14. For CPython 3.12
 or 3.13, add the matching `--python-version` to `goo build`.
 
 ```sh
-goo build packages/bpe -t python -o target/goo_bpe.pyc
+goo build packages/bpe -o target/goo_bpe.pyc
 PYTHONPATH=target python3
 ```
 
@@ -126,10 +126,12 @@ and LLVM on Linux.
 goo check examples/checkout
 goo build examples/checkout
 goo run examples/checkout
-goo run examples/checkout --target python
+goo run examples/checkout -t wasm
 ```
 
-The build produces `examples/checkout/build/checkout.wasm` and `checkout.pyc`. Both runs print the same receipt.
+The default target is Python. The build writes `examples/checkout/build/checkout.pyc`.
+Use `goo build examples/checkout -t both` to also write `checkout.wasm`.
+Both runs print the same receipt.
 
 ```text
 subtotal 400
@@ -137,7 +139,7 @@ with SAVE10 360
 with credit 325
 ```
 
-WebAssembly execution uses Bun or Node.js. Select the Python version when running as well, for example `goo run examples/checkout -t python --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
+WebAssembly execution uses Bun or Node.js. Select the Python version when running as well, for example `goo run examples/checkout --python-version 3.13`. The [target guide](docs/targets.md) covers interpreter paths and calling exports.
 
 On little-endian Linux with Clang, `goo build examples/checkout -t native` produces a standalone executable at `examples/checkout/build/checkout`. See [native compilation](docs/native.md) for shared libraries, the C interface and a numerical benchmark. Goo can also [call Rust and C++ functions](docs/native.md#call-rust-or-c-from-goo) in static libraries.
 
@@ -160,12 +162,12 @@ such as `#[protocol(enter)]`.
 
 | Command | What it does |
 | --- | --- |
-| `goo check [path]` | Check every member and local dependency, including private functions and tests |
-| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension` or `-t ptx` |
+| `goo check [path]` | Check the package and local dependencies for the selected target, including private functions and tests |
+| `goo build [path]` | Emit CPython bytecode to `build/`. Use `-t both` to include Wasm or [choose another target](docs/targets.md) |
 | `goo tile [path]` | Preview a [tile kernel](docs/tilelang.md) for a framework or device. Add `--emit tir` or `--emit source` to use TileLang |
 | `goo wheel [path]` | Build a [Python wheel](docs/python.md#install-a-compiled-module) containing bytecode, a mixed module or a local native extension |
-| `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
-| `goo test [path]` | Run each `#[test]` in isolation. Compare Wasm and CPython output by default, or select a single target |
+| `goo run [path]` | Build temporarily and call `main` on CPython by default |
+| `goo test [path]` | Run each `#[test]` in isolation. Use `-t both` to compare CPython and Wasm output |
 | `goo hir [path]` | Print the [typed source tree](docs/compiler.md#inspect-typed-expressions), including call targets, conversions and source locations, as JSON |
 | `goo mir [path] [--json]` | Inspect [typed SSA control flow](docs/compiler.md#typed-ssa-mir), including block arguments, Result branches and cleanup paths |
 | `goo ir [path]` | Print the checked, linked intermediate representation and [inferred type requirements](docs/language.md#inferred-type-requirements) as JSON |
@@ -208,11 +210,11 @@ such as `#[protocol(enter)]`.
 | [Dataset indexes](examples/shard_paths.goo) | `goo run examples/shard_paths.goo` | Map a training shard to its cache file using [lexical paths](docs/standard_library.md#lexical-paths) |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use a pair of [context managers](docs/language.md#context-managers) in one header to close each tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
-| [RMSNorm and softmax](examples/tile_ops/src/main.goo) | `goo run examples/tile_ops -t python` | [Write parallel loops and reductions](docs/tilelang.md) in Goo for PyTorch tensors |
-| [Mixed classifier](examples/mixed_pipeline) | `goo run examples/mixed_pipeline -t python` | [Select native or Wasm per function](docs/targets.md#choose-a-backend-for-one-function) alongside a TileLang kernel |
-| [Transformer kernels](examples/transformer_kernels) | `goo run examples/transformer_kernels -t python` | Check tiled GEMM, SwiGLU, mHC Sinkhorn and FlashAttention forward and backward against PyTorch |
-| [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo -t python` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
-| [Fit batch times](examples/batch_fit/src/fit.goo) | `goo run examples/batch_fit -t python` | Use [checked NumPy and Polars bindings](docs/python.md#use-the-numpy-and-polars-bindings) to fit the fixed cost per batch and the cost per token |
+| [RMSNorm and softmax](examples/tile_ops/src/main.goo) | `goo run examples/tile_ops` | [Write parallel loops and reductions](docs/tilelang.md) in Goo for PyTorch tensors |
+| [Mixed classifier](examples/mixed_pipeline) | `goo run examples/mixed_pipeline` | [Select native or Wasm per function](docs/targets.md#choose-a-backend-for-one-function) alongside a TileLang kernel |
+| [Transformer kernels](examples/transformer_kernels) | `goo run examples/transformer_kernels` | Check tiled GEMM, SwiGLU, mHC Sinkhorn and FlashAttention forward and backward against PyTorch |
+| [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
+| [Fit batch times](examples/batch_fit/src/fit.goo) | `goo run examples/batch_fit` | Use [checked NumPy and Polars bindings](docs/python.md#use-the-numpy-and-polars-bindings) to fit the fixed cost per batch and the cost per token |
 | [Model search](examples/model_neighbors/src/main.goo) | `goo run examples/model_neighbors -t native` | [Build the standalone array and frame packages](packages/standalone/README.md) to rank models by latency and memory without Python |
 | [Native statistics](examples/native_statistics/src/main.goo) | `goo run examples/native_statistics -t native` | [Build the Rust archives](packages/native/README.md) to compare median and fitted throughput using Polars and NumPy's C API |
 | [Seats](examples/seats.goo) | `goo run examples/seats.goo` | Find adjacent seats in rows of different widths using [loop labels](docs/language.md#loop-labels) |

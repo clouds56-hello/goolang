@@ -13,7 +13,7 @@ use std::{
 #[derive(Parser)]
 #[command(
   name = "goo",
-  about = "Compile Goo packages to WebAssembly, CPython bytecode or native code",
+  about = "Compile Goo packages to CPython bytecode, WebAssembly or native code",
   version
 )]
 struct Cli {
@@ -33,19 +33,19 @@ enum Action {
     #[arg(long)]
     lib: bool,
   },
-  /// Parse and type-check the entire package without emitting files.
+  /// Check the entire package for the selected target without emitting files.
   Check {
     #[command(flatten)]
     input: Input,
-    /// Also check compatibility with this target.
-    #[arg(long, short, value_enum)]
-    target: Option<BuildTarget>,
+    /// Check compatibility with the selected output target.
+    #[arg(long, short, value_enum, default_value_t)]
+    target: BuildTarget,
   },
-  /// Emit .wasm and .pyc files into the package's build directory by default.
+  /// Emit CPython bytecode by default. Use -t both to also emit WebAssembly.
   Build {
     #[command(flatten)]
     input: Input,
-    #[arg(long, short, value_enum, default_value_t = BuildTarget::Both)]
+    #[arg(long, short, value_enum, default_value_t)]
     target: BuildTarget,
     /// Write files under this directory.
     #[arg(long, conflicts_with = "output")]
@@ -59,26 +59,26 @@ enum Action {
   },
   /// Package a compiled module as an installable Python wheel.
   Wheel(wheel::Options),
-  /// Compile and execute the package's main function.
+  /// Compile and run the package's main function on CPython by default.
   Run {
     #[command(flatten)]
     input: Input,
-    #[arg(long, short, value_enum, default_value_t = Target::Wasm)]
+    #[arg(long, short, value_enum, default_value_t)]
     target: Target,
     /// Arguments for the program, following --.
     #[arg(last = true, value_name = "ARG")]
     args: Vec<String>,
   },
-  /// Run package tests in isolation and compare both targets by default.
+  /// Run tests on CPython by default. Use -t both to compare with WebAssembly.
   Test {
     #[command(flatten)]
     input: Input,
-    #[arg(long, short, value_enum, default_value_t = BuildTarget::Both)]
+    #[arg(long, short, value_enum, default_value_t)]
     target: BuildTarget,
     /// Only run tests whose names contain this text.
     #[arg(long)]
     filter: Option<String>,
-    /// List the selected tests without starting either runtime.
+    /// List the selected tests without starting a runtime.
     #[arg(long)]
     list: bool,
   },
@@ -105,7 +105,7 @@ struct Input {
   path: PathBuf,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Default, ValueEnum)]
 enum BuildTarget {
   Both,
   Extension,
@@ -114,14 +114,16 @@ enum BuildTarget {
   Pyi,
   Native,
   Wasm,
+  #[default]
   #[value(alias = "pyc")]
   Python,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Default, ValueEnum)]
 enum Target {
   Wasm,
   Native,
+  #[default]
   #[value(alias = "pyc")]
   Python,
 }
@@ -256,10 +258,7 @@ fn build(
   }
   let targets = target.targets()?;
   if targets.len() > 1 && output.is_some() {
-    return Err(
-      "use -o with --target wasm, --target python, --target native, --target extension, --target pyi or --target ptx, or use --out-dir for both"
-        .into(),
-    );
+    return Err("use -o for a single target or --out-dir with --target both".into());
   }
   let mut pending = Vec::new();
   for target in targets {
@@ -574,9 +573,7 @@ fn execute(cli: Cli) -> Result<(), String> {
     Action::Tile(options) => options.show(cli.python_version),
     Action::Check { input, target } => {
       let (pkg, program) = input.check()?;
-      if let Some(target) = target {
-        target.check(&program)?;
-      }
+      target.check(&program)?;
       let count = pkg.sources.len();
       let suffix = if count == 1 { "" } else { "s" };
       let dependencies = match pkg.dependency_count() {

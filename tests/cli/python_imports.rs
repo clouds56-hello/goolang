@@ -18,10 +18,7 @@ fn python_imports_guide_and_target_selection() {
         .0
     };
     write(root, "demo.goo", section("```rust\n"));
-    assert_eq!(
-      success(root, &["run", "-t", "python", "demo.goo"]),
-      section("```text\n")
-    );
+    assert_eq!(success(root, &["run", "demo.goo"]), section("```text\n"));
   }
   success(root, &["check", "demo.goo"]);
   success(root, &["check", "-t", "python", "demo.goo"]);
@@ -34,10 +31,20 @@ fn python_imports_guide_and_target_selection() {
   }
   write(root, "build/demo.pyc", "old bytecode");
   write(root, "build/demo.wasm", "old wasm");
-  fails(root, &["build", "demo.goo"], "Python import");
+  fails(root, &["build", "demo.goo", "-t", "both"], "Python import");
   assert_eq!(
     fs::read(root.join("build/demo.pyc")).unwrap(),
     b"old bytecode"
+  );
+  assert_eq!(fs::read(root.join("build/demo.wasm")).unwrap(), b"old wasm");
+  success(root, &["build", "demo.goo"]);
+  success(
+    root,
+    &["build", "demo.goo", "-t", "python", "-o", "explicit.pyc"],
+  );
+  assert_eq!(
+    fs::read(root.join("build/demo.pyc")).unwrap(),
+    fs::read(root.join("explicit.pyc")).unwrap()
   );
   assert_eq!(fs::read(root.join("build/demo.wasm")).unwrap(), b"old wasm");
 }
