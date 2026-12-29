@@ -104,6 +104,10 @@ enum Op {
   },
   Pipelined {
     axis: AxisCount,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<Box<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<Box<Value>>,
     stages: u8,
     body: Vec<Op>,
   },
@@ -148,10 +152,20 @@ enum Value {
     rhs: Box<Value>,
   },
   Select {
+    index: bool,
     test: Box<Value>,
     yes: Box<Value>,
     no: Box<Value>,
   },
+}
+
+// Keep index arithmetic integral across bindings and conditional
+// expressions. A floating-point value cannot bound a device loop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScalarKind {
+  Index,
+  Float,
+  Bool,
 }
 
 #[derive(Clone, Debug)]
@@ -163,7 +177,7 @@ enum Binding {
   Scratch(usize),
   Block(AxisCount),
   Lane(usize, Extent),
-  Scalar { boolean: bool },
+  Scalar(ScalarKind),
   Grid,
 }
 
@@ -219,9 +233,8 @@ impl Schedule {
     for (name, input) in &signature.parameters {
       let var = match input {
         Input::Tensor => Binding::Input(None),
-        _ => Binding::Scalar {
-          boolean: *input == Input::Bool,
-        },
+        Input::Bool => Binding::Scalar(ScalarKind::Bool),
+        Input::Float => Binding::Scalar(ScalarKind::Float),
       };
       c.names.insert(name.clone(), var);
     }

@@ -1,13 +1,23 @@
 // Both policies share the same post-norm, zero-dropout transformer.
 use python::PyObject;
 use python::builtins as py;
+use python::functools;
 use python::torch::nn::functional;
 use cursor::require;
 
-pub fn set_attention(model: PyObject, mode: str) -> Result<(), str> {
+// A caller may supply its own full-sequence SDPA implementation. The
+// callable belongs to this live model and stays out of saved settings.
+#[python(defaults)]
+pub fn set_attention(model: PyObject, mode: str, kernel: PyObject? = None) -> Result<(), str> {
   if mode != "masked" && mode != "sdpa" {
     return Result::Err("attention must be masked or sdpa");
   }
+  if kernel is not None && (mode != "sdpa" || !bool(py::callable(kernel))) {
+    return Result::Err("a custom attention kernel must be callable and use sdpa mode");
+  }
+  // Wrapping a callable module keeps PyTorch from registering it as
+  // another child and changing the model's parameter list.
+  model.goo_attention_kernel = if kernel is None { None } else { functools::partial(kernel) };
   model.goo_attention = mode;
   Result::Ok(())
 }
@@ -37,9 +47,13 @@ fn project(layer: PyObject, state: PyObject) -> (PyObject, PyObject, PyObject) {
   (query, key, value)
 }
 
-fn causal_layer(layer: PyObject, state: PyObject) -> PyObject {
+fn causal_layer(layer: PyObject, state: PyObject, kernel: PyObject) -> PyObject {
   let (query, key, value) = project(layer, state);
-  let values = functional::scaled_dot_product_attention(query, key, value, is_causal: true);
+  let values = if kernel is None {
+    functional::scaled_dot_product_attention(query, key, value, is_causal: true)
+  } else {
+    kernel(query, key, value, true)
+  };
   finish(layer, state, values)
 }
 

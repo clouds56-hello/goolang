@@ -104,7 +104,7 @@ impl Checker {
     };
     let count = self.fixed(count)?;
     let id = binding(&iter.pattern)?;
-    self.define(id, Binding::Scalar { boolean: false })?;
+    self.define(id, Binding::Scalar(ScalarKind::Index))?;
     Ok(Op::Serial {
       index: id.value.clone(),
       count,
@@ -113,8 +113,6 @@ impl Checker {
   }
 
   fn loop_body(&mut self, block: &Block) -> Result<Vec<Op>> {
-    // Physical dimensions and serial loop counts are positive. Thus
-    // full stores in the loop also initialize scratch for later steps.
     block
       .stmts
       .iter()
@@ -127,7 +125,7 @@ impl Checker {
       iter
         .iter
         .span
-        .error("expected `tile::pipelined(count, stages: 2)` with 1 to 4 stages")
+        .error("expected `tile::pipelined(count)` with optional `start`, `end` and 1 to 4 stages")
     };
     let [count] = call.positional else {
       return Err(error());
@@ -135,19 +133,42 @@ impl Checker {
     if !call.types.is_empty() {
       return Err(error());
     }
-    let stages = match call.named {
-      [] => 1,
-      [(key, n)] if key.value == "stages" => match self.fixed(n)? {
-        v @ 1..=4 => v as u8,
-        _ => return Err(error()),
-      },
-      _ => return Err(error()),
-    };
+    // Resolve bounds in launch scope, before the pipeline index exists.
+    let (mut start, mut end, mut stages) = (None, None, None);
+    for (key, value) in call.named {
+      match key.value.as_str() {
+        "start" if start.is_none() => start = Some(Box::new(self.index(value)?)),
+        "end" if end.is_none() => end = Some(Box::new(self.index(value)?)),
+        "stages" if stages.is_none() => {
+          stages = Some(match self.fixed(value)? {
+            n @ 1..=4 => n as u8,
+            _ => return Err(error()),
+          });
+        }
+        "start" | "end" | "stages" => {
+          return Err(
+            key
+              .span
+              .error(format!("duplicate pipeline argument `{}`", key.value)),
+          );
+        }
+        _ => return Err(key.span.error("expected `start`, `end` or `stages`")),
+      }
+    }
     let axis = self.block_index(binding(&iter.pattern)?, count)?;
+    // Full physical axes are nonempty, but a clipped interval can be
+    // empty on any block. New writes then only count inside the loop.
+    let before = (start.is_some() || end.is_some()).then(|| self.initialized.clone());
+    let body = self.loop_body(body)?;
+    if let Some(initialized) = before {
+      self.initialized = initialized;
+    }
     Ok(Op::Pipelined {
       axis,
-      stages,
-      body: self.loop_body(body)?,
+      start,
+      end,
+      stages: stages.unwrap_or(1),
+      body,
     })
   }
 

@@ -39,8 +39,9 @@ ids = torch.arange(256).unsqueeze(0)
 assert lm.logits(model, ids).shape == (1, 256, 256)
 ```
 
-Use `"masked"` to return to the default. Do not change the setting
-between forward and backward. A pretraining request with
+Use `"masked"` to return to the default. To exercise a Goo kernel,
+[attach the autograd example](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+to a live model. A pretraining request with
 `GOO_ATTENTION=unmasked` fails. Both choices require causality.
 
 ## Rules
@@ -67,14 +68,23 @@ between forward and backward. A pretraining request with
   A replacement layer or a hook on the whole encoder layer or its
   attention module need not run through this path. Call the feed-forward
   projections themselves so learned adapter hooks remain active.
+- For full sequences, `set_attention(model, "sdpa", kernel=operation)` can
+  install a process-local implementation on the model. It receives
+  the three packed projection views and a positional causal flag.
+  The caller supplies the backward operation through PyTorch autograd.
+  Keep the callable through activation recomputation. An omitted
+  kernel or `None` clears the override. Reject a non-callable kernel
+  or an override with masked attention before changing the model.
+  Cached generation keeps the built-in PyTorch calls.
 - Save the optional string `attention` with value `"sdpa"` in the
   training settings and standalone model only when selected. Reject
   unknown or malformed values. An exact resume requires the same
   attention setting. Inference, scoring, export and fine-tuning
   inherit the saved setting, including when merging an adapter.
   The pretraining environment variable does not override a loaded
-  model. Raw weights have no settings. Set the path explicitly
-  after loading them.
+  model. Only the policy is saved. To resume with a custom kernel,
+  install the same implementation on the loaded model. Raw weights
+  have no settings. Set the path explicitly after loading them.
 - On the same host and with the same policy, expect reproducible
   restarts where the underlying operations are deterministic.
   Attention backends can round differently. Compare masked and
@@ -128,3 +138,8 @@ measured 118.6 MiB of storage retained for backward with masks and
 54.6 MiB with SDPA. Throughput improved on this long case. The
 shorter runs overlapped, so the masked path remains the default.
 Results depend on the host and the attention backend.
+
+The [Byte LM example](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+uses the [Goo tile kernels](0317-pipeline-bounds.md) through this
+override. [Training checks](../tests/fixtures/check_transformer_kernels.py)
+compare three optimizer updates and exercise activation recomputation.

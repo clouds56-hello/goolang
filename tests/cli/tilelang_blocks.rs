@@ -322,6 +322,8 @@ fn inspect_tiled_ir() {
       "--kernel",
       "flash_fwd",
       "--dim",
+      "m=47",
+      "--dim",
       "n=97",
       "--flag",
       "causal",
@@ -334,7 +336,10 @@ fn inspect_tiled_ir() {
   assert_eq!(tir.matches("T.gemm(").count(), 2, "{tir}");
   assert_eq!(tir.matches("T.reduce(").count(), 2, "{tir}");
   assert!(
-    tir.contains("T.serial(4,") && tir.contains("goo_bk") && tir.contains("output1"),
+    tir.contains("T.serial(T.max(0, T.min(4,")
+      && tir.contains("goo_keys")
+      && tir.contains("goo_bk")
+      && tir.contains("output1"),
     "{tir}"
   );
   let fixed = success(
@@ -370,6 +375,12 @@ fn inspect_tiled_ir() {
       "flash_fwd",
       "--framework",
       "cann",
+      "--flag",
+      "causal",
+      "--dim",
+      "m=47",
+      "--dim",
+      "n=97",
       "--dim",
       "batch=2",
       "--dim",
@@ -400,6 +411,9 @@ fn run_transformer_kernels() {
     }
     let path = format!("{target}/transformer_kernels.{suffix}");
     success(root, &["build", BLOCKS, "-t", target, "-o", &path]);
+    let trainer = concat!(env!("CARGO_MANIFEST_DIR"), "/workloads/byte_lm");
+    let model = format!("{target}/byte_lm.{suffix}");
+    success(root, &["build", trainer, "-t", target, "-o", &model]);
     let result = Command::new(python::interpreter())
       .current_dir(root)
       .args([

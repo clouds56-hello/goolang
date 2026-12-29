@@ -22,10 +22,12 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Measure the [attention kernels](../examples/transformer_kernels)
-in a PyTorch training workload. Compare peak memory, first-call
-cost and warm latency with the operation it uses today.
-B200 and Ascend execution still need hardware checks.
+The [Byte LM measurements](../examples/transformer_kernels/README.md#byte-lm-measurements)
+show where launch overhead and kernel time matter. Use that example
+to decide how Goo should expose first-order PyTorch autograd. Start
+with the tensors a backward pass must retain and the behavior of
+activation checkpointing. B200 and Ascend execution still need hardware
+checks.
 
 Evaluate the boundary between Goo interfaces and Python callers.
 Today, a Goo helper can require a `Model` or `Sequence<T>`, while its
@@ -1270,6 +1272,20 @@ orchestration in Python bytecode. In the same file, Goo compiles the
 tokenizer to native code, the probability kernel through TileLang and
 the decision function to Wasm. The [target guide](targets.md#choose-a-backend-for-one-function)
 describes the data transfers and the files in a mixed wheel.
+
+### 129. Bound the work in causal attention
+
+[Per-block bounds](tilelang.md#bound-a-pipeline) skip whole key or
+query tiles outside the causal mask. The three score sweeps use
+[constant tile sizes](../examples/transformer_kernels/README.md#select-an-attention-schedule)
+with declared defaults. Goo callers can request a search explicitly.
+
+### 130. Run Goo attention in Byte LM
+
+[Swap the attention operation](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+on a live PyTorch model. The same optimizer and projections exercise
+both implementations. Tests compare losses, gradients, weights and
+optimizer moments and replay the forward pass during backward.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

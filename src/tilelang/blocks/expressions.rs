@@ -45,8 +45,8 @@ impl Checker {
 
   pub(super) fn bind_value(&mut self, pat: &Pattern, expr: &Expr) -> Result<Op> {
     let name = binding(pat)?;
-    let (value, boolean) = self.value(expr)?;
-    self.define(name, Binding::Scalar { boolean })?;
+    let (value, kind) = self.value(expr)?;
+    self.define(name, Binding::Scalar(kind))?;
     Ok(Op::Bind {
       name: name.value.clone(),
       value,
@@ -54,43 +54,55 @@ impl Checker {
   }
 
   pub(super) fn number(&self, expr: &Expr) -> Result<Value> {
-    let (value, boolean) = self.value(expr)?;
-    if boolean {
+    Ok(self.numeric(expr)?.0)
+  }
+
+  fn numeric(&self, expr: &Expr) -> Result<(Value, ScalarKind)> {
+    let (value, kind) = self.value(expr)?;
+    if kind == ScalarKind::Bool {
       return Err(expr.span.error("expected a numeric tile value"));
+    }
+    Ok((value, kind))
+  }
+
+  pub(super) fn index(&self, expr: &Expr) -> Result<Value> {
+    let (value, kind) = self.value(expr)?;
+    if kind != ScalarKind::Index {
+      return Err(expr.span.error("expected an integer tile index"));
     }
     Ok(value)
   }
 
   fn predicate(&self, expr: &Expr) -> Result<Value> {
-    let (value, boolean) = self.value(expr)?;
-    if !boolean {
+    let (value, kind) = self.value(expr)?;
+    if kind != ScalarKind::Bool {
       return Err(expr.span.error("expected a boolean tile condition"));
     }
     Ok(value)
   }
 
-  fn value(&self, expr: &Expr) -> Result<(Value, bool)> {
+  fn value(&self, expr: &Expr) -> Result<(Value, ScalarKind)> {
     use ExprKind as E;
-    let binary = |method, left: &Expr, right: &Expr, logic: bool| -> Result<Value> {
-      let operand = |e| {
-        if logic {
-          self.predicate(e)
-        } else {
-          self.number(e)
-        }
-      };
-      Ok(Value::Binary {
-        method,
-        lhs: Box::new(operand(left)?),
-        rhs: Box::new(operand(right)?),
-      })
+    use ScalarKind::{Bool, Float, Index};
+
+    let binary = |method, lhs, rhs| Value::Binary {
+      method,
+      lhs: Box::new(lhs),
+      rhs: Box::new(rhs),
+    };
+    let promote = |a, b| {
+      if a == Index && b == Index {
+        Index
+      } else {
+        Float
+      }
     };
     let value = match &expr.value {
       E::Var(name) => {
-        let boolean = match self.names.get(&name.value) {
-          Some(Binding::Constant(n)) => return Ok((Value::Int { value: *n as i32 }, false)),
-          Some(Binding::Dimension | Binding::Block(_) | Binding::Lane(..)) => false,
-          Some(Binding::Scalar { boolean }) => *boolean,
+        let kind = match self.names.get(&name.value) {
+          Some(Binding::Constant(n)) => return Ok((Value::Int { value: *n as i32 }, Index)),
+          Some(Binding::Dimension | Binding::Block(_) | Binding::Lane(..)) => Index,
+          Some(Binding::Scalar(kind)) => *kind,
           _ => {
             return Err(
               name
@@ -103,13 +115,15 @@ impl Checker {
           Value::Var {
             name: name.value.clone(),
           },
-          boolean,
+          kind,
         ));
       }
-      E::Bool(value) => return Ok((Value::Bool { value: *value }, true)),
-      E::Int(n) => Value::Int {
-        value: i32::try_from(*n).map_err(|_| expr.span.error("expected a 32-bit index literal"))?,
-      },
+      E::Bool(value) => return Ok((Value::Bool { value: *value }, Bool)),
+      E::Int(n) => {
+        let value =
+          i32::try_from(*n).map_err(|_| expr.span.error("expected a 32-bit index literal"))?;
+        return Ok((Value::Int { value }, Index));
+      }
       E::Literal(Scalar::Float(bits)) => {
         let value = f64::from_bits(*bits) as f32;
         if !value.is_finite() {
@@ -122,17 +136,28 @@ impl Checker {
         self.initialized(&name, expr.span)?;
         Value::Load { name, indices }
       }
-      E::Unary(Unary::Neg, arg) => Value::Unary {
-        method: "neg",
-        arg: Box::new(self.number(arg)?),
-      },
+      // As in the general checker, the smallest signed literal is
+      // representable even though its positive magnitude is not.
+      E::Unary(Unary::Neg, arg) if matches!(arg.value, E::Int(2147483648)) => {
+        return Ok((Value::Int { value: i32::MIN }, Index));
+      }
+      E::Unary(Unary::Neg, arg) => {
+        let (arg, kind) = self.numeric(arg)?;
+        return Ok((
+          Value::Unary {
+            method: "neg",
+            arg: Box::new(arg),
+          },
+          kind,
+        ));
+      }
       E::Unary(Unary::Not, arg) => {
         return Ok((
           Value::Unary {
             method: "not",
             arg: Box::new(self.predicate(arg)?),
           },
-          true,
+          Bool,
         ));
       }
       E::Binary(op, a, b) => {
@@ -152,8 +177,17 @@ impl Checker {
           Or => "or",
           _ => return Err(expr.span.error("unsupported tile operator")),
         };
-        let value = binary(method, a, b, matches!(op, And | Or))?;
-        return Ok((value, !matches!(op, Add | Sub | Mul | Div)));
+        if matches!(op, And | Or) {
+          return Ok((binary(method, self.predicate(a)?, self.predicate(b)?), Bool));
+        }
+        let (lhs, left) = self.numeric(a)?;
+        let (rhs, right) = self.numeric(b)?;
+        let kind = match op {
+          Add | Sub | Mul => promote(left, right),
+          Div => Float,
+          _ => Bool,
+        };
+        return Ok((binary(method, lhs, rhs), kind));
       }
       E::If(conditions, yes, Some(no)) => {
         let error = || {
@@ -170,11 +204,19 @@ impl Checker {
         if !yes.stmts.is_empty() || !no.stmts.is_empty() {
           return Err(error());
         }
-        Value::Select {
-          test: Box::new(self.predicate(test)?),
-          yes: Box::new(self.number(yes.tail.as_ref().ok_or_else(error)?)?),
-          no: Box::new(self.number(no.tail.as_ref().ok_or_else(error)?)?),
-        }
+        let test = Box::new(self.predicate(test)?);
+        let (yes, a) = self.numeric(yes.tail.as_ref().ok_or_else(error)?)?;
+        let (no, b) = self.numeric(no.tail.as_ref().ok_or_else(error)?)?;
+        let kind = promote(a, b);
+        return Ok((
+          Value::Select {
+            index: kind == Index,
+            test,
+            yes: Box::new(yes),
+            no: Box::new(no),
+          },
+          kind,
+        ));
       }
       E::Call(callee, args)
         if args.is_empty()
@@ -193,14 +235,29 @@ impl Checker {
         && plain(&call) =>
       {
         match (name, call.positional) {
-          ("max", [a, b]) => binary("max", a, b, false)?,
-          ("min", [a, b]) => binary("min", a, b, false)?,
+          ("min" | "max", [a, b]) => {
+            let (lhs, left) = self.numeric(a)?;
+            let (rhs, right) = self.numeric(b)?;
+            let method = if name == "min" { "min" } else { "max" };
+            return Ok((binary(method, lhs, rhs), promote(left, right)));
+          }
+          ("ceildiv" | "floordiv", [a, b]) => {
+            let method = if name == "ceildiv" {
+              "ceildiv"
+            } else {
+              "floordiv"
+            };
+            let size = Value::Int {
+              value: self.fixed(b)? as i32,
+            };
+            return Ok((binary(method, self.index(a)?, size), Index));
+          }
           ("infinity", []) => Value::Infinity,
           _ => return Err(expr.span.error("unknown tile scalar operation")),
         }
       }
       _ => return Err(expr.span.error("unsupported expression in a tile block")),
     };
-    Ok((value, false))
+    Ok((value, Float))
   }
 }

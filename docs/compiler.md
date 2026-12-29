@@ -102,9 +102,11 @@ kernels with controlled event times to verify median selection, ties,
 failed comparisons and cache reuse.
 
 The [block tests](../tests/cli/tilelang_blocks.rs) inspect the checked
-plans, TIR, CUDA and AscendC. The [tensor checks](../tests/fixtures/check_transformer_kernels.py)
-compare the Goo forward and backward programs with independent PyTorch
-expressions on the selected device.
+plans, TIR, CUDA and AscendC. The [interval tests](../tests/cli/tilelang_bounds.rs)
+check empty and clipped loops and run the attention tuning choices.
+The [tensor checks](../tests/fixtures/check_transformer_kernels.py)
+compare the Goo kernels with independent PyTorch expressions and check
+Byte LM gradients, weights and AdamW moments against PyTorch attention.
 
 ### Check the optional PyO3 runtime
 

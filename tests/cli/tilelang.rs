@@ -2,6 +2,8 @@
 //! Python package. The opt-in tests pass real tensors through TileLang.
 #[path = "tilelang_blocks.rs"]
 mod blocks;
+#[path = "tilelang_bounds.rs"]
+mod bounds;
 #[path = "tilelang_parameters.rs"]
 mod parameters;
 

@@ -303,11 +303,40 @@ a finite dot product and would otherwise contribute to the softmax.
 goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 --dim dim=32 --flag causal --dtype float16 --emit tir
 ```
 
-Look for two matrix products inside the four key iterations. The
-[backward pass](../examples/transformer_kernels/src/flash_backward.goo)
-reconstructs each probability tile from the saved row statistics.
+The first 32 queries need three key tiles and the last 15 need four.
+Each iteration performs two matrix products. With `--flag causal` omitted,
+both query blocks visit all four tiles.
+
+#### Bound a pipeline
+
+Keep the full physical partition as the first argument. Use `start`
+and `end` to visit a half-open interval of its tile indices. For example,
+the forward pass stops after the tile containing the last visible key.
+
+```rust
+let keys = if causal { n - m + (bq + 1) * BM } else { n };
+for bk in tile::pipelined(tile::ceildiv(n, BN), end: tile::ceildiv(keys, BN)) {
+  tile::copy(k[b, h, bk * BN, 0], key);
+  // Compute the contributions from this tile.
+}
+```
+
+The [backward pass](../examples/transformer_kernels/src/flash_backward.goo)
+uses the same prefix for `flash_dq`. For `flash_dkv` it holds a key
+block and skips earlier query blocks with `start: tile::floordiv(first, BM)`,
+where `first` is `m - n + bk * BN` for causal attention. The first
+visited index keeps its original value.
+
+Bounds can depend on grid coordinates, dimensions, constant sizes and
+integer expressions, including an `if` with two integer branches.
+`tile::ceildiv` and `tile::floordiv` take a positive constant divisor.
+Ordinary `/` produces a float. Omit either bound to reach that edge
+of the partition. Goo clips the interval to the available tiles.
+It may be empty, so initialize accumulators before the loop.
+
 See the [autograd example](../examples/transformer_kernels/autograd_example.py)
-for calling it from `loss.backward()`.
+for `loss.backward()` and the [Byte LM training step](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+for using the kernel in a model.
 
 ## Override a target
 
@@ -448,6 +477,7 @@ hosts use the same dispatch. TileLang owns device compilation. No
 - [RFC 0313](../rfcs/0313-tilelang-kernels.md) describes the row
   view. [RFC 0314](../rfcs/0314-block-kernels.md) describes physical
   grids, copies and matrix operations. [RFC 0316](../rfcs/0316-tile-parameters.md)
-  describes constant parameters and tuning. Run the
+  describes constant parameters and tuning. [RFC 0317](../rfcs/0317-pipeline-bounds.md)
+  specifies per-block bounds. Run the
   [compiler checks](compiler.md#check-the-tilelang-backend) to test
   both against real PyTorch tensors.

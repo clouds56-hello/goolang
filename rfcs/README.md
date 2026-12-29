@@ -344,3 +344,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0314](0314-block-kernels.md) | Multidimensional TileLang kernels | Implemented |
 | [0315](0315-function-targets.md) | Function targets in a Python module | Implemented |
 | [0316](0316-tile-parameters.md) | Constant tile parameters and schedule selection | Implemented |
+| [0317](0317-pipeline-bounds.md) | Per-block pipeline bounds | Implemented |

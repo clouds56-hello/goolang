@@ -39,6 +39,24 @@ the faster schedule. To make that choice automatic for ordinary calls,
 declare `BM` without a default and list both tuples as shown in the
 [tile size guide](../../docs/tilelang.md#automatic-sizes).
 
+### Select an attention schedule
+
+The default `flash_fwd`, `flash_dq` and `flash_dkv` calls use 32 queries
+by 32 keys. `flash_delta` reduces 16 rows at a time. These calls run
+without a search, including when called through the autograd example.
+To fix a different query count, write `flash_fwd::<64>(q, k, v, scale, causal)`.
+
+For an explicit search, substitute these calls for the default launches
+in Goo. Each search includes the default. On CUDA, forward and dQ also
+try 64×32, while dK/dV also tries 32×64. Each caches its own selection.
+
+```rust
+let (out, lse) = flash_fwd::<_>(q, k, v, scale, causal);
+let delta = flash_delta(out, grad);
+let dq = flash_dq::<_>(q, k, v, grad, lse, delta, scale, causal);
+let (dk, dv) = flash_dkv::<32, _>(q, k, v, grad, lse, delta, scale, causal);
+```
+
 ## What was ported
 
 These are independent Goo implementations of selected operations.
@@ -51,7 +69,7 @@ this example requires no checkout of those projects.
 | DeepSeek [DeepGEMM dense NT interface](https://github.com/deepseek-ai/DeepGEMM/blob/main/csrc/apis/gemm.hpp) | [`gemm_nt`](src/deepseek.goo) | `x @ weight.T` with both inputs stored row-major. This covers the dense product without a separate transpose, grouped experts, quantization or an optional addend. |
 | DeepSeek TileKernels [SwiGLU forward](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/quant/swiglu_forward_cuda.py) and [backward](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/quant/swiglu_backward_cuda.py) | [`swiglu` and `swiglu_bwd`](src/deepseek.goo) | Unquantized `silu(gate) * up` with separate inputs. Backward returns both derivatives in one launch. No routing or clipping. |
 | DeepSeek TileKernels [mHC Sinkhorn](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/mhc/sinkhorn_cuda.py) | [`mhc_sinkhorn`](src/deepseek.goo) | One square matrix per token. Start with stable row softmax plus epsilon and column normalization. Repeat row and column normalization nine more times. |
-| TileLang [BHSD attention](https://github.com/tile-ai/tilelang/blob/main/examples/flash_attention/example_mha_fwd_bhsd.py) and Dao-AILab [FlashAttention forward](https://github.com/Dao-AILab/flash-attention/blob/main/csrc/flash_attn/src/flash_fwd_kernel.h) | [`flash_fwd`](src/flash.goo) | Dense attention in 32×32 score tiles. Return the output and FP32 log-sum-exp. Supports causal masking and unequal sequence lengths. |
+| TileLang [BHSD attention](https://github.com/tile-ai/tilelang/blob/main/examples/flash_attention/example_mha_fwd_bhsd.py) and Dao-AILab [FlashAttention forward](https://github.com/Dao-AILab/flash-attention/blob/main/csrc/flash_attn/src/flash_fwd_kernel.h) | [`flash_fwd`](src/flash.goo) | Dense attention with 32×32 score tiles by default. Return the output and FP32 log-sum-exp. Supports causal masking and unequal sequence lengths. |
 | Dao-AILab [backward preprocessing](https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/flash_attn_triton.py) and [FlashAttention backward](https://github.com/Dao-AILab/flash-attention/blob/main/csrc/flash_attn/src/flash_bwd_kernel.h) | [`flash_delta`](src/flash.goo), [`flash_dq` and `flash_dkv`](src/flash_backward.goo) | Reconstruct probabilities from log-sum-exp. Split the gradient into query and key grids to give each output tile one writer. |
 
 Other public kernels worth comparing are DeepSeek-V3's
@@ -76,6 +94,11 @@ let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, grad, scale, causal);
   `j <= i + n - m`. The mask aligns the last query with the last
   key. With `m > n` the first `m - n` causal queries see no keys.
   Their output and gradients are zero and their log-sum-exp is `-inf`.
+- In causal mode, the forward and dQ loops [stop at the last key
+  tile](../../docs/tilelang.md#bound-a-pipeline) visible to their query
+  block. The dK/dV loop starts at the first query tile that can use its
+  keys. At length 512, each pass visits 136 of 256 tile pairs per head.
+  The diagonal tile still needs its element mask.
 - As a block streams the keys, a new maximum rescales both the running
   sum and the weighted output. At the end the kernel divides by the
   sum and saves the maximum plus the natural log of the sum.
@@ -108,6 +131,100 @@ Use `goo build examples/transformer_kernels -t pyi` for type hints
 or `goo wheel examples/transformer_kernels` to package the Goo module.
 The Python adapter stays in the example.
 
+## Byte LM measurements
+
+Use [the same trainer](../../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+for PyTorch SDPA and Goo FlashAttention. “Goo before” uses the kernels
+and launcher from `14a8bba`. “Goo now” adds bounded loops, reuses checks
+for identical input sizes and strides, and permits vectorized transfers
+for aligned packed views. Both Goo versions use 32×32 tiles.
+
+These local measurements used a GeForce RTX 3080 Ti with 12 GiB,
+driver 620.70.06, CUDA 13.4, PyTorch 2.15.0, TileLang 0.1.16 and
+CPython 3.14.10. Throughput covers the whole training step. The two
+latency columns measure one attention layer in isolation. Each entry
+is the median across six processes. The range gives the lowest and highest
+training throughput in thousands of tokens per second.
+
+| Batch × length | Precision | Attention | k tokens/s (range) | Forward µs | Backward µs | Peak MiB |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 4 × 512 | BF16 | PyTorch SDPA | 428 (381–449) | 42 | 116 | 48.1 |
+| 4 × 512 | BF16 | Goo before | 303 (266–343) | 136 | 418 | 50.1 |
+| 4 × 512 | BF16 | Goo now | 341 (291–369) | 101 | 283 | 50.1 |
+| 1 × 2048 | BF16 | PyTorch SDPA | 405 (303–436) | 57 | 118 | 50.4 |
+| 1 × 2048 | BF16 | Goo before | 300 (253–317) | 138 | 445 | 52.4 |
+| 1 × 2048 | BF16 | Goo now | 335 (262–353) | 72 | 308 | 52.4 |
+| 1 × 8192 | BF16 | PyTorch SDPA | 969 (903–1002) | 443 | 831 | 161.1 |
+| 1 × 8192 | BF16 | Goo before | 434 (425–445) | 1069 | 2892 | 169.1 |
+| 1 × 8192 | BF16 | Goo now | 718 (686–736) | 494 | 1539 | 169.1 |
+| 4 × 512 | FP32 | PyTorch SDPA | 520 (428–583) | 124 | 290 | 70.1 |
+| 4 × 512 | FP32 | Goo before | 370 (303–398) | 136 | 408 | 74.1 |
+| 4 × 512 | FP32 | Goo now | 400 (371–441) | 96 | 275 | 74.1 |
+| 1 × 2048 | FP32 | PyTorch SDPA | 287 (282–292) | 374 | 926 | 72.4 |
+| 1 × 2048 | FP32 | Goo before | 376 (332–398) | 130 | 417 | 76.4 |
+| 1 × 2048 | FP32 | Goo now | 419 (409–455) | 106 | 349 | 76.4 |
+
+At 8,192 tokens, Goo trained 65% faster than before and reached
+74% of SDPA throughput in BF16. The attention sweeps visit
+32,896 of 65,536 tile pairs per head. The backward pass still costs
+1.85× as much time as SDPA. Peak tensor memory stayed at
+169.1 MiB for Goo, 8.0 MiB above SDPA.
+
+The Goo throughput ranges overlap at 512 and 2,048 tokens in BF16.
+Short sequences are sensitive to host overhead. At 512 tokens, replaying
+Goo’s forward and backward passes as separate CUDA graphs took
+22 and 64 µs, compared with 101 and 283 µs for eager calls.
+The table uses eager execution throughout.
+
+PyTorch selected FlashAttention for BF16 and its memory-efficient
+attention backend for FP32 on these packed views. The generated CUDA
+used TF32 inputs for Goo’s FP32 matrix products. PyTorch’s matmul
+TF32 flag was off. Keep that precision difference in mind when
+comparing the FP32 rows.
+
+### First step and numerical agreement
+
+For one cold BF16 run at 4 × 512, the first optimizer step took
+0.29 s with SDPA, 13.88 s with the previous kernels and
+13.49 s with the new defaults. Of that last time, 11.59 s went
+to four TileLang compile calls. Requesting all three searches took
+24.76 s for the first step with seven compile calls (22.04 s).
+Each process started with an empty TileLang kernel cache.
+Model and optimizer construction preceded the timer.
+
+The table shows the largest differences between the revised kernels
+and PyTorch SDPA over the first three updates at each length. The last
+four columns give relative L2 errors.
+
+| Precision | Absolute loss difference | Gradients | Weights | First moment | Second moment |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BF16 | 0.000153 | 0.467% | 0.0232% | 0.438% | 0.522% |
+| FP32 | 0.0000100 | 0.0546% | 0.00955% | 0.0470% | 0.0281% |
+
+### How to repeat the comparison
+
+- Set `torch.manual_seed(831)`. Use a four-layer transformer with
+  width 128, four heads, feed-forward width 256, vocabulary 256 and
+  context equal to the sequence length. Use the flat loss layout and
+  AdamW at 0.001. BF16 means autocast with FP32 parameters.
+- Draw a `[batch, length + 1]` tensor of random byte IDs on the GPU
+  for each update. Shift the IDs by one to form the targets. After
+  three warm-up steps, reset PyTorch’s peak memory counters and time
+  64 `train_adamw` updates with synchronization at the boundaries.
+  Peak memory is allocated tensor memory including the live model
+  and optimizer. Rotate through the six orders of the three backends.
+- For the separate layer timings, take Q, K and V views of one packed
+  projection and supply a transposed gradient. Time the causal call
+  and `torch.autograd.grad` with CUDA events. Use the median of 128
+  pairs after 12 warm-ups. These timings include gaps between launches.
+  For the graph comparison, capture forward and backward separately
+  after warm-up. Time 64 groups of eight replays per pass.
+- For agreement, restart from identical parameters and compare three
+  updates on the same batches. Check the absolute loss difference and
+  the L2 norm of each difference divided by the reference norm over
+  all parameters. The [regression test](../../tests/fixtures/check_transformer_kernels.py)
+  also checks a partial tile and activation checkpointing.
+
 ## Inspect a kernel
 
 ```sh
@@ -117,10 +234,10 @@ goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 -
 goo tile examples/transformer_kernels --kernel flash_dkv --device b200 --dtype bfloat16 --emit source
 ```
 
-The first command needs only Goo. In the forward TIR, find the
-four key iterations for 97 keys. Each iteration has two `T.gemm`
-operations and two reductions. The temporary score matrix has
-32×32 elements regardless of the sequence lengths.
+The first command needs only Goo. In the forward TIR, the first
+32 queries visit three key tiles. The remaining 15 queries visit all
+four. Each iteration has two `T.gemm` operations and two reductions.
+The temporary score matrix stays at 32×32 elements.
 
 ## Limits and tests
 
@@ -128,12 +245,13 @@ Use FP32, FP16 or BF16 tensors. The Sinkhorn example targets small
 FP32 matrices. CUDA can use TF32 for FP32 matrix inputs. Storage
 rounding and reduction order also affect numerical agreement.
 Available shared memory and register space limit the head width.
-Only `matmul` lists tuning choices. The attention examples omit dropout,
+The attention examples omit dropout,
 padding masks per batch, grouped-query attention and KV caching.
 
 The [integration tests](../../tests/fixtures/check_transformer_kernels.py)
 use independent tensor expressions, test a maximum change between
 key tiles, exercise partial tiles, pitched and unaligned views, and
-check which tensors autograd saves. See the
+check which tensors autograd saves. They also train Byte LM for three
+AdamW steps, including one with activation checkpointing. See the
 [compiler checks](../../docs/compiler.md#check-the-tilelang-backend)
 for the CPU and CUDA commands.

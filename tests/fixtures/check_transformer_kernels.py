@@ -103,6 +103,25 @@ def check_layouts():
       torch.testing.assert_close(ops.add(x, y), x + y)
       assert calls[-1] == (x.data_ptr(), x.stride())
     assert compiler.call_count == 2
+    # A warm plan still checks every tensor, including axes shared with x.
+    expect_error("dimension n", lambda: ops.add(x, y[:, :-1].contiguous()))
+    expect_error("rank", lambda: ops.add(x, y.unsqueeze(0)))
+    expect_error("dtype", lambda: ops.add(x, y.half()))
+    expect_error("gradient", lambda: ops.add(x, y.detach().requires_grad_()))
+    expect_error("strides", lambda: ops.add(x, y[:1].expand_as(y)))
+    expect_error("contiguous", lambda: ops.add(x, y.t().contiguous().t()))
+    assert compiler.call_count == 2 and len(calls) == 3
+
+  # Same pitch and extent, but one view starts four bytes into storage.
+  # Only the aligned rows can use vectorized CUDA transfers.
+  other = sample((35, 32), torch.float32)
+  storage = sample((35, 48), torch.float32)
+  with patch.object(tilelang, "compile", side_effect=observe) as compiler:
+    for offset in (0, 1, 0, 1):
+      view = storage[:, offset:offset + 32]
+      torch.testing.assert_close(ops.add(view, other), view + other)
+      assert calls[-1] == (view.data_ptr(), view.stride())
+    assert compiler.call_count == (2 if device == "cuda" else 1)
   if device == "cuda":
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
@@ -179,6 +198,43 @@ def check_streaming():
       assert tir.count("T.gemm(") == 2 and tir.count("T.reduce(") == 2
 
 
+def check_training():
+  import byte_lm as lm
+
+  assert Path(lm.__file__).parent == module.parent
+  torch.manual_seed(51)
+  config = dict(vocab_size=64, context=65, layers=2, width=64, ff_width=128, heads=2)
+  model = lm.create_transformer(device, config)
+  control = lm.create_transformer(device, config)
+  control.load_state_dict(model.state_dict())
+  lm.set_attention(model, "sdpa", kernel=FlashAttention.apply)
+  lm.set_attention(control, "sdpa")
+  opt = torch.optim.AdamW(model.parameters(), lr=0.001)
+  ref = torch.optim.AdamW(control.parameters(), lr=0.001)
+  ids = torch.randint(64, (2, 66), device=device)
+  batch = ids[:, :-1], ids[:, 1:], device == "cuda"
+
+  def compare(actual, expected, tol):
+    a, b = [torch.cat([t.detach().float().flatten() for t in values]) for values in (actual, expected)]
+    assert (a - b).norm() <= tol * b.norm()
+
+  for step in range(3):
+    # Recompute both layers in backward on the last update.
+    lm.set_activation_checkpointing(model, step == 2)
+    with patch.object(ops, "flash_fwd", wraps=ops.flash_fwd) as launch:
+      loss = lm.train_adamw(model, opt, *batch)
+      assert launch.call_count == (4 if step == 2 else 2)
+    target = lm.train_adamw(control, ref, *batch)
+    torch.testing.assert_close(loss, target, rtol=0, atol=0.002 if device == "cuda" else 1e-5)
+    params = list(model.parameters())
+    expected = list(control.parameters())
+    tol = 0.02 if device == "cuda" else 0.0001
+    compare([p.grad for p in params], [p.grad for p in expected], tol)
+    compare(params, expected, 0.002 if device == "cuda" else 0.0001)
+    for field in ("exp_avg", "exp_avg_sq"):
+      compare([opt.state[p][field] for p in params], [ref.state[p][field] for p in expected], tol)
+
+
 def check_autograd():
   dtype = torch.float16 if device == "cuda" else torch.float32
   packed = sample((1, 47, 3, 2, 32), dtype).requires_grad_()
@@ -217,4 +273,5 @@ check_attention(torch.float16, 47, 63, 32, True)
 check_attention(torch.bfloat16, 33, 65, 64, True)
 check_attention(torch.float16, 71, 17, 37, True, offset=1)
 check_autograd()
+check_training()
 print("Transformer kernels passed", device)

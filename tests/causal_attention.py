@@ -112,6 +112,53 @@ def validate(api):
   exact(original, api.logits(model, ids))
 
 
+def custom_kernel(api):
+  class Kernel(torch.nn.Module):
+    def __init__(self):
+      super().__init__()
+      self.register_buffer("counter", torch.tensor(0))
+
+    def forward(self, q, k, v, causal):
+      assert causal is True and q.shape == k.shape == v.shape
+      assert q.stride(-1) == 1 and not q.is_contiguous()
+      self.counter.add_(1)
+      return functional.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+  model = api.create_transformer(options=dict(layers=2, context=5))
+  ids = torch.randint(256, (2, 5))
+  api.set_attention(model, "sdpa")
+  expected = api.logits(model, ids).detach()
+  keys = tuple(model.state_dict())
+  kernel = Kernel()
+  api.set_attention(model, "sdpa", kernel=kernel)
+  assert tuple(model.state_dict()) == keys
+  with tempfile.TemporaryDirectory(dir=root) as folder:
+    path = str(Path(folder) / "model")
+    api.save_model(model, path)
+    restored = api.load_model(path)
+    assert restored.goo_attention == "sdpa"
+    assert getattr(restored, "goo_attention_kernel", None) is None
+    exact(api.logits(restored, ids).detach(), expected)
+  for mode, bad in [("masked", kernel), ("sdpa", 3)]:
+    try:
+      api.set_attention(model, mode, bad)
+    except ValueError as error:
+      assert "kernel" in str(error)
+    else:
+      raise AssertionError("accepted invalid custom attention")
+
+  api.set_activation_checkpointing(model, True)
+  actual = api.logits(model, ids)
+  exact(actual.detach(), expected)
+  assert kernel.counter.item() == 2
+  # A delayed backward still needs the same function used in forward.
+  api.set_attention(model, "sdpa")
+  actual.square().sum().backward()
+  assert kernel.counter.item() == 4
+  exact(api.logits(model, ids).detach(), expected)
+  assert kernel.counter.item() == 4
+
+
 def interrupted_backward(api):
   model = api.create_transformer(options=dict(layers=2, context=5))
   api.set_attention(model, "sdpa")
@@ -176,6 +223,7 @@ def retained(api, length):
 
 for api in apis:
   validate(api)
+  custom_kernel(api)
   interrupted_backward(api)
   for kernel in [False, True] if native else [False]:
     for bf16 in (False, True):

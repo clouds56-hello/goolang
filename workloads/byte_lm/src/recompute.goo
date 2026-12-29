@@ -27,6 +27,7 @@ fn policy(model: PyObject) -> Option<PyObject> {
 
 fn apply_layer(
   layer: PyObject, state: PyObject, mask: Option<PyObject>, policy: Option<PyObject>,
+  kernel: PyObject,
 ) -> PyObject {
   // A delayed backward pass must call the same layer after the loop ends.
   if let Option::Some(blocked) = mask {
@@ -36,8 +37,8 @@ fn apply_layer(
     return layer(state, src_mask: blocked);
   }
   if let Option::Some(checkpoint) = policy {
-    let apply = PyObject::callback((x: PyObject) => causal_layer(layer, x));
+    let apply = PyObject::callback((x: PyObject) => causal_layer(layer, x, kernel));
     return checkpoint(apply, state, use_reentrant: false);
   }
-  causal_layer(layer, state)
+  causal_layer(layer, state, kernel)
 }

@@ -399,6 +399,51 @@ path when a project relies on custom versions or hooks on those calls.
   chooses the attention backend, which can still use quadratic
   storage. Dense attention still requires quadratic work.
 
+### Train with a Goo attention kernel
+
+Use the [Goo FlashAttention example](../../examples/transformer_kernels)
+with Byte LM's existing packed projection. Build both packages from
+the repository root with [TileLang and PyTorch](../../docs/tilelang.md#try-it)
+in the same Python environment.
+
+```sh
+goo build workloads/byte_lm
+goo build examples/transformer_kernels
+export PYTHONPATH="workloads/byte_lm/build:examples/transformer_kernels/build:examples/transformer_kernels"
+```
+
+Run one update with the [first-order autograd adapter](../../examples/transformer_kernels/autograd_example.py).
+
+```python
+import torch
+import byte_lm as lm
+from autograd_example import FlashAttention
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+config = dict(context=65, layers=2, width=64, heads=2)
+model = lm.create_transformer(device, config)
+lm.set_attention(model, "sdpa", kernel=FlashAttention.apply)
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+ids = torch.randint(256, (2, 66), device=device)
+bf16 = device == "cuda" and torch.cuda.is_bf16_supported()
+loss = lm.train_adamw(model, optimizer, ids[:, :-1], ids[:, 1:], bf16)
+assert loss.isfinite()
+```
+
+The optional callable receives `(query, key, value, True)` for causal
+attention. Each input is a view of shape `[batch, heads, time, head_dim]`.
+Return a tensor of the same shape, dtype and device with a working
+backward pass. Use a stateless operation. The model and optimizer keep
+the original parameters. Activation checkpointing reuses the callable
+from the original forward pass.
+
+Call `lm.set_attention(model, "sdpa")` to restore PyTorch. The override
+applies to full sequences. Incremental decoding with a KV cache still
+uses PyTorch. Saved settings contain `"sdpa"` only. Reattach the callable
+after loading a model to continue with the same kernels. The
+[training comparison](../../examples/transformer_kernels/README.md#byte-lm-measurements)
+includes first-step compilation time, warm latency and memory.
+
 ### Measure attention memory and time
 
 Run these checks in a fresh shell with a release compiler and PyTorch.

@@ -107,12 +107,13 @@ fn hidden_states(model: PyObject, inputs: PyObject) -> PyObject {
     Option::Some(torch::ones(length, length, dtype: torch::bool, device: inputs.device).triu(1))
   };
   let recompute = policy(model);
+  let kernel = py::getattr(model, "goo_attention_kernel", None);
   let mut state = hidden;
   if "layer" in model {
-    state = apply_layer(model["layer"], hidden, mask, recompute);
+    state = apply_layer(model["layer"], hidden, mask, recompute, kernel);
   } else {
     for layer in model["layers"] {
-      state = apply_layer(layer, state, mask, recompute);
+      state = apply_layer(layer, state, mask, recompute, kernel);
     }
   }
   state

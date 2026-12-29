@@ -32,6 +32,9 @@ fn block_binary(t: PyObject, method: str, a: PyObject, b: PyObject) -> PyObject 
     "sub" => a - b,
     "mul" => a * b,
     "div" => t.cast(a, "float32") / t.cast(b, "float32"),
+    // The rounded quotient fits i32, but a + b - 1 may overflow.
+    "ceildiv" => t.cast(t.ceildiv(t.cast(a, "int64"), t.cast(b, "int64")), "int32"),
+    "floordiv" => t.floordiv(a, b),
     "min" => t.min(a, b),
     "max" => t.max(a, b),
     "eq" => t.EQ(a, b),
@@ -104,8 +107,13 @@ impl BlockBuilder {
       "infinity" => t.float32(float("inf")),
       "var" => self.values[node["name"]],
       "load" => self.read(node["name"], self.lanes(node["indices"])),
-      "select" => t.if_then_else(self.value(node["test"]),
-        t.cast(self.value(node["yes"]), "float32"), t.cast(self.value(node["no"]), "float32")),
+      "select" => {
+        let test = self.value(node["test"]);
+        let yes = self.value(node["yes"]);
+        let no = self.value(node["no"]);
+        if bool(node["index"]) { t.if_then_else(test, yes, no) }
+        else { t.if_then_else(test, t.cast(yes, "float32"), t.cast(no, "float32")) }
+      },
       "unary" => {
         let x = self.value(node["arg"]);
         let method = str(node["method"]);
@@ -150,8 +158,15 @@ impl BlockBuilder {
         }
       } else if kind == "pipelined" {
         let axis = op["axis"];
-        let n = block_count(self.dims, axis);
-        let frame = if self.gpu { t.Pipelined(n, num_stages: op["stages"]) } else { t.serial(n) };
+        // Intersect the requested tile interval with the physical axis.
+        // Keep the original index so a suffix reads the correct tile.
+        let n = t.int32(block_count(self.dims, axis));
+        let start = if "start" in op { t.min(n, t.max(0, self.value(op["start"]))) }
+        else { t.int32(0) };
+        let end = if "end" in op { t.max(start, t.min(n, self.value(op["end"]))) }
+        else { n };
+        let frame = if self.gpu { t.Pipelined(start, end, num_stages: op["stages"]) }
+        else { t.serial(start, end) };
         with pos = b.ctx_with(frame) {
           self.values[axis["index"]] = b.bind_immutable(tile_name(axis["index"]), pos);
           self.emit(op["body"]);

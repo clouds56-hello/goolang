@@ -142,22 +142,25 @@ fn block_ir(
 }
 
 fn block_run(
-  cache: PyObject, spec: str, plan: PyObject, x: Tensor, dims: PyObject,
+  cache: PyObject, spec: str, plan: PyObject, x: Tensor, shapes: PyObject,
   dtype: str, flags: PyObject, args: PyObject, aligned: bool, strides: PyObject,
 ) -> PyObject {
+  // Keep each input shape in the key. Flattening to the distinct
+  // dimension names would hide a mismatched axis on a later tensor.
   let key = py::tuple((
-    spec, x.device, py::tuple(dims.values()), dtype,
+    spec, x.device, py::tuple(shapes), dtype,
     py::tuple(flags), aligned, py::tuple(strides.items()),
   ));
   let mut entry = cache.get(key);
   if entry is None {
+    let (dims, rows_aligned) = block_dimensions(plan["layout"]["tensors"], shapes, strides);
     let framework = tile_framework(x);
     let backend = tile_backend();
     let variant = tile_variant(plan, x, framework);
     let outputs = if str(plan["result"]) == "pair" { py::list([-2, -1]) } else { py::list([-1]) };
     let kernels = py::list();
     for schedule in tile_schedules(variant, framework) {
-      let func = block_ir(plan, schedule, framework, dims, dtype, flags, aligned, strides);
+      let func = block_ir(plan, schedule, framework, dims, dtype, flags, aligned && rows_aligned, strides);
       kernels.append(backend.compile(func, target: tile_target(framework), out_idx: outputs));
     }
     let kernel = tile_choose(kernels, args);
@@ -179,20 +182,42 @@ fn block_run(
   kernel(*args)
 }
 
-// Packed QKV projections and transposed head views can be read directly.
-// The storage span must fit the same index type as the logical shape.
-fn block_strides(data: Tensor) -> PyObject {
-  tile_require(bool(data.layout == torch::strided) && int(data.stride(-1)) == 1,
-    "block inputs require a contiguous last axis");
-  let strides = py::tuple(data.stride());
-  let mut span = 1n;
-  for j in 0..i32(data.dim()) {
-    let step = int(strides[j]);
-    tile_require(step > 0 && step <= 2147483647, "expected positive 32-bit tile strides");
-    span = span + (int(data.size(j)) - 1) * step;
+// Rank, shared dimensions and physical spans depend only on sizes and
+// strides. Validate them once for each concrete input layout.
+fn block_dimensions(tensors: PyObject, shapes: PyObject, strides: PyObject) -> (PyObject, bool) {
+  let dims = py::dict();
+  let mut rows_aligned = true;
+  for i in 0..i32(py::len(tensors)) {
+    let axes = tensors[i]["axes"];
+    let shape = shapes[i];
+    let rank = i32(py::len(axes));
+    tile_require(i32(py::len(shape)) == rank, "wrong tensor rank for tile input");
+    tile_require(block_size(shape) <= 2147483647, "tile input exceeds the 32-bit index range");
+    for j in 0..rank {
+      let size = int(shape[j]);
+      let name = axes[j];
+      tile_require(size > 0, "block kernels require nonempty tensor dimensions");
+      if name in dims {
+        tile_require(size == int(dims[name]), f"mismatched tile dimension {str(name)}");
+      } else { dims[name] = size; }
+    }
+    if i in strides {
+      let pitch = strides[i];
+      tile_require(int(pitch[-1]) == 1, "block inputs require a contiguous last axis");
+      // With 16 or more bits per element, multiples of 16 keep every row
+      // 32-byte aligned in packed QKV views. Other views use scalar copies.
+      if int(shape[-1]) % 16 != 0 { rows_aligned = false; }
+      let mut span = 1n;
+      for j in 0..rank {
+        let step = int(pitch[j]);
+        tile_require(step > 0 && step <= 2147483647, "expected positive 32-bit tile strides");
+        if j + 1 < rank && step % 16 != 0 { rows_aligned = false; }
+        span = span + (int(shape[j]) - 1) * step;
+      }
+      tile_require(span <= 2147483647, "tile storage span exceeds the 32-bit index range");
+    }
   }
-  tile_require(span <= 2147483647, "tile storage span exceeds the 32-bit index range");
-  strides
+  (dims, rows_aligned)
 }
 
 fn block_apply(
@@ -217,7 +242,7 @@ fn block_apply(
     "bfloat16"
   };
   let dual = int(forward_ad::_current_level) >= 0;
-  let dims = py::dict();
+  let shapes = py::list();
   let strides = py::dict();
   let args = py::list();
   let mut aligned = true;
@@ -229,22 +254,12 @@ fn block_apply(
     let element = if single { torch::float32 } else { x.dtype };
     tile_require(bool(data.device == location) && bool(data.dtype == element),
       "unexpected dtype or device for tile input");
-    let axes = tensor["axes"];
-    tile_require(int(data.dim()) == int(py::len(axes)), "wrong tensor rank for tile input");
-    tile_require(int(data.numel()) <= 2147483647, "tile input exceeds the 32-bit index range");
-    for j in 0..i32(py::len(axes)) {
-      let size = int(data.size(j));
-      let name = axes[j];
-      tile_require(size > 0, "block kernels require nonempty tensor dimensions");
-      if name in dims {
-        tile_require(size == int(dims[name]), f"mismatched tile dimension {str(name)}");
-      } else { dims[name] = size; }
-    }
+    tile_require(bool(data.layout == torch::strided), "expected a strided tile input");
+    shapes.append(data.shape);
     if !bool(data.is_contiguous()) {
-      strides[i] = block_strides(data);
-      aligned = false;
+      strides[i] = data.stride();
     }
-    if device == "cuda" && int(data.data_ptr()) % 32 != 0 { aligned = false; }
+    if aligned && device == "cuda" && int(data.data_ptr()) % 32 != 0 { aligned = false; }
     if device == "cpu" && dtype == "bfloat16" && !single {
       args.append(data.view(torch::uint16));
     } else { args.append(data); }
@@ -253,14 +268,14 @@ fn block_apply(
   let switches = py::list(flags);
   let mut raw = py::object();
   if device == "cpu" {
-    raw = block_run(cache, spec, plan, x, dims, dtype, switches, args, aligned, strides);
+    raw = block_run(cache, spec, plan, x, shapes, dtype, switches, args, aligned, strides);
   } else {
     let accelerator = py::getattr(torch, device);
     let index = int(location.index);
     let stream = accelerator.current_stream(index);
     for data in inputs { data.record_stream(stream); }
     with accelerator.device(index) {
-      raw = block_run(cache, spec, plan, x, dims, dtype, switches, args, aligned, strides);
+      raw = block_run(cache, spec, plan, x, shapes, dtype, switches, args, aligned, strides);
     }
   }
   let results = if str(plan["result"]) == "pair" { py::list(raw) } else { py::list([raw]) };

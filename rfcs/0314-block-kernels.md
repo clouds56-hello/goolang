@@ -139,14 +139,16 @@ DeepSeek, TileLang and FlashAttention implementations.
   ceiling division. The constant depth is 1 through 4, default 1.
   `tile::serial(count)` performs a positive constant number of
   iterations. Both loops live at launch scope and can contain
-  parallel loops. Every iteration count is positive.
+  parallel loops. A full traversal is nonempty. [Per-block pipeline
+  bounds](0317-pipeline-bounds.md) can narrow it to an empty interval.
 - `tile::parallel` takes one or two scratch extents. Read a matrix
   with the loop indices in order. A vector may broadcast along either
   matching index. Each store must use all parallel indices in order.
   Loop indices and immutable scalar bindings stay in their scope.
   Expressions include arithmetic, numeric comparisons, boolean
   operators, numeric `if` expressions, the row math methods, `exp2`,
-  `tile::min`, `tile::max` and `tile::infinity()`.
+  `tile::min`, `tile::max` and `tile::infinity()`. [RFC 0317](0317-pipeline-bounds.md)
+  defines integer ceiling and floor division and index expressions.
 - `tile::gemm(a, b, acc)` accumulates a matrix product. The optional
   literal `transpose_b: true` reads `b` as `[n, k]`. Both inputs use
   storage precision. The right operand is shared. The accumulator is
@@ -168,6 +170,11 @@ scratch extents can grow to satisfy GEMM alignment and power-of-two
 reductions. Guard logical lanes with the correct identity. Global
 shapes and strides stay unchanged. Bind noncontiguous inputs with
 `T.StridedTensor` and specialize the cache key on their strides.
+Include every input shape so a later mismatch between shared axes
+cannot hit a validated entry. Recheck device, dtype, gradient state
+and pointer alignment at launch. CUDA can use vector transfers for
+packed views whose row starts stay aligned. Use scalar copies when
+a sliced view offsets its address or breaks row alignment.
 Storage rounding, TF32 products and reduction order can change
 numerical results.
 
@@ -221,7 +228,9 @@ overrides. The [tensor tests](../tests/fixtures/check_transformer_kernels.py)
 compare against independent PyTorch expressions for tails, mixed
 output precision, rectangular masks and gradients. They check the
 pointer and strides of a sliced input at the kernel call and follow
-the derivatives through a packed QKV projection.
+the derivatives through a packed QKV projection. Tests alternate
+aligned and misaligned views of the same shape and pitch, and
+check that a warm cache still rejects incompatible inputs.
 
 ```sh
 cargo test --locked --test cli tilelang::
