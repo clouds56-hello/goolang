@@ -1,0 +1,21 @@
+use python::torch;
+use python::torch::{Tensor, nn};
+
+#[python(class)]
+pub type Projection: nn::Module {
+  #[protocol(init)]
+  fn init(self, width: int) {
+    super().__init__();
+    self.proj = nn::Linear(width, width)$nn::Module;
+    self.gain = nn::Parameter(torch::ones(width));
+    self.register_buffer("offset", torch::zeros(width));
+  }
+
+  fn forward(self, x: Tensor) -> Tensor {
+    self.proj(x).tanh() * self.gain + self.offset
+  }
+}
+
+pub fn apply(layer: Projection, x: Tensor) -> Tensor {
+  layer(x)
+}

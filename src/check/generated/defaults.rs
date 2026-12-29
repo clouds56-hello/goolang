@@ -21,7 +21,7 @@ impl Generated {
     id: usize,
   ) -> PythonDefaults {
     let sig = &env.functions[id];
-    if !sig.public || !sig.python_defaults {
+    if !(sig.public || sig.class_method()) || !sig.python_defaults {
       return PythonDefaults::None;
     }
     if let Some(&index) = self.bound_entries.get(&id) {
@@ -230,6 +230,9 @@ impl Generated {
 
 impl Builder<'_, '_> {
   pub(in crate::check) fn bind_inputs(&mut self, id: usize, sig: &Signature<'_>) -> Result<()> {
+    if sig.class_method() {
+      self.python_owner = sig.params[0].python_class().map(ToString::to_string);
+    }
     if !self.generated.bound_entries.contains_key(&id) {
       self.bind_parameters(sig.patterns.iter().copied().zip(&sig.params))?;
       self.bind_bounds(sig);

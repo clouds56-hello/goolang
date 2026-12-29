@@ -288,6 +288,7 @@ pub enum ItemKind {
   Alias(TypeParameters, Type),
   Interface(TypeParameters, Vec<InterfaceMethod>),
   PythonView(PythonView),
+  PythonClass(Type),
   Struct(TypeParameters, Vec<(Ident, Type)>, Option<(Ident, Ident)>),
   Enum {
     params: TypeParameters,

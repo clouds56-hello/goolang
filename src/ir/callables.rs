@@ -122,7 +122,11 @@ pub(crate) fn prepare(program: &Program) -> (Cow<'_, Program>, Inputs) {
     .filter(|(_, f)| f.name.starts_with(ADAPTER))
     .map(|(id, f)| (Ty::function(f.params.clone(), f.result.clone()), id))
     .collect();
-  for f in program.functions.iter().filter(|f| f.public && !f.kernel) {
+  for f in program
+    .functions
+    .iter()
+    .filter(|f| f.python_export() && !f.kernel)
+  {
     for ty in &f.params {
       let ty = payload(ty);
       let Ty::Function(params, result) = ty else {

@@ -79,6 +79,8 @@ mod python_sequences;
 mod python_slices;
 #[path = "cli/python_stubs.rs"]
 mod python_stubs;
+#[path = "cli/python_subclasses.rs"]
+mod python_subclasses;
 #[path = "cli/python_temporaries.rs"]
 mod python_temporaries;
 #[path = "cli/python_types.rs"]

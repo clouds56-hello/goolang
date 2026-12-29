@@ -81,6 +81,7 @@ impl<'p> Builder<'p, '_> {
     if self.vars.contains_key(name.local_key().as_ref())
       || self.env.constant(name).is_some()
       || self.env.scopes.python_name(name).is_some()
+      || self.env.python.class_key(self.env.scopes, name).is_some()
     {
       Lookup::Local
     } else if self.env.overloads(name).is_some() {

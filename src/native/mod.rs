@@ -58,6 +58,7 @@ pub fn check_target(program: &Program) -> Result<(), String> {
 
 pub fn check_tests(program: &Program) -> Result<(), String> {
   check_host()?;
+  extension::check_bindings(program, false)?;
   program.check_standalone(crate::syntax::FunctionTarget::Native)
 }
 

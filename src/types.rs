@@ -42,6 +42,13 @@ pub enum Ty {
   PythonDynamic,
   /// A Python reference with a checked, fully qualified class path.
   PythonClass(TypeName),
+  /// A real Python subclass declared in the current package. The
+  /// binding identifies its class object in each host module.
+  PythonSubclass {
+    name: TypeName,
+    base: TypeName,
+    binding: TypeName,
+  },
   /// A distinct Goo view of an existing Python object. Runtime checks
   /// use the class, while member lookup and overloads use the view name.
   PythonView {
@@ -489,7 +496,7 @@ impl Ty {
       Self::PyObject => write!(f, "PyObject"),
       Self::PythonDynamic => write!(f, "dynamic Python value"),
       Self::PythonClass(path) | Self::PythonTypedDict(path) => write!(f, "{path}"),
-      Self::PythonView { name, .. } => write!(f, "{name}"),
+      Self::PythonView { name, .. } | Self::PythonSubclass { name, .. } => write!(f, "{name}"),
       Self::PythonIterator(item) => write!(f, "collections.abc.Iterator<{}>", item.named(names)),
       Self::PythonIterable(item) => write!(f, "collections.abc.Iterable<{}>", item.named(names)),
       Self::PythonSequence(item) => write!(f, "collections.abc.Sequence<{}>", item.named(names)),

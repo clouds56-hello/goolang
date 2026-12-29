@@ -1,5 +1,8 @@
 //! Python calls, class references and checks at the host boundary.
 
+mod classes;
+pub(super) use classes::check_method_abi;
+pub(super) use classes::infer_class_fields;
 mod interfaces;
 mod literals;
 pub(super) use literals::{Literal, is_container_literal};
@@ -485,7 +488,29 @@ impl Builder<'_, '_> {
     }))
   }
 
+  // Use the declaring class even on a subclass instance. Looking up
+  // type(self) here would recurse when an override calls its parent.
+  pub(super) fn python_super(&mut self, span: Span) -> Result<Value> {
+    let owner = self.python_owner.clone().unwrap();
+    let function = self.python_value(PythonOp::Imported("builtins.super".to_owned()));
+    let class = self.python_value(PythonOp::Imported(owner));
+    // The receiver always occupies the first parameter register. A
+    // block-local binding named self cannot replace that argument.
+    let receiver = PythonArg {
+      reg: 1,
+      ty: Ty::PyObject,
+    };
+    Ok(self.python_value(PythonOp::Call {
+      function: function.reg,
+      args: vec![self.host_argument(class, span)?, receiver],
+      keywords: Vec::new(),
+    }))
+  }
+
   pub(super) fn python_import(&mut self, name: &Ident) -> Option<Value> {
+    if let Some(key) = self.env.python.class_key(self.env.scopes, name) {
+      return Some(self.python_value(PythonOp::Imported(crate::ir::PythonClass::binding(key))));
+    }
     let (path, member) = self.env.scopes.python_name(name)?;
     let value = self.python_value(PythonOp::Imported(path.to_owned()));
     Some(match member {
@@ -939,6 +964,12 @@ impl Builder<'_, '_> {
       .filter(|(_, expr)| !matches!(expr.value, ExprKind::Starred(_)))
       .map(|(name, _)| name);
     crate::resolve::unique(explicit, "named argument")?;
+    if let Site::Method(receiver, name) = site
+      && let Some(probe) = &mut self.generated.result_probe
+      && let Some(id) = self.env.python.method_id(receiver, name)
+    {
+      probe.call(id, &self.env.functions[id], span)?;
+    }
     let signature = match site {
       Site::Name(name) => related::Preview::for_call(self).python_function_signature(
         &function.ty,

@@ -65,6 +65,10 @@ pub struct Signature<'a> {
 }
 
 impl Signature<'_> {
+  pub(crate) fn class_method(&self) -> bool {
+    self.python_method && self.source.implementation().is_some()
+  }
+
   pub(crate) fn omitted_result(&self) -> bool {
     matches!(&self.source.kind, ItemKind::Function { result, .. }
       if matches!(result.value, TypeKind::OmittedResult | TypeKind::ImplicitPython))
@@ -393,6 +397,24 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
         .first()
         .is_some_and(|prev| !item.is_multi() || !prev.is_multi())
     {
+      if let Some(first) = group.first()
+        && matches!(
+          &item.kind,
+          ItemKind::Function {
+            python_method: true,
+            implementation: Some(_),
+            ..
+          }
+        )
+      {
+        return Err(
+          item
+            .name
+            .span
+            .error(format!("duplicate Python method `{name}`"))
+            .previous(first.name.span),
+        );
+      }
       let what = if associated {
         "associated function"
       } else {
@@ -418,7 +440,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       ItemKind::Alias(params, _) => {
         type_arity.insert(name.clone(), params.names.len());
       }
-      ItemKind::PythonView(_) => {
+      ItemKind::PythonView(_) | ItemKind::PythonClass(_) => {
         type_arity.insert(name.clone(), 0);
       }
       ItemKind::Enum { params, .. } => {
@@ -542,7 +564,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
       // one candidate. Only an ordinary free function has a host ABI.
       let exported = match &item.kind {
         ItemKind::Function { multi, .. } => !associated && item.public && !multi,
-        ItemKind::Const(..) => item.public,
+        ItemKind::Const(..) | ItemKind::PythonClass(_) => item.public,
         _ => false,
       };
       if (exported || matches!(item.kind, ItemKind::Function { test: true, .. }))
@@ -607,7 +629,9 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           result,
           body,
         } => {
-          if let Some(implementation) = implementation {
+          if let Some(implementation) = implementation
+            && !python_method
+          {
             env.check_implementation(&item.name, implementation)?;
             if items[0].implementation().unwrap().receiver != implementation.receiver {
               return Err(
@@ -757,7 +781,10 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           signatures.push(signature);
         }
         ItemKind::Macro(..) => return Err(item.name.span.error("unexpanded macro definition")),
-        ItemKind::Alias(..) | ItemKind::Enum { .. } | ItemKind::PythonView(_) => (),
+        ItemKind::Alias(..)
+        | ItemKind::Enum { .. }
+        | ItemKind::PythonView(_)
+        | ItemKind::PythonClass(_) => (),
       }
     }
     signatures.sort_by(|a, b| a.params.cmp(&b.params));
@@ -790,7 +817,11 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
     }
     if !signatures.is_empty() {
       let ids = (env.functions.len()..env.functions.len() + signatures.len()).collect();
-      if associated {
+      if !associated {
+        env.by_name.insert(name.to_owned(), ids);
+      } else if !signatures[0].class_method() {
+        // Python class members use late lookup through the receiver.
+        // Only ordinary impls participate in static method selection.
         let (owner, member) = name.rsplit_once("::").unwrap();
         let receiver = items[0].implementation().unwrap().receiver;
         if receiver {
@@ -807,8 +838,6 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           .entry(owner.to_owned())
           .or_default()
           .insert(member.to_owned(), group);
-      } else {
-        env.by_name.insert(name.to_owned(), ids);
       }
       env.functions.extend(signatures);
     }

@@ -1,0 +1,6 @@
+[package]
+name = "torch_layers"
+version = "0.1.0"
+
+[python]
+requires = ["torch"]

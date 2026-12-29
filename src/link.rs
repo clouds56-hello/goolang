@@ -88,7 +88,7 @@ fn reachable(program: &mut Program) -> (Vec<bool>, Vec<usize>) {
   let mut live = vec![false; program.functions.len()];
   let mut order = Vec::new();
   for (id, function) in program.functions.iter().enumerate() {
-    if function.public || Some(id) == program.entry {
+    if function.python_export() || Some(id) == program.entry {
       live[id] = true;
       order.push(id);
     }
@@ -130,7 +130,7 @@ fn python_imports(function: &mut Function, imports: &mut BTreeSet<String>) {
       include(part, imports);
     }
   }
-  if function.public {
+  if function.python_export() {
     for param in &function.params {
       include(param, imports);
     }
@@ -181,7 +181,17 @@ fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program,
       .function
       .and_then(|id| slots[id].is_none().then_some(ids[id]));
   }
+  for class in program.python_classes.values_mut() {
+    for method in class.methods.values_mut() {
+      *method = ids[*method];
+    }
+  }
+  if let Some(imports) = &mut program.python_imports {
+    imports.retain(|path| !path.starts_with(crate::ir::CLASS_PREFIX));
+    imports.extend(program.python_classes.values().map(|c| c.base.clone()));
+  }
   let linked = Program {
+    python_classes: program.python_classes,
     functions,
     tiles: program.tiles,
     type_requirements: program.type_requirements,
@@ -206,6 +216,10 @@ pub(crate) fn full_arity(program: &Program) -> std::borrow::Cow<'_, Program> {
   }
   let mut program = program.clone();
   for f in &mut program.functions {
+    if f.python_method && !f.public {
+      // The embedded interpreter still calls class methods through Python.
+      continue;
+    }
     f.python_defaults = PythonDefaults::None;
     if f.public {
       f.python_error_formats.clear();

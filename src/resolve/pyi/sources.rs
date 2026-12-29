@@ -5,7 +5,7 @@ mod hierarchy;
 mod typed_dicts;
 
 use super::{
-  Alternative, Callable, Input, Parameter, Passing, Span, Ty, TypeName, TypeSize,
+  Alternative, Callable, Input, Parameter, Passing, Span, Ty, TypeSize,
   reader::{self, Definition, Function, Member, Module},
 };
 use hierarchy::{ClassId, Order};
@@ -46,7 +46,7 @@ fn imported_scalar(path: &str) -> Option<Ty> {
 
 // A declaration containing typing.Self can give two different results
 // for the same Python path. Keep the static receiver in the cache key.
-type Receiver = (String, Option<TypeName>);
+type Receiver = (String, Option<Ty>);
 
 #[derive(Default, Debug)]
 struct Index {
@@ -74,7 +74,7 @@ impl Sources {
       .is_ok_and(|mut index| index.accepts(actual, expected))
   }
 
-  pub fn attribute(&self, path: &str, name: &str, view: Option<&TypeName>) -> Option<Ty> {
+  pub fn attribute(&self, path: &str, name: &str, view: Option<&Ty>) -> Option<Ty> {
     let mut index = self.0.lock().ok()?;
     if index.roots.is_empty() {
       return None;
@@ -88,7 +88,7 @@ impl Sources {
     ty
   }
 
-  pub fn lookup(&self, path: &str, method: Option<&str>, view: Option<&TypeName>) -> Signature {
+  pub fn lookup(&self, path: &str, method: Option<&str>, view: Option<&Ty>) -> Signature {
     let mut index = self.0.lock().ok()?;
     if index.roots.is_empty() {
       return None;
@@ -191,7 +191,7 @@ impl Index {
     false
   }
 
-  fn attribute(&mut self, path: &str, member: &str, view: Option<&TypeName>) -> Option<Ty> {
+  fn attribute(&mut self, path: &str, member: &str, view: Option<&Ty>) -> Option<Ty> {
     let (module, name) = self.definition(path)?;
     let receiver = ClassId::new(&module, &name);
     let (owner, class) = self.member_owner(&receiver, member)?;
@@ -225,12 +225,7 @@ impl Index {
     }
   }
 
-  fn signature(
-    &mut self,
-    path: &str,
-    method: Option<&str>,
-    view: Option<&TypeName>,
-  ) -> Option<Callable> {
+  fn signature(&mut self, path: &str, method: Option<&str>, view: Option<&Ty>) -> Option<Callable> {
     let (module, name) = self.definition(path)?;
     if let Some(result) = self.dict_type(&module, &name) {
       // TypedDict constructors have dict's dynamic arguments. A key
@@ -416,7 +411,7 @@ struct Annotations<'a> {
   index: &'a mut Index,
   module: &'a Module,
   imported: &'a str,
-  view: Option<&'a TypeName>,
+  view: Option<&'a Ty>,
   receiver: Option<&'a ClassId>,
 }
 
@@ -588,10 +583,7 @@ impl Annotations<'_> {
           "typing.Self" | "typing_extensions.Self" | "Self" => {
             self.receiver?;
             match self.view {
-              Some(name) => Ty::PythonView {
-                name: name.clone(),
-                class: self.imported.into(),
-              },
+              Some(ty) => ty.clone(),
               None => Ty::PythonClass(self.imported.into()),
             }
           }

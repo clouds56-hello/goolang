@@ -24,6 +24,7 @@ pub(super) enum Constant {
 
 pub(super) struct Code {
   pub name: String,
+  pub qualified_name: Option<String>,
   pub filename: String,
   pub line: u32,
   pub module: bool,
@@ -146,7 +147,7 @@ impl Writer {
     self.0.resize(self.0.len() + code.locals as usize, 0x20); // CO_FAST_LOCAL
     self.text(&code.filename)?;
     self.text(&code.name)?;
-    self.text(&code.name)?; // Qualified name.
+    self.text(code.qualified_name.as_deref().unwrap_or(&code.name))?;
     self.number(code.line);
     // Each location entry covers up to eight code units. Format 13
     // records a line delta without claiming column information.

@@ -556,7 +556,8 @@ impl Scopes {
               | ItemKind::Interface(..)
               | ItemKind::Enum { .. }
               | ItemKind::Alias(..)
-              | ItemKind::PythonView(_) => DefinitionKind::Type,
+              | ItemKind::PythonView(_)
+              | ItemKind::PythonClass(_) => DefinitionKind::Type,
               ItemKind::Function { multi: true, .. } => DefinitionKind::Overloads,
               ItemKind::Macro(def) => DefinitionKind::Macro {
                 declaration: def.declaration,

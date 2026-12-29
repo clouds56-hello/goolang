@@ -38,6 +38,7 @@ fn recursive(sig: &Signature<'_>, span: Span) -> Diagnostic {
 
 pub(crate) fn infer_signatures(env: &mut Environment<'_>) -> Result<()> {
   let mut defaults = BTreeMap::new();
+  let mut pending = Vec::new();
   for (id, sig) in env.functions.iter_mut().enumerate() {
     if sig.binding.is_some() || !sig.omitted_result() {
       continue;
@@ -52,10 +53,34 @@ pub(crate) fn infer_signatures(env: &mut Environment<'_>) -> Result<()> {
     // No source annotation can denote Never. Keep it private to the
     // probe until the declaration's successful and failing paths agree.
     sig.result = Ty::Never;
+    pending.push(id);
+    if sig.class_method() {
+      env.python.refresh_method(sig);
+    }
   }
+  python::infer_class_fields(env);
+  // An initializer can call a method whose success type itself depends
+  // on a field. Repeat only when a dynamic field gains a known type.
+  // Each initializer field can make that transition at most once.
+  loop {
+    infer_pending(env, &pending, &defaults)?;
+    if !python::infer_class_fields(env) {
+      return Ok(());
+    }
+    for &id in &pending {
+      env.functions[id].result = Ty::Never;
+    }
+  }
+}
+
+fn infer_pending(
+  env: &mut Environment<'_>,
+  pending: &[usize],
+  defaults: &BTreeMap<usize, Ty>,
+) -> Result<()> {
   let mut stack = Vec::new();
   let mut recursive_defaults = Vec::new();
-  for root in 0..env.functions.len() {
+  for &root in pending {
     if env.functions[root].result != Ty::Never {
       continue;
     }
@@ -79,7 +104,10 @@ pub(crate) fn infer_signatures(env: &mut Environment<'_>) -> Result<()> {
         sig.result = ty;
         sig.implicit_python_result = false;
       } else {
-        sig.result = defaults.remove(&id).unwrap();
+        sig.result = defaults[&id].clone();
+      }
+      if sig.class_method() {
+        env.python.refresh_method(sig);
       }
       stack.pop();
     }

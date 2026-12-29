@@ -23,6 +23,7 @@ fn identifier(name: &str) -> bool {
 struct Names {
   used: BTreeSet<String>,
   imports: BTreeMap<String, String>,
+  classes: BTreeMap<String, String>,
 }
 
 impl Names {
@@ -133,6 +134,15 @@ impl Names {
         ));
       }
       Ty::Union(types) => return self.join(types, " | "),
+      Ty::PythonSubclass { name, .. } => {
+        return Ok(
+          self
+            .classes
+            .get(name.as_str())
+            .cloned()
+            .unwrap_or_else(|| self.any()),
+        );
+      }
       Ty::PythonClass(path) | Ty::PythonView { class: path, .. } | Ty::PythonTypedDict(path) => {
         return self.class(path);
       }
@@ -171,9 +181,23 @@ impl Names {
   }
 
   fn function(&mut self, output: &mut String, f: &Function) -> Result<()> {
+    let member = f.class_member().map(|(_, name)| name);
+    let name = member.unwrap_or(&f.name);
+    if !identifier(name) {
+      return Err(format!(
+        "cannot spell method name `{name}` in a Python stub"
+      ));
+    }
     let params = Parameters::with_labels(f, identifier);
     let mut args = Vec::new();
     for (i, (ty, name)) in f.params.iter().zip(params.names).enumerate() {
+      if i == 0 && member.is_some() {
+        args.push("self".into());
+        if params.positional_only == 1 {
+          args.push("/".into());
+        }
+        continue;
+      }
       let annotation = if f.kernel {
         self.any()
       } else {
@@ -193,14 +217,14 @@ impl Names {
     } else {
       self.annotation(f.python_result().0)?
     };
-    if f.python_method {
+    if f.python_method && member.is_none() {
       writeln!(output, "{}", crate::syntax::PYTHON_METHOD_MARKER).unwrap();
     }
-    let line = format!("def {}({}) -> {result}: ...", f.name, args.join(", "));
+    let line = format!("def {name}({}) -> {result}: ...", args.join(", "));
     if args.is_empty() || line.chars().count() <= 100 {
       writeln!(output, "{line}").unwrap();
     } else {
-      writeln!(output, "def {}(", f.name).unwrap();
+      writeln!(output, "def {name}(").unwrap();
       for arg in args {
         writeln!(output, "  {arg},").unwrap();
       }
@@ -222,11 +246,44 @@ pub fn emit_stub(program: &Program) -> Result<String> {
   {
     names.reserve(name)?;
   }
+  let mut classes = Vec::new();
+  for (key, class) in &program.python_classes {
+    if class.public {
+      names.reserve(&class.name)?;
+      names.classes.insert(key.clone(), class.name.clone());
+      classes.push(class);
+    }
+  }
   let mut body = String::new();
   for (name, value) in &program.constants {
     let qualifier = names.qualified("typing", "Final");
     let ty = names.annotation(&value.kind().into())?;
     writeln!(body, "{name}: {qualifier}[{ty}]").unwrap();
+  }
+  for class in classes {
+    if !body.is_empty() {
+      body.push('\n');
+    }
+    let base = names.class(&class.base)?;
+    writeln!(body, "class {}({base}):", class.name).unwrap();
+    for (field, ty) in &class.fields {
+      if !identifier(field) {
+        return Err(format!(
+          "cannot spell field name `{field}` in a Python stub"
+        ));
+      }
+      writeln!(body, "  {field}: {}", names.annotation(ty)?).unwrap();
+    }
+    let mut methods = String::new();
+    for &id in class.methods.values() {
+      names.function(&mut methods, &program.functions[id])?;
+    }
+    for line in methods.lines() {
+      writeln!(body, "  {line}").unwrap();
+    }
+    if methods.is_empty() && class.fields.is_empty() {
+      body.push_str("  ...\n");
+    }
   }
   if !body.is_empty() && !functions.is_empty() {
     body.push('\n');

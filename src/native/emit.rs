@@ -473,7 +473,8 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
     })
   }
   let python_source = program.python_imports.is_some();
-  let (program, callables) = if matches!(mode, Mode::Extension { .. }) {
+  let classes = !program.python_classes.is_empty();
+  let (program, callables) = if classes || matches!(mode, Mode::Extension { .. }) {
     crate::ir::callables::prepare(program)
   } else {
     (std::borrow::Cow::Borrowed(program), Default::default())
@@ -492,7 +493,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
       "#define GOO_PORTABLE_CONTEXTS 1\n"
     });
   }
-  if !callbacks.is_empty() {
+  if classes || !callbacks.is_empty() {
     out.push_str("#define GOO_CALLBACKS 1\n");
   }
   let files = program.uses_host(Host::ReadFile) || program.uses_host(Host::WriteFile);
@@ -542,7 +543,12 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
       &mut conversions,
       &crate::python::dictionaries::types(program, python_source),
     )?;
-    ("py_start(argc, argv); py_imports();", "py_done()")
+    let initialize = if classes {
+      "py_start(argc, argv); py_imports(); define_classes(PyImport_AddModule(\"__main__\"));"
+    } else {
+      "py_start(argc, argv); py_imports();"
+    };
+    (initialize, "py_done()")
   } else {
     if program
       .native_calls()
@@ -557,15 +563,17 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
   if hosted && contexts {
     out.push_str(include_str!("contexts.c"));
   }
-  if !callbacks.is_empty() || matches!(mode, Mode::Extension { .. }) {
+  if classes || !callbacks.is_empty() || matches!(mode, Mode::Extension { .. }) {
     out.push_str(include_str!("guard.c"));
     out.push_str(include_str!("keywords.c"));
   }
   if !callbacks.is_empty() {
     out.push_str(include_str!("callbacks.c"));
   }
-  if let Mode::Extension { ptx, .. } = mode {
+  if classes || matches!(mode, Mode::Extension { .. }) {
     out.push_str(include_str!("extension.c"));
+  }
+  if let Mode::Extension { ptx, .. } = mode {
     if let Some(ptx) = ptx {
       writeln!(out, "static const char device_ptx[] = {};", escape(ptx)).unwrap();
       out.push_str(include_str!("kernels/cuda.c"));
@@ -613,9 +621,14 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
       );
     }
   }
-  if let Mode::Extension { module, .. } = mode {
+  let module = match mode {
+    Mode::Extension { module, .. } => Some(module),
+    _ => None,
+  };
+  if classes || module.is_some() {
     extension::generate(&mut out, &mut conversions, program, module, callables);
-  } else if matches!(mode, Mode::Tests) {
+  }
+  if matches!(mode, Mode::Tests) {
     out.push_str(
       "int main(int argc, char **argv) {\n  require(argc == 2, \"missing test name\");\n",
     );
@@ -634,7 +647,9 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
       .unwrap();
     }
     out.push_str("  trap(\"unknown test\");\n}\n");
-  } else if let Some(id) = program.entry {
+  } else if let Some(id) = program.entry
+    && module.is_none()
+  {
     let inputs = if arguments {
       "process_argc = argc; process_argv = argv; "
     } else {
@@ -645,7 +660,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
       "int main(int argc, char **argv) {{ {inputs}{start} f{id}(0, NULL); return {finish}; }}"
     )
     .unwrap();
-  } else {
+  } else if module.is_none() {
     for (name, value) in &program.constants {
       export(
         &mut out,

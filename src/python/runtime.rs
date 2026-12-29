@@ -31,7 +31,7 @@ impl Builder {
     let exports = program
       .functions
       .iter()
-      .any(|f| f.public && forwards_add(f));
+      .any(|f| f.python_export() && forwards_add(f));
 
     let failed = self.asm.label();
     let rethrow = self.asm.label();

@@ -248,6 +248,16 @@ impl Builder<'_, '_> {
         .qualified_or_value_call(site, hint, span)
         .map(Input::Value);
     };
+    if prefix.is_none() && name.value == "super" && self.python_owner.is_some() {
+      if !args.is_empty() || !labels.is_empty() || !types.is_empty() {
+        return Err(
+          name
+            .span
+            .error("use `super()` without arguments in a Python method"),
+        );
+      }
+      return self.python_super(name.span).map(Input::Value);
+    }
     // Read a qualified Python attribute before its arguments. A qualified
     // call never selects a method on its first argument.
     if prefix.is_none() && matches!(self.env.scopes.python_name(name), Some((_, Some(_)))) {

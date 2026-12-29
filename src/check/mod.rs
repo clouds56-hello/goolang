@@ -169,11 +169,11 @@ fn declarations(
       kernel_options: sig.kernel.unwrap_or_default(),
       params: sig.params.clone(),
       python_defaults: b.generated.python_defaults(env, id),
-      python_method: sig.public && sig.python_method,
+      python_method: sig.class_method() || sig.public && sig.python_method,
       python_error_formats: vec![],
       result_slots: vec![],
       hints: b.hints,
-      parameter_labels: if sig.public && sig.kernel.is_none() {
+      parameter_labels: if (sig.public || sig.class_method()) && sig.kernel.is_none() {
         sig.labels(0)
       } else {
         vec![]
@@ -217,6 +217,7 @@ fn lower(
   let mut unannotated_function = None;
   for function in &mut functions {
     let arity = function.params.len();
+    let python_export = function.python_export();
     for (index, ty) in function
       .params
       .iter_mut()
@@ -227,7 +228,7 @@ fn lower(
         unannotated_function.get_or_insert_with(|| function.name.clone());
         *ty = Ty::PyObject;
       }
-      if function.public
+      if python_export
         && let std::borrow::Cow::Owned(repr) = env.transparent.host_type(ty, function.span)?
       {
         // Host conversion belongs to the export. Keep the nominal Goo
@@ -240,12 +241,16 @@ fn lower(
         }
       }
     }
+    if function.class_member().is_some() {
+      python::check_method_abi(function)?;
+    }
   }
   kernels::validate(&functions)?;
   crate::link::placement::validate(&mut functions)?;
   let mut program = Program {
     functions,
     tiles: module.tiles.clone(),
+    python_classes: env.python.classes.clone(),
     type_requirements: contracts::collect(env, module)?,
     entry: env.entry,
     python_imports: env.scopes.python_imports.clone(),
@@ -299,6 +304,7 @@ struct Builder<'p, 'a> {
   ret: Option<Ty>,
   inferred: Option<Box<returns::Inferred>>,
   handler: Option<Box<Handler>>,
+  python_owner: Option<String>,
   vars: BTreeMap<String, Binding>,
   // Slots are allocated on first use, even through another lambda.
   captures: BTreeMap<String, Reg>,
@@ -324,6 +330,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       ret,
       inferred: None,
       handler: None,
+      python_owner: None,
       vars: BTreeMap::new(),
       captures: BTreeMap::new(),
       tables: Default::default(),

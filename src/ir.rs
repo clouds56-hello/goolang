@@ -17,6 +17,10 @@ pub type Code = Vec<Inst>;
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Program {
   pub functions: Vec<Function>,
+  /// Python types built once at host initialization. Keys are qualified
+  /// Goo declarations. Methods are linked like other host entry points.
+  #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+  pub python_classes: std::collections::BTreeMap<String, PythonClass>,
   /// Target variants use the same checked plan for inspection and JIT compilation.
   #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
   pub tiles: std::collections::BTreeMap<String, crate::tilelang::Kernel>,
@@ -34,6 +38,25 @@ pub struct Program {
   /// becomes unreachable during linking.
   #[serde(skip)]
   pub(crate) unannotated_function: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PythonClass {
+  pub name: String,
+  pub public: bool,
+  pub base: String,
+  pub methods: std::collections::BTreeMap<String, usize>,
+  pub fields: std::collections::BTreeMap<String, Ty>,
+}
+
+// Locally defined classes live in the same per-module slots used by
+// checked Python values. Their keys are never importable package paths.
+pub(crate) const CLASS_PREFIX: &str = "$class:";
+
+impl PythonClass {
+  pub(crate) fn binding(key: &str) -> String {
+    format!("{CLASS_PREFIX}{key}")
+  }
 }
 
 /// Effective collection requirements, using the source type parameter
@@ -100,7 +123,7 @@ impl Program {
     }
     let mut classes = std::collections::BTreeSet::new();
     for f in &self.functions {
-      if f.public {
+      if f.python_export() {
         for ty in &f.params {
           include(ty, &mut classes);
         }
@@ -445,6 +468,19 @@ pub struct Function {
 }
 
 impl Function {
+  /// Bound class methods have a Python ABI without being free exports.
+  pub(crate) fn python_export(&self) -> bool {
+    self.public || self.python_method
+  }
+
+  pub(crate) fn class_member(&self) -> Option<(&str, &str)> {
+    if self.python_method && !self.public {
+      self.name.rsplit_once("::")
+    } else {
+      None
+    }
+  }
+
   // A positional input after a named one forces both into the prefix.
   pub(crate) fn python_positional_only(&self) -> usize {
     if self.parameter_labels.is_empty() {

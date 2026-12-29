@@ -177,6 +177,7 @@ fn guest(program: &Program, target: FunctionTarget, host_ids: &[usize]) -> Optio
   guest.constants.clear();
   guest.type_requirements.clear();
   guest.tiles.clear();
+  guest.python_classes.clear();
   guest.unannotated_function = None;
   guest.python_imports = (target == FunctionTarget::Native).then(Default::default);
   for f in &mut guest.functions {

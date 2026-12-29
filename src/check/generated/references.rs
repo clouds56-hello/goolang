@@ -95,6 +95,7 @@ enum Reference<'a> {
 // contrast, propagation always belongs to the innermost function.
 enum Scan<'a> {
   Names(&'a mut dyn FnMut(Reference<'_>)),
+  Assignments(&'a mut dyn FnMut(&Expr)),
   Propagation(&'a mut Propagation),
 }
 
@@ -113,6 +114,10 @@ impl Scan<'_> {
       found(reference);
     }
   }
+}
+
+pub(in crate::check) fn assignments(body: &Block, mut write: impl FnMut(&Expr)) {
+  block(body, &mut Scan::Assignments(&mut write));
 }
 
 pub(in crate::check) fn body_propagation(body: &Block) -> Propagation {
@@ -161,6 +166,9 @@ fn block(body: &Block, found: &mut Scan<'_>) {
         visit(rhs, found);
       }
       S::AssignAccess(target, _, rhs) => {
+        if let Scan::Assignments(write) = found {
+          write(target);
+        }
         visit(target, found);
         visit(rhs, found);
       }

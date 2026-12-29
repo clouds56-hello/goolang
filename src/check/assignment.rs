@@ -34,7 +34,9 @@ impl Builder<'_, '_> {
             if self.env.protocol_method(owner, "setitem").is_some())
         }
         None => {
-          self.env.scopes.python_name(name).is_some() || self.spreads.contains_key(&name.value)
+          self.env.scopes.python_name(name).is_some()
+            || self.env.python.class_key(self.env.scopes, name).is_some()
+            || self.spreads.contains_key(&name.value)
         }
       };
       if !through_receiver {

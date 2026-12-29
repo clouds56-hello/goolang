@@ -20,7 +20,11 @@ fn supported_input(ty: &Ty) -> bool {
 pub fn check_extension(program: &Program) -> Result<(), String> {
   check_host()?;
   program.check_standalone(crate::syntax::FunctionTarget::Native)?;
-  for f in program.functions.iter().filter(|f| f.public) {
+  check_bindings(program, true)
+}
+
+pub(super) fn check_bindings(program: &Program, extension: bool) -> Result<(), String> {
+  for f in program.functions.iter().filter(|f| exports(f, extension)) {
     for (i, ty) in f.params.iter().enumerate() {
       let callable = matches!(callables::payload(ty), Ty::Function(params, result)
         if !f.kernel && callables::validate(params, result, f.span).is_ok());
@@ -41,6 +45,10 @@ pub fn check_extension(program: &Program) -> Result<(), String> {
     }
   }
   Ok(())
+}
+
+fn exports(f: &Function, extension: bool) -> bool {
+  (extension && f.public) || f.class_member().is_some()
 }
 
 struct Inputs {
@@ -135,11 +143,74 @@ impl Inputs {
   }
 }
 
+// Create the class once per interpreter module. The Python descriptor
+// binds self, while the underlying function retains the interpreter's
+// bindings for nested calls, threads and exception handling.
+fn define_classes(out: &mut String, program: &Program, extension: bool) {
+  let owner = if extension { "module" } else { "imports" };
+  out.push_str(
+    "static void define_classes(PyObject *module) {
+  if (!module) py_error();
+  PyObject *module_name = checked(PyModule_GetNameObject(module));
+",
+  );
+  for (key, class) in &program.python_classes {
+    let name = escape(class.name.as_bytes());
+    let base = escape(class.base.as_bytes());
+    let binding = escape(crate::ir::PythonClass::binding(key).as_bytes());
+    writeln!(
+      out,
+      "  {{
+    PyObject *name = checked(PyUnicode_FromString({name}));
+    PyObject *bases = checked(PyTuple_Pack(1, py_class({base})));
+    PyObject *ns = checked(PyDict_New());
+    if (PyDict_SetItemString(ns, \"__module__\", module_name) < 0) py_error();"
+    )
+    .unwrap();
+    for &id in class.methods.values() {
+      writeln!(
+        out,
+        "    {{
+      PyObject *func = checked(PyCFunction_NewEx(&method_{id}, {owner}, module_name));
+      PyObject *method = checked(PyInstanceMethod_New(func));
+      if (PyDict_SetItemString(ns, method_{id}.ml_name, method) < 0) py_error();
+      drop(method);
+      drop(func);
+    }}"
+      )
+      .unwrap();
+    }
+    writeln!(
+      out,
+      "    PyObject *cls = checked(PyObject_CallFunctionObjArgs(
+      (PyObject *)&PyType_Type, name, bases, ns, NULL));
+    if (PyDict_SetItemString(imports, {binding}, cls) < 0) py_error();"
+    )
+    .unwrap();
+    if class.public {
+      writeln!(
+        out,
+        "    if (PyModule_AddObjectRef(module, {name}, cls) < 0) py_error();"
+      )
+      .unwrap();
+    }
+    out.push_str(
+      "    drop(cls);
+    drop(ns);
+    drop(bases);
+    drop(name);
+  }
+",
+    );
+  }
+  out.push_str("  drop(module_name);\n}\n");
+}
+
 pub(super) fn generate(
   out: &mut String,
   conversions: &mut python::Conversions,
   program: &Program,
-  module: &str,
+  module: Option<&str>,
   callables: callables::Inputs,
 ) {
   let mut inputs = Inputs {
@@ -152,8 +223,10 @@ pub(super) fn generate(
     .functions
     .iter()
     .enumerate()
-    .filter(|(_, f)| f.public)
+    .filter(|(_, f)| exports(f, module.is_some()))
   {
+    let member = f.class_member().map(|(_, name)| name);
+    let name = member.unwrap_or(&f.name);
     let args = f
       .params
       .iter()
@@ -250,7 +323,7 @@ pub(super) fn generate(
       python::keyword_dispatch(
         out,
         &params,
-        &f.name,
+        name,
         "guard",
         "module",
         &format!("call_{id}"),
@@ -261,16 +334,23 @@ pub(super) fn generate(
     let doc = if f.kernel {
       None
     } else {
-      params.text_signature(&f.name)
+      params.text_signature(name)
     }
     .map_or_else(|| "NULL".to_owned(), |s| escape(s.as_bytes()));
-    writeln!(
-      methods,
-      "  {{ {}, (PyCFunction)(void (*)(void))wrap_{id}, METH_VARARGS | METH_KEYWORDS, {doc} }},",
-      escape(f.name.as_bytes())
-    )
-    .unwrap();
+    let definition = format!(
+      "{{ {}, (PyCFunction)(void (*)(void))wrap_{id}, METH_VARARGS | METH_KEYWORDS, {doc} }}",
+      escape(name.as_bytes())
+    );
+    if member.is_some() {
+      writeln!(out, "static PyMethodDef method_{id} = {definition};").unwrap();
+    } else {
+      writeln!(methods, "  {definition},").unwrap();
+    }
   }
+  if !program.python_classes.is_empty() {
+    define_classes(out, program, module.is_some());
+  }
+  let Some(module) = module else { return };
   methods.push_str("  { NULL, NULL, 0, NULL }\n};\n");
   out.push_str(&methods);
   out.push_str("static PyObject *initialize(PyObject *module, PyObject *args) {\n");
@@ -292,6 +372,9 @@ pub(super) fn generate(
       constant(value)
     )
     .unwrap();
+  }
+  if !program.python_classes.is_empty() {
+    out.push_str("  define_classes(module);\n");
   }
   writeln!(
     out,

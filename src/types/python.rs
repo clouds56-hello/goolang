@@ -116,6 +116,7 @@ impl Ty {
   pub(crate) fn python_class(&self) -> Option<&TypeName> {
     match self {
       Self::PythonClass(class) | Self::PythonView { class, .. } => Some(class),
+      Self::PythonSubclass { binding, .. } => Some(binding),
       Self::PythonIterator(_) => Some(&ITERATOR),
       Self::PythonIterable(_) => Some(&ITERABLE),
       Self::PythonSequence(_) => Some(&SEQUENCE),
@@ -127,9 +128,9 @@ impl Ty {
     }
   }
 
-  pub(crate) fn python_view(&self) -> Option<&TypeName> {
+  pub(crate) fn python_declaration(&self) -> Option<&TypeName> {
     match self {
-      Self::PythonView { name, .. } => Some(name),
+      Self::PythonView { name, .. } | Self::PythonSubclass { name, .. } => Some(name),
       _ => None,
     }
   }
@@ -176,7 +177,10 @@ impl Ty {
       Self::PyObject => self.python_class().is_some(),
       Self::Function(inputs, result) => matches!(self, Self::Function(params, output)
         if output == result && Self::callback_inputs(params, inputs)),
-      Self::PythonClass(base) => self.python_class() == Some(base) && self != target,
+      Self::PythonClass(base) => {
+        self.python_class() == Some(base) && self != target
+          || matches!(self, Self::PythonSubclass { base: parent, .. } if parent == base)
+      }
       Self::PythonSequence(item) => matches!(self, Self::PythonList(t) if t == item),
       Self::PythonMapping(k, v) => matches!(self, Self::PythonDict(a, b) if k == a && v == b),
       Self::PythonIterable(item) => self != target && self.python_item() == Some(item),

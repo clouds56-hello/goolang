@@ -68,8 +68,18 @@ impl Environment<'_> {
       let name = item.name.value.as_str();
       let (params, alias) = match &item.kind {
         ItemKind::Alias(params, ty) => (params, Some(ty)),
+        ItemKind::PythonClass(base) => {
+          views.insert(
+            name,
+            (
+              self.scopes.type_name(&item.name),
+              Some(item.public && self.scopes.is_root(item.name.span)),
+            ),
+          );
+          (&no_params, Some(base))
+        }
         ItemKind::PythonView(view) => {
-          views.insert(name, self.scopes.type_name(&item.name));
+          views.insert(name, (self.scopes.type_name(&item.name), None));
           (&no_params, Some(&view.base))
         }
         ItemKind::Struct(params, ..)
@@ -135,15 +145,24 @@ impl Environment<'_> {
                 .error(format!("unused alias parameter `{}`", p.value)),
             );
           }
-          let ty = if let Some(view) = views.remove(name) {
+          let ty = if let Some((view, defines_class)) = views.remove(name) {
             let Ty::PythonClass(class) = ty else {
-              return Err(
-                alias
-                  .span
-                  .error("a Python view requires an imported Python class"),
-              );
+              return Err(alias.span.error(if defines_class.is_some() {
+                "a Python class requires one imported Python base class"
+              } else {
+                "a Python view requires an imported Python class"
+              }));
             };
-            Ty::PythonView { name: view, class }
+            if let Some(public) = defines_class {
+              self.python.define_class(&view, &class, public);
+              Ty::PythonSubclass {
+                name: view,
+                base: class,
+                binding: crate::ir::PythonClass::binding(name).into(),
+              }
+            } else {
+              Ty::PythonView { name: view, class }
+            }
           } else {
             ty
           };

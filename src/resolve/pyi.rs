@@ -1,6 +1,7 @@
 //! Resolve Python declarations after Goo aliases and ordinary imports.
 //! Two files can describe different subsets of a library's interface.
 
+mod classes;
 mod iteration;
 mod overloads;
 mod reader;
@@ -43,14 +44,14 @@ enum Passing {
 
 // A Goo declaration prescribes the caller's type. An annotation
 // describes the object Python expects after crossing the boundary.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) enum Input {
   Goo(Ty),
   Python(Ty),
   Dynamic,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Parameter {
   name: String,
   ty: Input,
@@ -58,13 +59,13 @@ struct Parameter {
   optional: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Alternative {
   params: Option<Vec<Parameter>>,
   result: Ty,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Callable {
   pub name: String,
   params: Option<Vec<Parameter>>,
@@ -105,6 +106,8 @@ struct File {
 
 #[derive(Debug, Default)]
 pub(crate) struct Interfaces {
+  pub(crate) classes: BTreeMap<String, crate::ir::PythonClass>,
+  constructors: BTreeMap<String, Arc<Callable>>,
   views: BTreeMap<TypeName, Members>,
   files: BTreeMap<usize, File>,
   sources: Vec<sources::Sources>,
@@ -152,7 +155,7 @@ impl Interfaces {
         .define(env, stub)?;
     }
     env.python.files = files;
-    Ok(())
+    Self::resolve_classes(env, module)
   }
 
   fn sources(&self, scopes: &Scopes, span: Span) -> Option<&sources::Sources> {
@@ -160,9 +163,11 @@ impl Interfaces {
   }
 
   pub fn accepts(&self, scopes: &Scopes, span: Span, actual: &str, expected: &str) -> bool {
-    self
-      .sources(scopes, span)
-      .is_some_and(|s| s.accepts(actual, expected))
+    let base = self.base_path(actual);
+    base == expected
+      || self
+        .sources(scopes, span)
+        .is_some_and(|s| s.accepts(base, expected))
   }
 
   pub fn function(
@@ -171,6 +176,11 @@ impl Interfaces {
     name: &Ident,
     inferred_result: impl FnOnce(&str) -> Option<Ty>,
   ) -> Option<Arc<Callable>> {
+    if let Some(key) = self.class_key(scopes, name)
+      && let Some(constructor) = self.constructors.get(key)
+    {
+      return Some(constructor.clone());
+    }
     let path = scopes.python_member_path(&name.value, name.span)?;
     let file = self.files.get(&name.span.file);
     if let Some(signature) = file.and_then(|file| file.functions.get(&path)) {
@@ -200,16 +210,24 @@ impl Interfaces {
     }
   }
 
+  // Keep the complete source receiver when looking up typing.Self.
+  // A Goo class and its imported base use different runtime checks.
+  fn source_view(ty: &Ty) -> Option<&Ty> {
+    ty.python_declaration().map(|_| ty)
+  }
+
   // A view travels with the receiver. Declarations on its Python
   // class belong only to the file containing the read or call.
   fn members(&self, ty: &Ty, span: Span) -> impl Iterator<Item = &Members> {
-    let view = ty.python_view().and_then(|name| self.views.get(name));
+    let view = ty
+      .python_declaration()
+      .and_then(|name| self.views.get(name));
     let local = ty.python_class().and_then(|path| {
       self
         .files
         .get(&span.file)?
         .classes
-        .get(path.as_str())
+        .get(self.base_path(path))
         .map(|class| &class.members)
     });
     view.into_iter().chain(local)
@@ -227,9 +245,11 @@ impl Interfaces {
     match self.declared(ty, member) {
       Some(Member::Attribute(ty)) => Some(ty.clone()),
       Some(Member::Method(_)) => None,
-      None => self
-        .sources(scopes, member.span)?
-        .attribute(path, &member.value, ty.python_view()),
+      None => self.sources(scopes, member.span)?.attribute(
+        self.base_path(path),
+        &member.value,
+        Self::source_view(ty),
+      ),
     }
   }
 
@@ -299,7 +319,11 @@ impl Interfaces {
         return None;
       }
     }
-    sources.lookup(path, Some(&member.value), ty.python_view())
+    sources.lookup(
+      self.base_path(path),
+      Some(&member.value),
+      Self::source_view(ty),
+    )
   }
 
   pub fn invoke(&self, scopes: &Scopes, ty: &Ty, span: Span) -> Option<Arc<Callable>> {
@@ -356,7 +380,7 @@ impl Interfaces {
     }
     self
       .sources(scopes, span)?
-      .lookup(path, Some(method), ty.python_view())
+      .lookup(self.base_path(path), Some(method), Self::source_view(ty))
   }
 }
 

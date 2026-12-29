@@ -127,8 +127,9 @@ with a registered layer, hooks, gradients and a subclass that calls
 
 ## Open questions
 
-Defining classes in Goo and implementing Python construction, class
-methods or multiple inheritance in Goo are separate decisions.
+[RFC 0318](0318-python-classes.md) adds Python class construction
+and instance methods declared together in Goo. Class methods and
+multiple inheritance in Goo remain open.
 
 ## Decision and evidence
 

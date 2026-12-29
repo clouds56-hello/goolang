@@ -631,6 +631,80 @@ Python to check the `collections.abc.Sequence` class. A Goo interface
 checks only the declared operations. It can describe objects from
 different classes.
 
+## Define a Python subclass
+
+Use `#[python(class)]` to create a Python class when the compiled
+module is imported. The base can be any imported Python class that
+supports normal subclass construction. For example, save this custom
+PyTorch layer as `layers.goo`.
+
+```rust
+use python::torch::{Tensor, nn};
+
+#[python(class)]
+pub type Projection: nn::Module {
+  #[protocol(init)]
+  fn init(self, width: int) {
+    super().__init__();
+    self.proj = nn::Linear(width, width);
+  }
+
+  fn forward(self, x: Tensor) -> Tensor {
+    self.proj(x).tanh()
+  }
+}
+
+pub fn apply(layer: Projection, x: Tensor) -> Tensor {
+  layer(x)
+}
+```
+
+Run `goo build layers.goo --out-dir build` with a Python environment
+containing PyTorch. Put `build` on `PYTHONPATH`. Use `-t extension` in a
+second directory to build the same API as a native extension.
+
+```python
+import torch
+from layers import Projection, apply
+
+model = Projection(4)
+assert isinstance(model, torch.nn.Module)
+x = torch.randn(2, 4)
+apply(model, x).square().mean().backward()
+assert model.proj.weight.grad is not None
+```
+
+The class body contains Goo instance methods. Put `self` first.
+`#[protocol(init)]` names the initializer, which Python exposes as
+`__init__`. Call the base initializer before registering PyTorch
+children, parameters or buffers. A class without this method inherits
+the Python constructor. Goo checks the constructor arguments when it
+has a signature for them.
+
+`super()` starts lookup after the declaring class in the instance’s
+method resolution order. A Python subclass can inherit the Goo
+initializer and call `super().forward(x)` from an override. Calling
+`layer(x)` in Goo runs Python’s call protocol, including PyTorch’s
+module hooks. Calling `layer.forward(x)` invokes the method directly.
+
+Goo checks a declared class using its actual Python class object.
+[Multiple dispatch](#dispatch-on-python-objects) can distinguish
+it from the base even through a `PyObject` input. Goo infers fields
+from direct assignments in the initializer. Reads see the current
+Python attribute and check known types. Unknown values, `None`
+placeholders and fields assigned more than once in the initializer
+remain dynamic. If a replacement should work across module types, use
+`self.proj = nn::Linear(width, width)$nn::Module;`.
+`goo build layers.goo -t pyi --out-dir build` writes the class,
+inferred fields and method signatures into `layers.pyi`.
+
+Use a [named view](#give-a-python-object-a-named-view) to describe
+an object that already exists. Use a [method export](#move-one-method-from-a-python-class)
+if Python owns the class definition. To train a complete layer with
+a child, parameter and buffer, see the [PyTorch example](../examples/torch_layers/README.md).
+[RFC 0318](../rfcs/0318-python-classes.md) covers the restrictions on
+bases and methods.
+
 ## Move one method from a Python class
 
 Keep the class, constructor and base classes in Python. Put the body

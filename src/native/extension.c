@@ -1,3 +1,4 @@
+#ifdef GOO_EXTENSION
 // A thread may execute distinct modules concurrently. Each module owns
 // its imports, while the GC and the error boundary are thread-local.
 
@@ -21,6 +22,14 @@ static PyObject *guard(PyObject *module, PyObject *args, PyCFunction body) {
   return guard_call(state->bindings, module, args, body);
 }
 
+#else
+// In an executable the descriptor holds the bindings directly, just
+// like an embedded callback. A Python thread may reenter this code.
+static PyObject *guard(PyObject *bindings, PyObject *args, PyCFunction body) {
+  return guard_call(bindings, bindings, args, body);
+}
+#endif
+
 static void expect_type(int ok, const char *type, PyObject *arg) {
   if (!ok) {
     PyErr_Format(PyExc_TypeError, "expected %s, received %.200s", type, Py_TYPE(arg)->tp_name);
@@ -38,6 +47,7 @@ static W input_callable(W adapter, PyObject *arg) {
   return closure;
 }
 
+#ifdef GOO_EXTENSION
 static int module_traverse(PyObject *module, visitproc visit, void *arg) {
   ModuleState *state = PyModule_GetState(module);
   Py_VISIT(state->bindings);
@@ -73,3 +83,4 @@ static int module_exec(PyObject *module) {
   Py_DECREF(result);
   return 0;
 }
+#endif

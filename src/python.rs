@@ -241,17 +241,26 @@ fn emit_module(
     if fallible[id] && as_value[id] {
       module.define_result_adapter(function, id)?;
     }
-    if function.public || program.entry == Some(id) {
+    if function.python_export() || program.entry == Some(id) {
       inputs.prepare(&mut module, &function.params)?;
-      let public = wrapper(function, &internal, &module, &inputs, &fallible);
+      let mut public = wrapper(function, &internal, &module, &inputs, &fallible);
+      let slot = if let Some((owner, member)) = function.class_member() {
+        let class = owner.rsplit("::").next().unwrap();
+        public.code.name = member.to_owned();
+        public.code.qualified_name = Some(format!("{class}.{member}"));
+        format!("$method.{id}")
+      } else {
+        function.name.clone()
+      };
       module.link_python_results(&public)?;
       module.define_with_defaults(
-        &function.name,
+        &slot,
         public.finish()?,
         function.python_defaults.len() as u32,
       );
     }
   }
+  module.define_python_classes(program);
   if program.entry.is_some() || tests.is_some() {
     module.load_name("__name__");
     module.text("__main__");
@@ -400,6 +409,7 @@ impl Builder {
       asm,
       code: Code {
         name: name.to_owned(),
+        qualified_name: None,
         filename: "<goolang>".into(),
         line: 1,
         module,
@@ -461,6 +471,31 @@ impl Builder {
     load(self);
     if !first {
       self.asm.op(PushNull, 0);
+    }
+  }
+
+  // Ordinary Python functions in the type namespace are descriptors.
+  // Reading one on an instance binds self and preserves overrides.
+  fn define_python_classes(&mut self, program: &Program) {
+    for (key, class) in &program.python_classes {
+      self.callable(|m| m.load_name("$type"));
+      self.text(&class.name);
+      self.load_name(&format!("$python.{}", class.base));
+      self.asm.op(BuildTuple, 1);
+      self.text("__module__");
+      self.load_name("__name__");
+      for (member, id) in &class.methods {
+        self.text(member);
+        self.load_name(&format!("$method.{id}"));
+      }
+      self.asm.op(BuildMap, class.methods.len() as u32 + 1);
+      self.asm.op(Call, 3);
+      let slot = format!("$python.{}", crate::ir::PythonClass::binding(key));
+      self.store_name(&slot);
+      if class.public {
+        self.load_name(&slot);
+        self.store_name(&class.name);
+      }
     }
   }
 

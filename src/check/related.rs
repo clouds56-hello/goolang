@@ -756,7 +756,14 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     if let Some(field) = self.builder.spreads.get(&name.value) {
       return Some(field.value.ty.clone());
     }
-    if self.builder.env.scopes.python_name(name).is_some() {
+    if self.builder.env.scopes.python_name(name).is_some()
+      || self
+        .builder
+        .env
+        .python
+        .class_key(self.builder.env.scopes, name)
+        .is_some()
+    {
       return Some(Ty::PyObject);
     }
     Some(self.builder.env.constant(name)?.kind().into())

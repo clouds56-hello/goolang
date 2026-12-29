@@ -1,0 +1,21 @@
+use layers::Projection;
+use python::torch;
+use python::torch::optim;
+
+fn main() {
+  torch::manual_seed(7);
+  let model = Projection(width: 4);
+  let optimizer = optim::SGD(model.parameters(), lr: 0.1);
+  let x = torch::ones([2, 4]);
+
+  optimizer.zero_grad();
+  let loss = model(x).square().mean();
+  loss.backward();
+  optimizer.step();
+
+  with torch::no_grad() {
+    let before = loss.item()$float;
+    let after = model(x).square().mean().item()$float;
+    println(f"Loss {before:.6f} -> {after:.6f}");
+  }
+}

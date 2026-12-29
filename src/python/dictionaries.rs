@@ -19,7 +19,7 @@ pub(crate) fn types(program: &Program, python_source: bool) -> BTreeSet<Ty> {
   // Attaching a Python callable adapter to an otherwise portable module
   // must not change the representation of unrelated public signatures.
   if python_source {
-    for f in program.functions.iter().filter(|f| f.public) {
+    for f in program.functions.iter().filter(|f| f.python_export()) {
       for ty in &f.params {
         include(ty, &mut types);
       }

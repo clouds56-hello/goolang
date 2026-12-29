@@ -8,7 +8,7 @@ pub(in crate::check) fn python_errors(env: &Environment<'_>, program: &mut Progr
   let callbacks = program.python_callbacks();
   let mut requests = BTreeMap::new();
   for (id, f) in program.functions.iter().enumerate() {
-    if (f.public || Some(id) == program.entry || callbacks.contains(&id))
+    if (f.python_export() || Some(id) == program.entry || callbacks.contains(&id))
       && let Some((_, error)) = f.result.result_parts()
     {
       request(&mut requests, id, error);

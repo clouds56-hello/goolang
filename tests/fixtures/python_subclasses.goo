@@ -1,0 +1,70 @@
+use python::builtins::object;
+use python::collections::UserList;
+use python::PyObject;
+
+// Both the type and constructor are visible before the declaration.
+pub fn make(start: int) -> Counter { Counter(value: start) }
+pub fn call(counter: Counter, n: int) -> int { counter.add(step: n) }
+pub fn count(counter: Counter) -> int { counter.value }
+pub fn checked(counter: Counter, n: int?) -> int { counter.next(n) }
+pub fn counter_class() -> PyObject { Counter }
+
+multi fn label(x: object) -> str { "base" }
+multi fn label(x: Counter) -> str { "counter" }
+
+pub fn classify(value: PyObject) -> str { label(value) }
+pub fn as_base(counter: Counter) -> object { counter }
+pub fn hidden() -> object { Hidden() }
+
+#[python(class)]
+pub type Counter: object {
+  fn add(self, step: int = 1) -> int {
+    self.value = self.value + step;
+    self.value
+  }
+
+  fn reset(self, to: int = self.value) {
+    self.value = to;
+  }
+
+  fn parent(self) -> str {
+    let self = 12;
+    super().label()$str
+  }
+
+  fn next(self, n: int?) {
+    self.value + n!
+  }
+
+  fn ensure(self, n: int) -> Result<int, str> {
+    if n < 0n { return Result::Err("negative step"); }
+    Result::Ok(self.add(n))
+  }
+
+  #[protocol(init)]
+  fn init(self, value: int = 0) {
+    super().__init__();
+    self.value = value;
+  }
+}
+
+#[python(class)]
+pub type Bag: UserList {}
+
+#[python(class)]
+pub type Choice: object {
+  #[protocol(init)]
+  fn init(self, use_text: bool) {
+    self.value = 1n;
+    if use_text { self.value = "one"; }
+    self.cached = None;
+  }
+
+  fn read(self) -> PyObject { self.value }
+  fn cache(self) -> PyObject { self.cached }
+}
+
+#[python(class)]
+type Hidden: object {
+  fn reveal(self, x) { x }
+}

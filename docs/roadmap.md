@@ -22,6 +22,10 @@ more experience migrating Python projects.
 
 ## What comes next
 
+[Goo-defined layers](../examples/torch_layers/README.md) can already
+use PyTorch autograd for ordinary tensor operations. A custom backward
+pass for a Goo kernel needs a separate design.
+
 The [Byte LM measurements](../examples/transformer_kernels/README.md#byte-lm-measurements)
 show where launch overhead and kernel time matter. Use that example
 to decide how Goo should expose first-order PyTorch autograd. Start
@@ -51,6 +55,7 @@ same seed gave different results. Hardware tests stay optional.
 | Move a function into Goo | [Start without annotations](python.md#start-without-annotations) and [compile an extension](python.md#compile-a-python-extension) | Existing Python callers keep working with the same values and exceptions |
 | Install a Goo component | [Build a wheel](python.md#install-a-compiled-module) | A fresh Python environment runs the original client without the source package |
 | Work with a library that keeps a callable | [Callbacks](python.md#pass-a-goo-callback-to-python) and a [gradient hook](../workloads/byte_lm/README.md#scale-a-parameter-gradient) | The hook remains usable after its creator returns and can be removed |
+| Define a PyTorch layer | [Goo subclass of `nn.Module`](../examples/torch_layers/README.md) | Match gradients and an optimizer step, run hooks and restore the state into a Python subclass |
 | Consume a PyTorch loader | [Typed predictor batches](../workloads/byte_predictor/README.md#consume-a-pytorch-dataloader) | The sampler controls order, tensor identity and gradients survive, and workers import the compiled collator |
 | Read mixed data | [Tensor inputs, file names and optional labels](../workloads/byte_predictor/README.md#read-mixed-batches-with-typeddict) | Keep the original batch and pass only the requested fields to the model |
 | Prepare batches | [Packed byte windows](../workloads/byte_lm/README.md#prepare-token-ids-from-bytes) and [seeded shuffling](../workloads/byte_lm/README.md#shuffle-windows-while-streaming) | Repeated runs preserve row order, shifted labels and partial batches |
