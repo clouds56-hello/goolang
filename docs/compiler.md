@@ -28,7 +28,10 @@ Wasm functions using the installed host. Native functions require a bundle.
 
 For local execution, `build.rs` builds the [Wasm host](../wasm_host/src/extension.rs)
 independently of the native archive. It embeds a PyO3 extension using
-the stable CPython 3.12 ABI on Linux, macOS, Windows and selected BSDs.
+the stable CPython 3.12 ABI on Linux, macOS, Windows and selected BSDs
+when the Rust target can build a shared library. A static-only compiler
+target such as `x86_64-unknown-linux-musl` uses the
+[installed host](python.md#distribute-python-and-wasm) for execution.
 The compiler and the runtime share the same Rust
 definitions for the signatures. Wasmi caches the compiled Wasm module.
 The host copies out each result and resets the Goo heap before reusing

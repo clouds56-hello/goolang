@@ -3269,8 +3269,11 @@ installing interpreter. For example, `--python-version 3.13` produces
 When a [reachable function selects native](targets.md#choose-a-backend-for-one-function),
 `goo wheel` includes the local libraries beside the bytecode. The
 `1mixed` build tag distinguishes this platform wheel from a whole-module
-extension. Install it on a compatible Linux system with the matching
-CPython version. The [classifier example](../examples/mixed_pipeline)
+extension. A mixed wheel with Wasm includes a private Wasmi host when
+the compiler bundles one. Otherwise it depends on the
+[installed host](#distribute-python-and-wasm). Install the wheel on a
+compatible Linux system with the matching CPython version.
+The [classifier example](../examples/mixed_pipeline)
 shows a Python caller.
 
 Use `-t extension` for a [compiled extension](#compile-a-python-extension)

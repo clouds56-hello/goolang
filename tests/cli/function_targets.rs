@@ -5,7 +5,7 @@ use goolang::{Package, python};
 use serde_json::Value;
 
 const GUIDE: &str = include_str!("../../rfcs/0315-function-targets.md");
-#[cfg(bundled_native_runtime)]
+#[cfg(all(bundled_native_runtime, bundled_wasm_host))]
 const FIXTURE: &str = include_str!("../fixtures/function_targets.goo");
 
 #[test]
@@ -124,7 +124,10 @@ fn keep_placement_on_the_same_declaration_at_each_stage() {
       &["check", "pipeline.goo", "-t", "extension"],
       "--target python",
     );
+    #[cfg(bundled_wasm_host)]
     assert_eq!(success(root, &["run", "pipeline.goo"]), "42\n");
+  } else {
+    fails(root, &["check", "pipeline.goo"], "the native target");
   }
 }
 
@@ -162,7 +165,7 @@ fn standalone_backends_accept_their_own_functions_and_drop_unreachable_ones() {
   );
 }
 
-#[cfg(bundled_native_runtime)]
+#[cfg(all(bundled_native_runtime, bundled_wasm_host))]
 #[test]
 fn mixed_tests_callbacks_default_arguments_and_python_imports() {
   let dir = tempdir().unwrap();
@@ -223,7 +226,7 @@ fn mixed_tests_callbacks_default_arguments_and_python_imports() {
   );
 }
 
-#[cfg(bundled_native_runtime)]
+#[cfg(all(bundled_native_runtime, bundled_wasm_host))]
 #[test]
 fn libraries_are_required_siblings_of_the_requested_output() {
   let dir = tempdir().unwrap();
@@ -262,7 +265,7 @@ fn libraries_are_required_siblings_of_the_requested_output() {
   }
 }
 
-#[cfg(bundled_native_runtime)]
+#[cfg(all(bundled_native_runtime, bundled_wasm_host))]
 #[test]
 fn modules_and_packages_can_have_the_same_guest_export_names() {
   let tmp = tempdir().unwrap();

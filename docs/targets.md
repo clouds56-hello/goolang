@@ -93,8 +93,9 @@ Only the native step in this example needs Goo's native backend. Remove
 `#[target(native)]` from `score` to run it on CPython and keep `classify`
 in Wasm. That version requires neither Clang nor Python development headers.
 
-`goo build pipeline.goo -o model.pyc` writes these files for the original
-example. Only reachable functions contribute libraries.
+With a bundled Wasmi host, `goo build pipeline.goo -o model.pyc` writes
+these files for the original example. Only reachable functions contribute
+libraries.
 
 | File | Contents |
 | --- | --- |
@@ -105,10 +106,11 @@ example. Only reachable functions contribute libraries.
 Keep these files together for local use. The loader looks beside the
 bytecode, independently of the working directory. A missing library is
 an import error. Local builds for Python and Wasm use `.wasm.pyd` on
-Windows and `.wasm.so` on Linux and macOS. Goo supplies the Wasmi host
-for local runs on these systems. A compiler built without an embedded
-host uses the installed `goo-wasm-host` package. Ordinary Python and
-TileLang builds with no native or Wasm functions still produce a single `.pyc`.
+Windows and `.wasm.so` on Linux and macOS. A compiler built without an
+embedded host omits that file and uses the
+[installed `goo-wasm-host` package](python.md#distribute-python-and-wasm).
+Python and TileLang builds with no native or Wasm functions still
+produce a single `.pyc`.
 
 For distribution, [`goo wheel`](python.md#distribute-python-and-wasm)
 can put the Python code and Wasm in one platform-independent wheel.

@@ -72,18 +72,23 @@ pub fn square(value: float) -> float { value * value }
     }
     let output = success(root, &args);
     let file = output.trim().strip_prefix("built ").unwrap();
-    assert!(file.starts_with("my wheels/") && file.ends_with(".whl"));
+    assert_eq!(Path::new(file).parent(), Some(Path::new("my wheels")));
+    assert!(file.ends_with(".whl"));
     let bytes = fs::read(root.join(file)).unwrap();
     if let Some(first) = previous {
       assert!(first == bytes, "rebuilding {target} changed the wheel");
     }
     previous = Some(bytes);
+    let mut expected = requirements.to_vec();
+    if target == "mixed" && !cfg!(bundled_wasm_host) {
+      expected.insert(1, goo_wasm_host::REQUIREMENT);
+    }
     let result = Command::new(goolang::python::interpreter())
       .current_dir(root)
       .args(["-I", "-S"])
       .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/wheel_contents.py"))
       .args([file, "Wheel__Demo", target])
-      .args(requirements)
+      .args(expected)
       .output()
       .unwrap();
     assert!(
@@ -101,7 +106,7 @@ fn bytecode_wheels_are_reproducible_and_self_contained() {
 
 #[cfg(local_native_wheel)]
 #[test]
-fn mixed_wheels_include_native_dependencies_and_the_wasm_host() {
+fn mixed_wheels_include_native_dependencies_and_select_the_wasm_host() {
   contents("mixed");
 }
 

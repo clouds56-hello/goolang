@@ -44,7 +44,8 @@ goo wheel examples/mixed_pipeline
 ```
 
 Install the wheel or add `examples/mixed_pipeline/build` to the module
-search path. Keep the two companion libraries alongside the bytecode.
+search path. Keep the emitted libraries alongside the bytecode. If your
+compiler omits `.wasm.so`, [install the Wasm host](../../docs/python.md#distribute-python-and-wasm).
 
 ```python
 import torch

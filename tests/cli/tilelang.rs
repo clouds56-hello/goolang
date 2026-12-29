@@ -477,11 +477,18 @@ fn one_source_module_can_mix_four_backends() {
     assert!(ir.contains(&format!("\"target\": \"{target}\"")));
   }
   success(root, &["build", MIXED, "-o", "model.pyc"]);
-  for file in ["model.pyc", "model.pyc.native.so", "model.pyc.wasm.so"] {
+  for file in ["model.pyc", "model.pyc.native.so"] {
     assert!(root.join(file).is_file());
   }
-  let result = success(root, &["test", MIXED]);
-  assert!(result.contains("1 passed, 0 failed"));
+  assert_eq!(
+    root.join("model.pyc.wasm.so").is_file(),
+    cfg!(bundled_wasm_host)
+  );
+  #[cfg(bundled_wasm_host)]
+  {
+    let result = success(root, &["test", MIXED]);
+    assert!(result.contains("1 passed, 0 failed"));
+  }
 }
 
 #[cfg(bundled_native_runtime)]

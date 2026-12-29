@@ -78,6 +78,8 @@ the device calculation. Use `goo tile` to inspect its schedule separately.
   Merge this pin with the ordinary Python requirements. Reject a
   conflict or a dependency on the package itself. A wheel with native
   code carries local libraries, a platform tag and a `1mixed` build tag.
+  When the Rust target cannot build a shared Wasm host, both local runs
+  and mixed wheels with Wasm use the installed host.
 
 ## Alternatives and costs
 
@@ -122,3 +124,10 @@ run the classifier against PyTorch on CPU and CUDA.
 The [distribution tests](../tests/cli/wasm_distribution.rs) cover a
 portable wheel, host requirements, and dead native code. The same
 [client](../tests/fixtures/wasm_distribution.py) can run on either byte order.
+
+For CPython 3.13 the fixture produced byte-for-byte identical application
+wheels on Linux x86-64 (glibc and static musl), Linux s390x under QEMU
+and Windows x64 under Wine. The client exercised numeric values, UTF-8,
+byte strings, nested containers and recovery after a trap. The s390x
+mixed wheel ran with both private libraries. The static musl compiler
+used the installed Wasmi host for local runs and mixed wheels.

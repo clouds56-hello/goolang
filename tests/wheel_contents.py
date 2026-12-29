@@ -28,8 +28,11 @@ else:
 info = f"{name}-{version}.dist-info"
 payload = module + (".so" if target in ("extension", "cuda") else ".pyc")
 files = [payload]
+needs_host = any(item.startswith("goo-wasm-host==") for item in requirements)
 if target == "mixed":
-  files.extend([payload + ".native.so", payload + ".wasm.so"])
+  files.append(payload + ".native.so")
+  if not needs_host:
+    files.append(payload + ".wasm.so")
 with zipfile.ZipFile(path) as archive:
   assert archive.namelist() == [
     *files, f"{info}/METADATA", f"{info}/WHEEL", f"{info}/RECORD",
@@ -64,6 +67,13 @@ with zipfile.ZipFile(path) as archive:
     archive.extract(file, "installed")
 
 sys.path.insert(0, "installed")
+if needs_host:
+  try:
+    import Wheel__Demo
+  except ModuleNotFoundError as error:
+    assert error.name == "_goo_wasm"
+    sys.exit(0)
+  raise AssertionError("private Wasm host unexpectedly available")
 import Wheel__Demo
 assert Wheel__Demo.answer() == 42
 assert Wheel__Demo.square(-2.5) == 6.25

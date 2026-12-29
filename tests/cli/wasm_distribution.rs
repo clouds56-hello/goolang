@@ -98,11 +98,20 @@ fn portable_wheel_contains_the_guest_and_declares_one_host_requirement() {
   assert!(!missing.status.success());
   assert!(String::from_utf8_lossy(&missing.stderr).contains("No module named '_goo_wasm'"));
 
+  let local = python::bundle_for(&program, version).unwrap();
+  #[cfg(not(bundled_wasm_host))]
+  {
+    assert_eq!(local.bytecode, pyc);
+    assert!(local.companions.is_empty());
+    assert_eq!(local.requirements, [goo_wasm_host::REQUIREMENT]);
+    without_toolchain(root, &["build", "-o", "local.pyc"]);
+    assert_eq!(fs::read(root.join("local.pyc")).unwrap(), pyc);
+  }
+
   // Install just the local engine under its public import name. No
   // platform-specific sidecar is present next to the wheel's bytecode.
   #[cfg(bundled_wasm_host)]
   {
-    let local = python::bundle_for(&program, version).unwrap();
     assert!(local.requirements.is_empty());
     assert_eq!(local.companions.len(), 1);
     let (suffix, bytes) = &local.companions[0];

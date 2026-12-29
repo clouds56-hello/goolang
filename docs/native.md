@@ -1,6 +1,12 @@
 # Compile to native machine code
 
 Use `-t native` on Linux with Clang and a system linker.
+The native backend currently links ELF libraries with a linker version
+script. This platform requirement also applies to reachable
+`#[target(native)]` functions in a Python module. The
+[Python and Wasm combination](targets.md#choose-a-backend-for-one-function)
+can run independently of this toolchain.
+
 The compiler ships the Goo runtime. A portable Goo executable can run on a
 compatible host with its usual system libraries and no Goo installation,
 Python interpreter or WebAssembly engine.

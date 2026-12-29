@@ -12,12 +12,33 @@ use std::{
 // compiler can still emit portable bytecode without a local interpreter.
 fn build_wasm_host(cargo: &OsStr, output: &Path, flags: &str, target: &str, os: &str) {
   println!("cargo:rustc-check-cfg=cfg(bundled_wasm_host)");
-  let (library, suffix) = match os {
-    "windows" => ("goo_wasm_host.dll", ".wasm.pyd"),
-    "macos" => ("libgoo_wasm_host.dylib", ".wasm.so"),
-    "linux" | "freebsd" | "openbsd" | "netbsd" | "dragonfly" => ("libgoo_wasm_host.so", ".wasm.so"),
+  let suffix = match os {
+    "windows" => ".wasm.pyd",
+    "linux" | "macos" | "freebsd" | "openbsd" | "netbsd" | "dragonfly" => ".wasm.so",
     _ => return,
   };
+  // A static target (e.g. Linux musl) can produce a working compiler
+  // without supporting shared libraries. Ask rustc for the actual name.
+  let probe = Command::new(env::var_os("RUSTC").unwrap())
+    .args([
+      "--print=file-names",
+      "--crate-name=goo_wasm_host",
+      "--crate-type=cdylib",
+      "--target",
+      target,
+      "-",
+    ])
+    .output()
+    .expect("failed to query Wasm host library support");
+  assert!(
+    probe.status.success(),
+    "could not query shared library support for {target}: {}",
+    String::from_utf8_lossy(&probe.stderr)
+  );
+  let library = std::str::from_utf8(&probe.stdout).unwrap().trim();
+  if library.is_empty() {
+    return;
+  }
   let mut command = Command::new(cargo);
   command
     .args([
