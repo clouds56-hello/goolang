@@ -1,0 +1,126 @@
+use python::torch::Tensor;
+use flash::flash_delta;
+
+// Reconstruct probabilities from the saved log-sum-exp. The two grids
+// give each gradient tile exactly one writer, without atomic updates.
+pub fn flash_bwd(
+  q: Tensor, k: Tensor, v: Tensor, out: Tensor, lse: Tensor,
+  grad: Tensor, scale: float, causal: bool,
+) -> (Tensor, Tensor, Tensor) {
+  let delta = flash_delta(out, grad);
+  let dq = flash_dq(q, k, v, grad, lse, delta, scale, causal);
+  let (dk, dv) = flash_dkv(q, k, v, grad, lse, delta, scale, causal);
+  (dq, dk, dv)
+}
+
+// Keep one query tile resident and accumulate dQ across key tiles.
+#[kernel(tile)]
+pub fn flash_dq(
+  q: Tensor, k: Tensor, v: Tensor, grad: Tensor,
+  lse: Tensor, delta: Tensor, scale: float, causal: bool,
+) -> Tensor {
+  let (batch, heads, m, dim) = q.shape;
+  let (batch, heads, n, dim) = k.shape;
+  let (batch, heads, n, dim) = v.shape;
+  let (batch, heads, m, dim) = grad.shape;
+  let (batch, heads, m) = tile::shape::<f32>(lse);
+  let (batch, heads, m) = tile::shape::<f32>(delta);
+  let size = 32;
+  let dq = tile::empty_like(q);
+  with grid = tile::kernel(tile::ceildiv(m, size), heads, batch, threads: 64) {
+    let (bq, h, b) = grid;
+    let query = tile::alloc_shared([size, dim]);
+    let dy = tile::alloc_shared([size, dim]);
+    let key = tile::alloc_shared([size, dim]);
+    let value = tile::alloc_shared([size, dim]);
+    let scores = tile::alloc_fragment::<f32>([size, size]);
+    let dp = tile::alloc_fragment::<f32>([size, size]);
+    let ds = tile::alloc_shared([size, size]);
+    let logs = tile::alloc_fragment::<f32>([size]);
+    let dots = tile::alloc_fragment::<f32>([size]);
+    let acc = tile::alloc_fragment::<f32>([size, dim]);
+    tile::copy(q[b, h, bq * size, 0], query);
+    tile::copy(grad[b, h, bq * size, 0], dy);
+    tile::copy(lse[b, h, bq * size], logs);
+    tile::copy(delta[b, h, bq * size], dots);
+    tile::clear(acc);
+    for bk in tile::pipelined(tile::ceildiv(n, size), stages: 1) {
+      tile::copy(k[b, h, bk * size, 0], key);
+      tile::copy(v[b, h, bk * size, 0], value);
+      tile::clear(scores);
+      tile::clear(dp);
+      tile::gemm(query, key, scores, transpose_b: true);
+      tile::gemm(dy, value, dp, transpose_b: true);
+      for (i, j) in tile::parallel(size, size) {
+        let qi = bq * size + i;
+        let kj = bk * size + j;
+        let keep = qi < m && kj < n && (!causal || kj <= qi + n - m);
+        let p = if keep { (scores[i, j] * scale - logs[i]).exp() } else { 0.0 };
+        ds[i, j] = p * (dp[i, j] - dots[i]) * scale;
+      }
+      tile::gemm(ds, key, acc);
+    }
+    tile::copy(acc, dq[b, h, bq * size, 0]);
+  }
+  dq
+}
+
+// Reverse the product to form transposed scores directly. One key
+// tile accumulates both dK and dV while sweeping the queries.
+#[kernel(tile)]
+pub fn flash_dkv(
+  q: Tensor, k: Tensor, v: Tensor, grad: Tensor,
+  lse: Tensor, delta: Tensor, scale: float, causal: bool,
+) -> (Tensor, Tensor) {
+  let (batch, heads, m, dim) = q.shape;
+  let (batch, heads, n, dim) = k.shape;
+  let (batch, heads, n, dim) = v.shape;
+  let (batch, heads, m, dim) = grad.shape;
+  let (batch, heads, m) = tile::shape::<f32>(lse);
+  let (batch, heads, m) = tile::shape::<f32>(delta);
+  let size = 32;
+  let dk = tile::empty_like(k);
+  let dv = tile::empty_like(v);
+  with grid = tile::kernel(tile::ceildiv(n, size), heads, batch, threads: 64) {
+    let (bk, h, b) = grid;
+    let key = tile::alloc_shared([size, dim]);
+    let value = tile::alloc_shared([size, dim]);
+    let query = tile::alloc_shared([size, dim]);
+    let dy = tile::alloc_shared([size, dim]);
+    let logs = tile::alloc_fragment::<f32>([size]);
+    let dots = tile::alloc_fragment::<f32>([size]);
+    let scores = tile::alloc_fragment::<f32>([size, size]);
+    let dp = tile::alloc_fragment::<f32>([size, size]);
+    let probs = tile::alloc_shared([size, size]);
+    let ds = tile::alloc_shared([size, size]);
+    let acc_k = tile::alloc_fragment::<f32>([size, dim]);
+    let acc_v = tile::alloc_fragment::<f32>([size, dim]);
+    tile::copy(k[b, h, bk * size, 0], key);
+    tile::copy(v[b, h, bk * size, 0], value);
+    tile::clear(acc_k);
+    tile::clear(acc_v);
+    for bq in tile::pipelined(tile::ceildiv(m, size), stages: 1) {
+      tile::copy(q[b, h, bq * size, 0], query);
+      tile::copy(grad[b, h, bq * size, 0], dy);
+      tile::copy(lse[b, h, bq * size], logs);
+      tile::copy(delta[b, h, bq * size], dots);
+      tile::clear(scores);
+      tile::clear(dp);
+      tile::gemm(key, query, scores, transpose_b: true);
+      tile::gemm(value, dy, dp, transpose_b: true);
+      for (i, j) in tile::parallel(size, size) {
+        let qi = bq * size + j;
+        let kj = bk * size + i;
+        let keep = qi < m && kj < n && (!causal || kj <= qi + n - m);
+        let p = if keep { (scores[i, j] * scale - logs[j]).exp() } else { 0.0 };
+        probs[i, j] = p;
+        ds[i, j] = p * (dp[i, j] - dots[j]) * scale;
+      }
+      tile::gemm(probs, dy, acc_v);
+      tile::gemm(ds, query, acc_k);
+    }
+    tile::copy(acc_k, dk[b, h, bk * size, 0]);
+    tile::copy(acc_v, dv[b, h, bk * size, 0]);
+  }
+  (dk, dv)
+}

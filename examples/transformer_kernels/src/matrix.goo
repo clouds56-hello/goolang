@@ -1,0 +1,46 @@
+// TileLang's elementwise addition example, with a two-dimensional grid.
+#[kernel(tile)]
+pub fn add(a: Tensor, b: Tensor) -> Tensor {
+  let (m, n) = a.shape;
+  let (m, n) = b.shape;
+  let size = 32;
+  let out = tile::empty_like(a);
+  with grid = tile::kernel(tile::ceildiv(n, size), tile::ceildiv(m, size)) {
+    let (bx, by) = grid;
+    let x = tile::alloc_fragment::<f32>([size, size]);
+    let y = tile::alloc_fragment::<f32>([size, size]);
+    tile::copy(a[by * size, bx * size], x);
+    tile::copy(b[by * size, bx * size], y);
+    for (i, j) in tile::parallel(size, size) {
+      x[i, j] = x[i, j] + y[i, j];
+    }
+    tile::copy(x, out[by * size, bx * size]);
+  }
+  out
+}
+
+// A [m, k] times B [k, n]. Stage the next inputs while the block
+// accumulates a single output tile.
+#[kernel(tile)]
+pub fn matmul(a: Tensor, b: Tensor) -> Tensor {
+  let (m, k) = a.shape;
+  let (k, n) = b.shape;
+  let bm = 32;
+  let bn = 64;
+  let bk = 32;
+  let out = tile::empty([m, n]);
+  with grid = tile::kernel(tile::ceildiv(n, bn), tile::ceildiv(m, bm), threads: 64) {
+    let (bx, by) = grid;
+    let lhs = tile::alloc_shared([bm, bk]);
+    let rhs = tile::alloc_shared([bk, bn]);
+    let acc = tile::alloc_fragment::<f32>([bm, bn]);
+    tile::clear(acc);
+    for p in tile::pipelined(tile::ceildiv(k, bk), stages: 2) {
+      tile::copy(a[by * bm, p * bk], lhs);
+      tile::copy(b[p * bk, bx * bn], rhs);
+      tile::gemm(lhs, rhs, acc);
+    }
+    tile::copy(acc, out[by * bm, bx * bn]);
+  }
+  out
+}

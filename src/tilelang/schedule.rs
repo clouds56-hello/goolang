@@ -134,43 +134,29 @@ struct Builder {
 }
 
 impl Schedule {
-  pub(super) fn check(
-    signature: &Signature,
-    body: &Block,
-    options: Options,
-  ) -> Result<(Layout, Self)> {
-    let (statements, tail) = match (&body.tail, body.stmts.split_last()) {
-      (Some(tail), _) => (&body.stmts[..], tail.as_ref()),
-      (None, Some((last, rest))) if let StmtKind::Return(Some(value)) = &last.value => {
-        (rest, value)
-      }
-      _ => return Err(body.span.error("return the newly allocated output tensor")),
+  pub(super) fn check(signature: &Signature, launch: &Launch<'_>) -> Result<(Layout, Self)> {
+    let Launch {
+      setup,
+      grid,
+      row,
+      body: block,
+      tail,
+      threads,
+    } = *launch;
+    let [count] = grid else {
+      return Err(row.span.error("expected one row axis"));
     };
-    let Some((launch, setup)) = statements.split_last() else {
-      return Err(
-        body
-          .span
-          .error("expected `with row = tile::kernel(m) { ... }`"),
-      );
-    };
-    let StmtKind::With(expr, Some(row), block) = &launch.value else {
-      return Err(
-        launch
-          .span
-          .error("expected `with row = tile::kernel(m) { ... }` before the result"),
-      );
-    };
-    let mut b = Builder::new(signature);
-    let (grid, width) = b.setup(setup, expr.span)?;
+    let mut b = Builder::new(signature, row.span)?;
+    let (grid, width) = b.setup(setup, row.span)?;
     let output = b.output.ok_or_else(|| {
-      expr
+      row
         .span
         .error("allocate the output before entering `tile::kernel`")
     })?;
     if b.lookup(tail)? != Local::Buffer(Buffer::Output) {
       return Err(tail.span.error("return the newly allocated output tensor"));
     }
-    let threads = b.launch(expr, options)?;
+    b.index(count, Index::Rows, "row count for the grid")?;
     b.define(row, Local::Index(Index::Row))?;
     b.block(block)?;
     if !b.initialized.contains(&Buffer::Output) {
@@ -200,24 +186,6 @@ fn shape_error(span: Span) -> Diagnostic {
   span.error("bind the dimensions once with `let (m, n) = x.shape;`")
 }
 
-// The parser represents an unimported namespace as a type path and a
-// file module as a qualified name. Tile intrinsics have one spelling.
-fn intrinsic(expr: &Expr) -> Option<(&str, CallSite<'_>)> {
-  let call = expr.value.call_site()?;
-  let name = match &call.callee.value {
-    ExprKind::Variant(path, member) if path.name.value == "tile" && path.args.is_empty() => {
-      &member.value
-    }
-    ExprKind::Var(name) => name.value.strip_prefix("tile::")?,
-    _ => return None,
-  };
-  Some((name, call))
-}
-
-fn plain(call: &CallSite<'_>) -> bool {
-  call.types.is_empty() && call.named.is_empty()
-}
-
 fn f32_buffer(call: &CallSite<'_>) -> bool {
   matches!(call.types, [ty] if matches!(&ty.value, TypeKind::Named(n, args) if n == "f32" && args.is_empty()))
     && call.named.is_empty()
@@ -225,7 +193,7 @@ fn f32_buffer(call: &CallSite<'_>) -> bool {
 }
 
 impl Builder {
-  fn new(signature: &Signature) -> Self {
+  fn new(signature: &Signature, span: Span) -> Result<Self> {
     let mut b = Self::default();
     let mut scalars = 0;
     for (name, input) in &signature.parameters {
@@ -235,6 +203,7 @@ impl Builder {
           b.inputs.push(None);
           Local::Buffer(Buffer::Input(slot))
         }
+        Input::Bool => return Err(span.error("boolean parameters require a block grid")),
         Input::Float => {
           scalars += 1;
           Local::Scalar(scalars - 1)
@@ -242,7 +211,7 @@ impl Builder {
       };
       b.names.insert(name.clone(), local);
     }
-    b
+    Ok(b)
   }
 
   fn setup(&mut self, setup: &[Stmt], launch: Span) -> Result<(String, String)> {
@@ -361,42 +330,6 @@ impl Builder {
     }
     self.inputs[slot] = Some(shape);
     Ok(())
-  }
-
-  fn launch(&self, expr: &Expr, options: Options) -> Result<Option<u16>> {
-    let error = || {
-      expr
-        .span
-        .error("expected `tile::kernel(m)` or `tile::kernel(m, threads: 128)`")
-    };
-    let Some(("kernel", call)) = intrinsic(expr) else {
-      return Err(error());
-    };
-    let [grid] = call.positional else {
-      return Err(error());
-    };
-    self.index(grid, Index::Rows, "row count for the grid")?;
-    if !call.types.is_empty() {
-      return Err(error());
-    }
-    match call.named {
-      [] => Ok(None),
-      [(key, value)] if key.value == "threads" => {
-        if options.framework.is_some_and(|f| f != Framework::Cuda) {
-          return Err(key.span.error("only CUDA launches can specify `threads`"));
-        }
-        if let ExprKind::Int(n @ (32 | 64 | 128 | 256 | 512 | 1024)) = value.value {
-          Ok(Some(n as u16))
-        } else {
-          Err(
-            value
-              .span
-              .error("expected a power of two from 32 through 1024 for `threads`"),
-          )
-        }
-      }
-      _ => Err(error()),
-    }
   }
 
   fn bind(&mut self, name: &Ident, ty: Option<&Type>, init: &Expr) -> Result<()> {

@@ -1,0 +1,76 @@
+use python::math;
+use python::torch;
+use python::torch::cuda;
+use python::torch::nn::functional;
+use python::torch::Tensor;
+use std::env::var;
+use matrix::matmul;
+use matrix::add;
+use deepseek::gemm_nt;
+use deepseek::swiglu;
+use deepseek::swiglu_bwd;
+use deepseek::mhc_sinkhorn;
+use flash::flash_fwd;
+use flash_backward::flash_bwd;
+
+fn close(actual: Tensor, expected: Tensor) {
+  torch::testing.assert_close(actual.float(), expected.float(), atol: 0.004, rtol: 0.01);
+}
+
+fn main() {
+  let available = if bool(cuda::is_available()) { "cuda" } else { "cpu" };
+  let device = var("GOO_DEVICE").unwrap_or(available);
+  let dtype = if device == "cuda" { torch::float16 } else { torch::float32 };
+  torch::manual_seed(17);
+
+  let x = torch::randn([33, 39], device: device, dtype: dtype)$Tensor;
+  let w = torch::randn([39, 51], device: device, dtype: dtype)$Tensor;
+  let up = torch::randn_like(x)$Tensor;
+  close(add(x, up), x + up);
+  let product = x.float().matmul(w.float())$Tensor;
+  close(matmul(x, w), product);
+  close(gemm_nt(x, w.t().contiguous()$Tensor), product);
+
+  let grad = torch::randn_like(x)$Tensor;
+  let gate_ref = x.float().detach().requires_grad_(true);
+  let up_ref = up.float().detach().requires_grad_(true);
+  let expected = functional::silu(gate_ref) * up_ref;
+  expected.backward(grad.float());
+  let (dg, du) = swiglu_bwd(x, up, grad);
+  close(swiglu(x, up), expected$Tensor);
+  close(dg, gate_ref.grad$Tensor);
+  close(du, up_ref.grad$Tensor);
+  let scores = torch::zeros([5, 4, 4], device: device)$Tensor;
+  close(mhc_sinkhorn(scores, 0.000001), torch::full_like(scores, 0.25)$Tensor);
+  println(f"Matrix products, addition, SwiGLU and Sinkhorn passed on {device}");
+
+  let q = torch::randn([1, 2, 47, 32], device: device, dtype: dtype)$Tensor;
+  let k = torch::randn_like(q)$Tensor;
+  let v = torch::randn_like(q)$Tensor;
+  let dy = torch::randn_like(q)$Tensor;
+  let scale = 1.0 / float(math::sqrt(32.0));
+  let (out, lse) = flash_fwd(q, k, v, scale, true);
+  let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, dy, scale, true);
+
+  let qr = q.float().detach().requires_grad_(true);
+  let kr = k.float().detach().requires_grad_(true);
+  let vr = v.float().detach().requires_grad_(true);
+  let reference = functional::scaled_dot_product_attention(qr, kr, vr, is_causal: true);
+  reference.backward(dy.float());
+  close(out, reference$Tensor);
+  close(dq, qr.grad$Tensor);
+  close(dk, kr.grad$Tensor);
+  close(dv, vr.grad$Tensor);
+  println(f"FlashAttention forward and dQ, dK, dV matched PyTorch on {device}");
+}
+
+#[test]
+fn masked_rows() {
+  let q = torch::ones([1, 1, 3, 16])$Tensor;
+  let k = torch::ones([1, 1, 1, 16])$Tensor;
+  let (out, lse) = flash_fwd(q, k, k, 0.25, true);
+  let expected = torch::zeros_like(q);
+  expected[.., .., 2, ..] = 1.0;
+  torch::testing.assert_close(out, expected);
+  torch::testing.assert_close(lse, torch::tensor([[[float("-inf"), float("-inf"), 4.0]]]));
+}

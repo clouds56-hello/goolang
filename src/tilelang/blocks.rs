@@ -1,0 +1,562 @@
+//! Multidimensional grids use the physical tensor axes. Each global
+//! transfer starts at the origin of a tile. Matching an index to its
+//! grid axis proves coverage even when the final tile is only partial.
+use super::*;
+use std::collections::BTreeSet;
+
+mod expressions;
+mod operations;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(super) struct Layout {
+  pub tensors: Vec<Tensor>,
+  pub outputs: Vec<Tensor>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(super) struct Tensor {
+  pub axes: Vec<String>,
+  pub f32: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+enum Extent {
+  Fixed(u32),
+  Dim(String),
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct AxisCount {
+  index: String,
+  axis: String,
+  step: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct Scratch {
+  name: String,
+  shape: Vec<Extent>,
+  f32: bool,
+  shared: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct Region {
+  name: String,
+  // A missing index denotes the origin of an axis copied in full.
+  offsets: Vec<Option<AxisCount>>,
+}
+
+// Only a symbolic extent covering a full physical axis may grow. A
+// fixed tile's size also determines the stride of neighboring writes.
+#[derive(Clone, Debug, Default, Serialize)]
+struct Alignment {
+  multiple: u32,
+  power_of_two: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct Schedule {
+  grid: Vec<AxisCount>,
+  threads: u16,
+  alignment: BTreeMap<String, Alignment>,
+  outputs: Vec<String>,
+  scratch: Vec<Scratch>,
+  body: Vec<Op>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Op {
+  Clear {
+    to: String,
+  },
+  Fill {
+    to: String,
+    value: Value,
+  },
+  Copy {
+    from: Region,
+    to: Region,
+  },
+  Gemm {
+    a: String,
+    b: String,
+    acc: String,
+    transpose_b: bool,
+  },
+  Reduce {
+    method: &'static str,
+    from: String,
+    to: String,
+    dim: usize,
+  },
+  Parallel {
+    indices: Vec<String>,
+    shape: Vec<Extent>,
+    body: Vec<Op>,
+  },
+  Serial {
+    index: String,
+    count: u32,
+    body: Vec<Op>,
+  },
+  Pipelined {
+    axis: AxisCount,
+    stages: u8,
+    body: Vec<Op>,
+  },
+  Bind {
+    name: String,
+    value: Value,
+  },
+  Store {
+    to: String,
+    indices: Vec<String>,
+    value: Value,
+  },
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Value {
+  Infinity,
+  Int {
+    value: i32,
+  },
+  Float {
+    value: f32,
+  },
+  Bool {
+    value: bool,
+  },
+  Var {
+    name: String,
+  },
+  Load {
+    name: String,
+    indices: Vec<String>,
+  },
+  Unary {
+    method: &'static str,
+    arg: Box<Value>,
+  },
+  Binary {
+    method: &'static str,
+    lhs: Box<Value>,
+    rhs: Box<Value>,
+  },
+  Select {
+    test: Box<Value>,
+    yes: Box<Value>,
+    no: Box<Value>,
+  },
+}
+
+#[derive(Clone, Debug)]
+enum Binding {
+  Input(Option<Tensor>),
+  Output(Tensor),
+  Dimension,
+  Constant(u32),
+  Scratch(usize),
+  Block(AxisCount),
+  Lane(usize, Extent),
+  Scalar { boolean: bool },
+  Grid,
+}
+
+#[derive(Default)]
+struct Checker {
+  threads: u16,
+  alignment: BTreeMap<String, Alignment>,
+  names: BTreeMap<String, Binding>,
+  initialized: BTreeSet<String>,
+  grid: Vec<AxisCount>,
+  scratch: Vec<Scratch>,
+}
+
+fn ident(expr: &Expr) -> Result<&Ident> {
+  match &expr.value {
+    ExprKind::Var(name) => Ok(name),
+    _ => Err(expr.span.error("expected a tile binding")),
+  }
+}
+
+fn bindings(pattern: &Pattern) -> Result<Vec<&Ident>> {
+  match &pattern.value {
+    PatternKind::Tuple(parts) => parts.iter().map(binding).collect(),
+    _ => Ok(vec![binding(pattern)?]),
+  }
+}
+
+fn float32(call: &CallSite<'_>, span: Span) -> Result<bool> {
+  match call.types {
+    [] => Ok(false),
+    [ty] if matches!(&ty.value, TypeKind::Named(n, args) if n == "f32" && args.is_empty()) => {
+      Ok(true)
+    }
+    _ => Err(span.error("omit the storage type or specify `::<f32>`")),
+  }
+}
+
+impl Schedule {
+  pub(super) fn check(signature: &Signature, launch: &Launch<'_>) -> Result<(Layout, Self)> {
+    let mut c = Checker {
+      threads: launch.threads.unwrap_or(128),
+      ..Checker::default()
+    };
+    for (name, input) in &signature.parameters {
+      let var = match input {
+        Input::Tensor => Binding::Input(None),
+        _ => Binding::Scalar {
+          boolean: *input == Input::Bool,
+        },
+      };
+      c.names.insert(name.clone(), var);
+    }
+    for stmt in launch.setup {
+      c.setup(stmt)?;
+    }
+    let mut tensors = Vec::new();
+    for (name, _) in &signature.parameters {
+      match &c.names[name] {
+        Binding::Input(Some(tensor)) => tensors.push(tensor.clone()),
+        Binding::Input(None) => {
+          return Err(launch.row.span.error(format!(
+            "bind the physical shape of `{name}` before the launch"
+          )));
+        }
+        _ => (),
+      }
+    }
+    if tensors.iter().all(|t| t.f32) {
+      return Err(
+        launch
+          .row
+          .span
+          .error("bind at least one input with `tensor.shape` to supply the storage dtype"),
+      );
+    }
+    let mut outputs = Vec::new();
+    let mut names = Vec::new();
+    let results = match (&launch.tail.value, signature.result) {
+      (ExprKind::Tuple(parts), Output::Pair) if parts.len() == 2 => &parts[..],
+      (_, Output::Tensor) => std::slice::from_ref(launch.tail),
+      _ => {
+        return Err(
+          launch
+            .tail
+            .span
+            .error("return the two newly allocated output tensors"),
+        );
+      }
+    };
+    for expr in results {
+      let name = ident(expr)?;
+      let Some(Binding::Output(tensor)) = c.names.get(&name.value) else {
+        return Err(expr.span.error("return the newly allocated tile outputs"));
+      };
+      if names.contains(&name.value) {
+        return Err(expr.span.error("return distinct tile outputs"));
+      }
+      names.push(name.value.clone());
+      outputs.push(tensor.clone());
+    }
+    if names.len()
+      != c
+        .names
+        .values()
+        .filter(|v| matches!(v, Binding::Output(_)))
+        .count()
+    {
+      return Err(
+        launch
+          .tail
+          .span
+          .error("return every allocated output exactly once"),
+      );
+    }
+    let stmts = c.bind_grid(launch)?;
+    let mut body = Vec::new();
+    for stmt in stmts {
+      if let StmtKind::Let {
+        pattern,
+        init,
+        ty: None,
+      } = &stmt.value
+        && let Some((kind @ ("alloc_shared" | "alloc_fragment"), call)) = intrinsic(init)
+      {
+        if !body.is_empty() {
+          return Err(
+            stmt
+              .span
+              .error("allocate all scratch buffers before the first operation"),
+          );
+        }
+        c.alloc(binding(pattern)?, kind, call, init.span)?;
+      } else {
+        body.push(c.operation(stmt, false)?);
+      }
+    }
+    if launch.body.tail.is_some() {
+      return Err(
+        launch
+          .body
+          .span
+          .error("a tile launch cannot return a value"),
+      );
+    }
+    for name in &names {
+      if !c.initialized.contains(name) {
+        return Err(
+          launch
+            .tail
+            .span
+            .error(format!("the tile kernel never writes `{name}`")),
+        );
+      }
+    }
+    Ok((
+      Layout { tensors, outputs },
+      Self {
+        grid: c.grid,
+        threads: c.threads,
+        alignment: c.alignment,
+        outputs: names,
+        scratch: c.scratch,
+        body,
+      },
+    ))
+  }
+}
+
+impl Checker {
+  fn define(&mut self, name: &Ident, binding: Binding) -> Result<()> {
+    if self.names.insert(name.value.clone(), binding).is_some() {
+      return Err(
+        name
+          .span
+          .error(format!("expected a fresh binding, found `{}`", name.value)),
+      );
+    }
+    Ok(())
+  }
+
+  fn extent(&self, expr: &Expr) -> Result<Extent> {
+    match &expr.value {
+      ExprKind::Int(n @ 1..=2147483647) => return Ok(Extent::Fixed(*n as u32)),
+      ExprKind::Var(name) => match self.names.get(&name.value) {
+        Some(Binding::Dimension) => return Ok(Extent::Dim(name.value.clone())),
+        Some(Binding::Constant(n)) => return Ok(Extent::Fixed(*n)),
+        _ => (),
+      },
+      _ => (),
+    }
+    Err(
+      expr
+        .span
+        .error("expected a positive tile size or a bound tensor dimension"),
+    )
+  }
+
+  fn fixed(&self, expr: &Expr) -> Result<u32> {
+    match self.extent(expr)? {
+      Extent::Fixed(n) => Ok(n),
+      _ => Err(expr.span.error("expected a constant tile size")),
+    }
+  }
+
+  fn dimension(&self, expr: &Expr) -> Result<String> {
+    match self.extent(expr)? {
+      Extent::Dim(name) => Ok(name),
+      _ => Err(expr.span.error("expected a tensor dimension")),
+    }
+  }
+
+  fn setup(&mut self, stmt: &Stmt) -> Result<()> {
+    let StmtKind::Let {
+      pattern,
+      ty: None,
+      init,
+    } = &stmt.value
+    else {
+      return Err(
+        stmt
+          .span
+          .error("bind shapes, tile sizes and outputs before the launch"),
+      );
+    };
+    if let PatternKind::Tuple(_) = &pattern.value {
+      let (input, f32) = match &init.value {
+        ExprKind::Field(base, field) if field.value == "shape" => (ident(base)?, false),
+        _ if let Some(("shape", call)) = intrinsic(init)
+          && call.positional.len() == 1
+          && call.named.is_empty() =>
+        {
+          (ident(&call.positional[0])?, float32(&call, init.span)?)
+        }
+        _ => {
+          return Err(
+            init
+              .span
+              .error("bind input axes with `let (m, k) = a.shape;`"),
+          );
+        }
+      };
+      let mut axes = Vec::new();
+      for name in bindings(pattern)? {
+        // Repeated dimensions are equality constraints on physical shapes.
+        if !matches!(self.names.get(&name.value), Some(Binding::Dimension)) {
+          self.define(name, Binding::Dimension)?;
+        }
+        axes.push(name.value.clone());
+      }
+      if !(1..=4).contains(&axes.len()) {
+        return Err(
+          pattern
+            .span
+            .error("a block kernel supports one to four tensor axes"),
+        );
+      }
+      let Some(input @ Binding::Input(None)) = self.names.get_mut(&input.value) else {
+        return Err(input.span.error("bind each input tensor shape once"));
+      };
+      *input = Binding::Input(Some(Tensor { axes, f32 }));
+      return Ok(());
+    }
+    let name = binding(pattern)?;
+    if let ExprKind::Int(_) = init.value {
+      return self.define(name, Binding::Constant(self.fixed(init)?));
+    }
+    let Some((kind, call)) = intrinsic(init) else {
+      return Err(
+        init
+          .span
+          .error("expected a constant tile size or an output allocation"),
+      );
+    };
+    let tensor = match (kind, call.positional) {
+      ("empty_like", [from]) if plain(&call) => {
+        let Some(Binding::Input(Some(tensor))) = self.names.get(&ident(from)?.value) else {
+          return Err(
+            from
+              .span
+              .error("bind the input shape before `tile::empty_like`"),
+          );
+        };
+        tensor.clone()
+      }
+      ("empty", [shape])
+        if call.named.is_empty()
+          && let ExprKind::List(axes) = &shape.value
+          && (1..=4).contains(&axes.len()) =>
+      {
+        Tensor {
+          axes: axes
+            .iter()
+            .map(|v| self.dimension(v))
+            .collect::<Result<_>>()?,
+          f32: float32(&call, init.span)?,
+        }
+      }
+      _ => {
+        return Err(
+          init
+            .span
+            .error("use `tile::empty_like(x)` or `tile::empty([m, n])`"),
+        );
+      }
+    };
+    self.define(name, Binding::Output(tensor))
+  }
+
+  fn block_index(&mut self, name: &Ident, expr: &Expr) -> Result<AxisCount> {
+    let (axis, step) = if let Some(("ceildiv", call)) = intrinsic(expr) {
+      let [axis, size] = call.positional else {
+        return Err(expr.span.error("expected `tile::ceildiv(axis, size)`"));
+      };
+      if !plain(&call) {
+        return Err(expr.span.error("expected `tile::ceildiv(axis, size)`"));
+      }
+      (self.dimension(axis)?, self.fixed(size)?)
+    } else {
+      (self.dimension(expr)?, 1)
+    };
+    let origin = AxisCount {
+      index: name.value.clone(),
+      axis,
+      step,
+    };
+    self.define(name, Binding::Block(origin.clone()))?;
+    Ok(origin)
+  }
+
+  fn bind_grid<'a>(&mut self, launch: &Launch<'a>) -> Result<&'a [Stmt]> {
+    let mut stmts = &launch.body.stmts[..];
+    let names = if launch.grid.len() == 1 {
+      vec![launch.row]
+    } else {
+      self.define(launch.row, Binding::Grid)?;
+      let Some((stmt, rest)) = stmts.split_first() else {
+        return Err(
+          launch
+            .body
+            .span
+            .error("destructure the grid indices at the start of the launch"),
+        );
+      };
+      let StmtKind::Let {
+        pattern,
+        ty: None,
+        init,
+      } = &stmt.value
+      else {
+        return Err(
+          stmt
+            .span
+            .error("bind the grid indices with `let (bx, by) = grid;`"),
+        );
+      };
+      if ident(init)?.value != launch.row.value {
+        return Err(init.span.error("expected the launch grid"));
+      }
+      stmts = rest;
+      bindings(pattern)?
+    };
+    if names.len() != launch.grid.len() {
+      return Err(launch.row.span.error("bind one index per grid axis"));
+    }
+    for (name, extent) in names.into_iter().zip(launch.grid) {
+      let index = self.block_index(name, extent)?;
+      self.grid.push(index);
+    }
+    Ok(stmts)
+  }
+
+  fn alloc(&mut self, name: &Ident, kind: &str, call: CallSite<'_>, span: Span) -> Result<()> {
+    let [shape] = call.positional else {
+      return Err(span.error("expected one scratch shape"));
+    };
+    let ExprKind::List(axes) = &shape.value else {
+      return Err(shape.span.error("expected a scratch shape"));
+    };
+    if !(1..=2).contains(&axes.len()) || !call.named.is_empty() {
+      return Err(
+        shape
+          .span
+          .error("expected a one- or two-dimensional scratch buffer"),
+      );
+    }
+    let shape = axes.iter().map(|v| self.extent(v)).collect::<Result<_>>()?;
+    self.define(name, Binding::Scratch(self.scratch.len()))?;
+    self.scratch.push(Scratch {
+      name: name.value.clone(),
+      shape,
+      f32: float32(&call, span)?,
+      shared: kind == "alloc_shared",
+    });
+    Ok(())
+  }
+}

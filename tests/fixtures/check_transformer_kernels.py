@@ -1,0 +1,220 @@
+"""Compare the compiled Goo package with independent PyTorch expressions."""
+import math
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+import torch
+import torch.nn.functional as functional
+
+module = Path(sys.argv[1]).resolve()
+device = sys.argv[2]
+sys.path.insert(0, str(module.parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "examples/transformer_kernels"))
+
+import transformer_kernels as ops
+from autograd_example import FlashAttention
+
+assert Path(ops.__file__).samefile(module)
+torch.manual_seed(717)
+
+
+def expect_error(message, call):
+  try:
+    call()
+  except ValueError as error:
+    assert message in str(error), error
+  else:
+    raise AssertionError(f"expected {message}")
+
+
+def sample(shape, dtype, offset=0):
+  flat = torch.randn(math.prod(shape) + offset, dtype=dtype, device=device)
+  return flat[offset:].view(shape)
+
+
+def check_boundary():
+  # Each failure should be caught before the first JIT invocation.
+  x = sample((4, 7), torch.float32)
+  expect_error("rank", lambda: ops.add(x[0], x))
+  expect_error("dimension n", lambda: ops.add(x, x[:, :6].contiguous()))
+  expect_error("dimension k", lambda: ops.matmul(x, x))
+  expect_error("nonempty", lambda: ops.add(x[:0], x[:0]))
+  expect_error("dtype", lambda: ops.add(x, x.half()))
+  expect_error("contiguous", lambda: ops.add(x.t(), x.t()))
+  expect_error("strides", lambda: ops.add(x, x[:1].expand_as(x)))
+  with torch.autograd.forward_ad.dual_level():
+    dual = torch.autograd.forward_ad.make_dual(x, torch.ones_like(x))
+    expect_error("forward gradients", lambda: ops.add(dual, x))
+  expect_error("gradient", lambda: ops.add(x.clone().requires_grad_(), x))
+  expect_error("dimension n", lambda: ops.mhc_sinkhorn(x[None], 1e-6))
+  q = sample((1, 2, 7, 16), torch.float16)
+  expect_error("dimension heads", lambda: ops.flash_fwd(q, q[:, :1], q, 0.25, False))
+  wrong = q.new_zeros(1, 2, 7)
+  expect_error("dtype", lambda: ops.flash_dq(q, q, q, q, wrong, wrong, 0.25, False))
+  assert "tilelang" not in sys.modules
+
+
+def check_products(dtype, offset):
+  # All three dimensions have tails. One input may start at an odd address.
+  a = sample((33, 39), dtype, offset)
+  b = sample((39, 51), dtype)
+  saved = a.clone()
+  ref = a.float() @ b.float()
+  atol = 0.04 if dtype == torch.float32 and device == "cuda" else 0.002
+  torch.testing.assert_close(ops.matmul(a, b), ref.to(dtype), atol=atol, rtol=0.01)
+  nt = ops.gemm_nt(a, b.t().contiguous())
+  torch.testing.assert_close(nt, ref.to(dtype), atol=atol, rtol=0.01)
+  torch.testing.assert_close(a, saved)
+  assert nt.data_ptr() != a.data_ptr()
+  up = torch.randn_like(a)
+  torch.testing.assert_close(ops.add(a, up), a + up)
+  g = torch.randn_like(a)
+  gate_leaf = a.float().detach().requires_grad_()
+  up_leaf = up.float().detach().requires_grad_()
+  expected = functional.silu(gate_leaf) * up_leaf
+  dg, du = torch.autograd.grad(expected, (gate_leaf, up_leaf), g.float())
+  for actual, reference in zip(
+    (ops.swiglu(a, up), *ops.swiglu_bwd(a, up, g)), (expected, dg, du), strict=True
+  ):
+    torch.testing.assert_close(actual, reference.to(dtype), atol=0.001, rtol=0.01)
+
+
+def check_layouts():
+  import tilelang
+  # Same shape and pointer alignment, different pitches. Inspect the
+  # arguments crossing the JIT boundary to catch implicit copies.
+  compile_kernel = tilelang.compile
+  calls = []
+
+  def observe(*args, **kwargs):
+    kernel = compile_kernel(*args, **kwargs)
+
+    def launch(a, b):
+      calls.append((a.data_ptr(), a.stride()))
+      return kernel(a, b)
+
+    return launch
+
+  y = sample((35, 13), torch.float32)
+  with patch.object(tilelang, "compile", side_effect=observe) as compiler:
+    for pitch in (17, 21, 17):
+      x = sample((35, pitch), torch.float32)[:, :13]
+      torch.testing.assert_close(ops.add(x, y), x + y)
+      assert calls[-1] == (x.data_ptr(), x.stride())
+    assert compiler.call_count == 2
+  if device == "cuda":
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+      result = ops.add(x, y)
+    torch.cuda.current_stream().wait_stream(stream)
+    torch.testing.assert_close(result, x + y)
+
+
+def check_sinkhorn(n):
+  # Negative logits exercise the maximum identity in the padded lanes.
+  logits = torch.randn(11, n, n, device=device) * 3.0 - 1000.0
+  eps = 1e-6
+  expected = logits.softmax(-1) + eps
+  expected = expected / (expected.sum(-2, keepdim=True) + eps)
+  for _ in range(9):
+    expected = expected / (expected.sum(-1, keepdim=True) + eps)
+    expected = expected / (expected.sum(-2, keepdim=True) + eps)
+  torch.testing.assert_close(ops.mhc_sinkhorn(logits, eps), expected)
+
+
+def reference(inputs, grad, scale, causal):
+  q, k, v = leaves = [x.float().detach().requires_grad_() for x in inputs]
+  scores = q @ k.transpose(-2, -1) * scale
+  m, n = scores.shape[-2:]
+  if causal:
+    # Align the final query with the final key, including cross-attention.
+    future = torch.ones(m, n, dtype=torch.bool, device=device).triu(n - m + 1)
+    scores = scores.masked_fill(future, -math.inf)
+  lse = scores.logsumexp(-1)
+  empty = lse.isneginf().unsqueeze(-1)
+  weights = scores.masked_fill(empty, 0.0).softmax(-1).masked_fill(empty, 0.0)
+  out = weights @ v
+  return out, lse, *torch.autograd.grad(out, leaves, grad.float())
+
+
+def check_attention(dtype, m, n, dim, causal, offset=0):
+  q, k, v = inputs = [sample((2, 2, s, dim), dtype, offset) for s in (m, n, n)]
+  grad = torch.randn_like(q)
+  scale = 1.0 / math.sqrt(dim)
+  expected = reference(inputs, grad, scale, causal)
+  out, lse = ops.flash_fwd(q, k, v, scale, causal)
+  assert lse.dtype == torch.float32 and lse.shape == q.shape[:-1]
+  torch.testing.assert_close(ops.flash_delta(out, grad), (out.float() * grad.float()).sum(-1))
+  gradients = ops.flash_bwd(q, k, v, out, lse, grad, scale, causal)
+  for name, actual, ref in zip(
+    ("out", "lse", "dq", "dk", "dv"), (out, lse, *gradients), expected, strict=True
+  ):
+    assert actual.dtype == (torch.float32 if name == "lse" else dtype)
+    if dtype == torch.float32 and device == "cpu":
+      torch.testing.assert_close(actual, ref, atol=2e-5, rtol=2e-5)
+    else:
+      atol = 0.02 if dtype == torch.bfloat16 else 0.004
+      torch.testing.assert_close(actual.float(), ref, atol=atol, rtol=0.02)
+
+
+def check_streaming():
+  # A new maximum in the second key tile must rescale the first tile.
+  import tilelang
+  q = torch.ones(1, 1, 5, 16, device=device)
+  k = torch.ones(1, 1, 67, 16, device=device)
+  k[:, :, :32].fill_(-100.0)
+  k[:, :, 32:64].fill_(100.0)
+  v = torch.arange(67, device=device).float().view(1, 1, -1, 1).repeat(1, 1, 1, 16)
+  with patch.object(tilelang, "compile", wraps=tilelang.compile) as compile_func:
+    for scale, causal in [(0.25, False), (0.125, False), (0.125, True)]:
+      out, lse = ops.flash_fwd(q, k, v, scale, causal)
+      expected = reference((q, k, v), q, scale, causal)
+      torch.testing.assert_close(out, expected[0], rtol=1e-5, atol=1e-5)
+      torch.testing.assert_close(lse, expected[1], rtol=1e-5, atol=1e-5)
+    assert compile_func.call_count == 2
+    if device == "cuda":
+      tir = compile_func.call_args.args[0].script()
+      assert tir.count("T.gemm(") == 2 and tir.count("T.reduce(") == 2
+
+
+def check_autograd():
+  dtype = torch.float16 if device == "cuda" else torch.float32
+  packed = sample((1, 47, 3, 2, 32), dtype).requires_grad_()
+  inputs = packed.permute(2, 0, 3, 1, 4).unbind(0)
+  saved = []
+
+  def record(x):
+    saved.append((tuple(x.shape), x.data_ptr()))
+    return x
+
+  with torch.autograd.graph.saved_tensors_hooks(record, lambda x: x):
+    actual = FlashAttention.apply(*inputs, True)
+  assert [s for s, _ in saved] == [(1, 2, 47, 32)] * 4 + [(1, 2, 47)], saved
+  assert [p for _, p in saved[:4]] == [x.data_ptr() for x in (*inputs, actual)]
+  # The output projection transposes its gradient. A scalar loss can
+  # also supply a broadcast gradient with zero strides.
+  dy = sample((1, 47, 2, 32), dtype).transpose(1, 2)
+  expected = functional.scaled_dot_product_attention(
+    *(x.float() for x in inputs), is_causal=True
+  )
+  for grad in (dy, dy.new_ones(()).expand_as(dy)):
+    got, = torch.autograd.grad(actual, packed, grad, retain_graph=True)
+    ref, = torch.autograd.grad(expected, packed, grad.float(), retain_graph=True)
+    torch.testing.assert_close(got, ref, atol=0.005, rtol=0.02)
+
+
+check_boundary()
+check_layouts()
+for dtype in (torch.float32, torch.float16, torch.bfloat16):
+  check_products(dtype, int(dtype == torch.float16))
+for size in (4, 7):
+  check_sinkhorn(size)
+check_streaming()
+check_attention(torch.float32, 47, 63, 32, False)
+check_attention(torch.float16, 47, 63, 32, True)
+check_attention(torch.bfloat16, 33, 65, 64, True)
+check_attention(torch.float16, 71, 17, 37, True, offset=1)
+check_autograd()
+print("Transformer kernels passed", device)

@@ -36,12 +36,18 @@ pub(super) struct Inspect {
   device: Option<Device>,
   #[arg(long, value_enum, default_value_t = Emit::Plan)]
   emit: Emit,
-  /// Number of rows in the sample tensor.
-  #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
-  rows: u32,
-  /// Last dimension of the sample tensor.
-  #[arg(long, default_value_t = 1024, value_parser = clap::value_parser!(u32).range(1..))]
-  width: u32,
+  /// Number of rows in a last-axis kernel. Defaults to 1.
+  #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+  rows: Option<u32>,
+  /// Last dimension of a last-axis kernel. Defaults to 1024.
+  #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+  width: Option<u32>,
+  /// Set a named physical dimension, for example --dim m=65 --dim n=128.
+  #[arg(long, value_name = "NAME=SIZE")]
+  dim: Vec<String>,
+  /// Specialize a boolean kernel parameter to true. Other flags default to false.
+  #[arg(long, value_name = "NAME")]
+  flag: Vec<String>,
   #[arg(long, default_value = "float32", value_parser = ["float32", "float16", "bfloat16"])]
   dtype: String,
 }
@@ -66,21 +72,17 @@ impl Inspect {
         .join(", ");
       return Err(format!("select a kernel with --kernel from {names}"));
     };
-    if u64::from(self.rows) * u64::from(self.width) > i32::MAX as u64 {
-      return Err("tile input exceeds the 32-bit index range".into());
-    }
     let mut plan = kernel.select(self.framework, self.device)?;
-    plan["rows"] = self.rows.into();
-    plan["width"] = self.width.into();
+    kernel.specialize_preview(&mut plan, self.rows, self.width, &self.dim, &self.flag)?;
     plan["dtype"] = self.dtype.into();
     if matches!(self.emit, Emit::Plan) {
       println!("{}", serde_json::to_string_pretty(&plan).unwrap());
       return Ok(());
     }
     plan["source"] = matches!(self.emit, Emit::Source).into();
-    let helper = Package::single(concat!(
-      include_str!("tilelang/runtime.goo"),
-      "\n",
+    let helper = Package::single(format!(
+      "{}\n{}",
+      goolang::tilelang::RUNTIME_SOURCE,
       include_str!("tilelang/inspect.goo"),
     ));
     let driver = helper.check().map_err(|e| helper.render(&e))?;

@@ -1,0 +1,103 @@
+// DeepGEMM's dense NT product. Each row of the weight matrix is a
+// contiguous output channel. No transposed weight tensor is allocated.
+#[kernel(tile)]
+pub fn gemm_nt(x: Tensor, weight: Tensor) -> Tensor {
+  let (m, k) = x.shape;
+  let (n, k) = weight.shape;
+  let size = 32;
+  let out = tile::empty([m, n]);
+  with grid = tile::kernel(tile::ceildiv(n, size), tile::ceildiv(m, size), threads: 64) {
+    let (bx, by) = grid;
+    let lhs = tile::alloc_shared([size, size]);
+    let rhs = tile::alloc_shared([size, size]);
+    let acc = tile::alloc_fragment::<f32>([size, size]);
+    tile::clear(acc);
+    for p in tile::pipelined(tile::ceildiv(k, size), stages: 2) {
+      tile::copy(x[by * size, p * size], lhs);
+      tile::copy(weight[bx * size, p * size], rhs);
+      tile::gemm(lhs, rhs, acc, transpose_b: true);
+    }
+    tile::copy(acc, out[by * size, bx * size]);
+  }
+  out
+}
+
+// Unquantized SwiGLU with separate gate and up projections.
+#[kernel(tile)]
+pub fn swiglu(gate: Tensor, up: Tensor) -> Tensor {
+  let (m, n) = gate.shape;
+  let out = tile::empty_like(gate);
+  with row = tile::kernel(m) {
+    for j in tile::parallel(n) {
+      let g = gate[row, j];
+      out[row, j] = g / (1.0 + (-g).exp()) * up[row, j];
+    }
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn swiglu_bwd(gate: Tensor, up: Tensor, grad: Tensor) -> (Tensor, Tensor) {
+  let (m, n) = gate.shape;
+  let (m, n) = up.shape;
+  let (m, n) = grad.shape;
+  let width = 256;
+  let dg = tile::empty_like(gate);
+  let du = tile::empty_like(up);
+  with grid = tile::kernel(tile::ceildiv(n, width), m) {
+    let (bx, row) = grid;
+    let g = tile::alloc_fragment::<f32>([width]);
+    let u = tile::alloc_fragment::<f32>([width]);
+    let dy = tile::alloc_fragment::<f32>([width]);
+    tile::copy(gate[row, bx * width], g);
+    tile::copy(up[row, bx * width], u);
+    tile::copy(grad[row, bx * width], dy);
+    for i in tile::parallel(width) {
+      let sig = 1.0 / (1.0 + (-g[i]).exp());
+      let silu = g[i] * sig;
+      g[i] = dy[i] * u[i] * (sig + silu * (1.0 - sig));
+      u[i] = dy[i] * silu;
+    }
+    tile::copy(g, dg[row, bx * width]);
+    tile::copy(u, du[row, bx * width]);
+  }
+  (dg, du)
+}
+
+// DeepSeek mHC Sinkhorn, ten row and column normalizations per token.
+// The first row step uses a stable softmax and adds epsilon afterwards.
+#[kernel(tile)]
+pub fn mhc_sinkhorn(logits: Tensor, eps: float) -> Tensor {
+  let (tokens, n, n) = logits.shape;
+  let out = tile::empty_like(logits);
+  with token = tile::kernel(tokens, threads: 32) {
+    let mix = tile::alloc_fragment::<f32>([n, n]);
+    let rows = tile::alloc_fragment::<f32>([n]);
+    let cols = tile::alloc_fragment::<f32>([n]);
+    tile::copy(logits[token, 0, 0], mix);
+    tile::reduce_max(mix, rows, dim: 1);
+    for (i, j) in tile::parallel(n, n) {
+      mix[i, j] = (mix[i, j] - rows[i]).exp();
+    }
+    tile::reduce_sum(mix, rows, dim: 1);
+    for (i, j) in tile::parallel(n, n) {
+      mix[i, j] = mix[i, j] / rows[i] + eps;
+    }
+    tile::reduce_sum(mix, cols, dim: 0);
+    for (i, j) in tile::parallel(n, n) {
+      mix[i, j] = mix[i, j] / (cols[j] + eps);
+    }
+    for step in tile::serial(9) {
+      tile::reduce_sum(mix, rows, dim: 1);
+      for (i, j) in tile::parallel(n, n) {
+        mix[i, j] = mix[i, j] / (rows[i] + eps);
+      }
+      tile::reduce_sum(mix, cols, dim: 0);
+      for (i, j) in tile::parallel(n, n) {
+        mix[i, j] = mix[i, j] / (cols[j] + eps);
+      }
+    }
+    tile::copy(mix, out[token, 0, 0]);
+  }
+  out
+}

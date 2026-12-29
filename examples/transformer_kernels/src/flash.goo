@@ -1,0 +1,93 @@
+// [batch, heads, sequence, dim]. Keep the softmax numerator, maximum
+// and normalizer for one block of queries as we stream the keys.
+#[kernel(tile)]
+pub fn flash_fwd(q: Tensor, k: Tensor, v: Tensor, scale: float, causal: bool) -> (Tensor, Tensor) {
+  let (batch, heads, m, dim) = q.shape;
+  let (batch, heads, n, dim) = k.shape;
+  let (batch, heads, n, dim) = v.shape;
+  let bm = 32;
+  let bn = 32;
+  let out = tile::empty_like(q);
+  let lse = tile::empty::<f32>([batch, heads, m]);
+  with grid = tile::kernel(tile::ceildiv(m, bm), heads, batch, threads: 64) {
+    let (bq, h, b) = grid;
+    let query = tile::alloc_shared([bm, dim]);
+    let key = tile::alloc_shared([bn, dim]);
+    let value = tile::alloc_shared([bn, dim]);
+    let scores = tile::alloc_fragment::<f32>([bm, bn]);
+    let probs = tile::alloc_shared([bm, bn]);
+    let acc = tile::alloc_fragment::<f32>([bm, dim]);
+    let peak = tile::alloc_fragment::<f32>([bm]);
+    let current = tile::alloc_fragment::<f32>([bm]);
+    let rescale = tile::alloc_fragment::<f32>([bm]);
+    let total = tile::alloc_fragment::<f32>([bm]);
+    let partial = tile::alloc_fragment::<f32>([bm]);
+
+    tile::copy(q[b, h, bq * bm, 0], query);
+    tile::fill(peak, -tile::infinity());
+    tile::clear(acc);
+    tile::clear(total);
+    for bk in tile::pipelined(tile::ceildiv(n, bn), stages: 1) {
+      tile::copy(k[b, h, bk * bn, 0], key);
+      tile::clear(scores);
+      tile::gemm(query, key, scores, transpose_b: true);
+      for (i, j) in tile::parallel(bm, bn) {
+        let qi = bq * bm + i;
+        let kj = bk * bn + j;
+        let keep = kj < n && (!causal || kj <= qi + n - m);
+        scores[i, j] = if keep { scores[i, j] * scale } else { -tile::infinity() };
+      }
+      tile::reduce_max(scores, current, dim: 1);
+      for i in tile::parallel(bm) {
+        let next = tile::max(current[i], peak[i]);
+        rescale[i] = if peak[i] == -tile::infinity() { 0.0 } else { (peak[i] - next).exp() };
+        peak[i] = next;
+      }
+      for (i, j) in tile::parallel(bm, bn) {
+        scores[i, j] = if peak[i] == -tile::infinity() { 0.0 } else { (scores[i, j] - peak[i]).exp() };
+      }
+      tile::reduce_sum(scores, partial, dim: 1);
+      for i in tile::parallel(bm) {
+        total[i] = total[i] * rescale[i] + partial[i];
+      }
+      for (i, j) in tile::parallel(bm, dim) {
+        acc[i, j] = acc[i, j] * rescale[i];
+      }
+      tile::copy(scores, probs);
+      tile::copy(v[b, h, bk * bn, 0], value);
+      tile::gemm(probs, value, acc);
+    }
+    for (i, j) in tile::parallel(bm, dim) {
+      acc[i, j] = if total[i] == 0.0 { 0.0 } else { acc[i, j] / total[i] };
+    }
+    for i in tile::parallel(bm) {
+      peak[i] = peak[i] + total[i].log();
+    }
+    tile::copy(acc, out[b, h, bq * bm, 0]);
+    tile::copy(peak, lse[b, h, bq * bm]);
+  }
+  (out, lse)
+}
+
+// Delta is the per-query dot product used by the softmax derivative.
+#[kernel(tile)]
+pub fn flash_delta(out: Tensor, grad: Tensor) -> Tensor {
+  let (batch, heads, m, dim) = out.shape;
+  let (batch, heads, m, dim) = grad.shape;
+  let size = 16;
+  let delta = tile::empty::<f32>([batch, heads, m]);
+  with grid = tile::kernel(tile::ceildiv(m, size), heads, batch, threads: 64) {
+    let (bq, h, b) = grid;
+    let product = tile::alloc_fragment::<f32>([size, dim]);
+    let dy = tile::alloc_fragment::<f32>([size, dim]);
+    let dots = tile::alloc_fragment::<f32>([size]);
+    tile::copy(out[b, h, bq * size, 0], product);
+    tile::copy(grad[b, h, bq * size, 0], dy);
+    for (i, j) in tile::parallel(size, dim) {
+      product[i, j] = product[i, j] * dy[i, j];
+    }
+    tile::reduce_sum(product, dots, dim: 1);
+    tile::copy(dots, delta[b, h, bq * size]);
+  }
+  delta
+}

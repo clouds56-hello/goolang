@@ -369,6 +369,11 @@ impl ModuleBuilder {
 
 pub fn check_target(program: &Program) -> Result<(), String> {
   program.reject_native("WebAssembly")?;
+  if !program.tiles.is_empty() {
+    return Err(
+      "WebAssembly cannot run TileLang kernels. Use --target tilelang for a Python host.".into(),
+    );
+  }
   if let Some(imports) = &program.python_imports {
     if imports.is_empty()
       && let Some(name) = &program.unannotated_function

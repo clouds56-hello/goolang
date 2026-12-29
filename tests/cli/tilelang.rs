@@ -1,5 +1,8 @@
 //! Compiler and target selection tests never need a device or an installed
 //! Python package. The opt-in tests pass real tensors through TileLang.
+#[path = "tilelang_blocks.rs"]
+mod blocks;
+
 use super::*;
 use goolang::{Package, python};
 use serde_json::Value;

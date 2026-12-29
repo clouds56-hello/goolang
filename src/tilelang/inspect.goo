@@ -5,9 +5,13 @@ fn main() {
   let plan = json::load(sys::stdin);
   let backend = tile_backend();
   let framework = str(plan["framework"]);
-  let func = tile_ir(
-    plan, plan["implementation"], framework, int(plan["rows"]), int(plan["width"]), str(plan["dtype"]), true,
-  );
+  let variant = plan["implementation"];
+  let dtype = str(plan["dtype"]);
+  let func = if "dimensions" in plan {
+    block_ir(plan, variant, framework, plan["dimensions"], dtype, plan["flags"], true, py::dict())
+  } else {
+    tile_ir(plan, variant, framework, int(plan["rows"]), int(plan["width"]), dtype, true)
+  };
   if !bool(plan["source"]) {
     py::print(func.script());
     return;

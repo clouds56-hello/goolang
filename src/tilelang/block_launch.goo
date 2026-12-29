@@ -1,0 +1,284 @@
+// The inspection driver and the executable build the same PrimFunc.
+// A full tensor axis can be padded in scratch without changing the
+// global strides, launch counts or the user's scalar shape bindings.
+fn block_extents(variant: PyObject, dims: PyObject, gpu: bool) -> PyObject {
+  if !gpu { return dims; }
+  let extents = dims.copy();
+  for axis in variant["alignment"] {
+    let rule = variant["alignment"][axis];
+    let multiple = int(rule["multiple"]);
+    let size = int(dims[axis]);
+    let mut n = multiple;
+    if bool(rule["power_of_two"]) {
+      while n < size { n = n * 2; }
+    } else {
+      n = floor_div(size + multiple - 1, multiple) * multiple;
+    }
+    extents[axis] = n;
+  }
+  extents
+}
+
+fn block_workspace(variant: PyObject, dims: PyObject, framework: str) -> bool {
+  let mut elements = 0n;
+  for buf in variant["scratch"] {
+    elements = elements + block_size(block_shape(dims, buf["shape"]));
+  }
+  tile_require(elements <= 2147483647, "scratch size exceeds the 32-bit index range");
+  framework == "cpu" && elements > 8192
+}
+
+fn block_ir(
+  plan: PyObject, variant: PyObject, framework: str, dims: PyObject,
+  dtype: str, flags: PyObject, aligned: bool, strides: PyObject,
+) -> PyObject {
+  let t = tile_dialect(framework);
+  let b = importlib::import_module("tilelang.language.eager.builder").Builder();
+  let gpu = framework == "cuda";
+  let layout = plan["layout"];
+  let scratch = variant["scratch"];
+  let extents = block_extents(variant, dims, gpu);
+  let logical = py::dict();
+  let workspace = block_workspace(variant, extents, framework);
+  let counts = py::list();
+  for axis in variant["grid"] {
+    let count = block_count(dims, axis);
+    if gpu && int(py::len(counts)) != 0 {
+      tile_require(count <= 65535, "CUDA grid y and z dimensions cannot exceed 65535 blocks");
+    }
+    counts.append(count);
+  }
+  let buffers = py::dict();
+  let shapes = py::dict();
+  let types = py::dict();
+  let values = py::dict();
+  let threads = int(variant["threads"]);
+  with b.prim_func(plan["symbol"]) {
+    for name in dims { values[name] = t.int32(dims[name]); }
+    let mut index = 0;
+    for param in plan["parameters"] {
+      if str(param[1]) == "tensor" {
+        let name = param[0];
+        let tensor = layout["tensors"][index];
+        let shape = block_shape(dims, tensor["axes"]);
+        tile_require(block_size(shape) <= 2147483647, "tile input exceeds the 32-bit index range");
+        let storage = block_types(dtype, framework, bool(tensor["f32"]));
+        let input = if index in strides { t.StridedTensor(shape, strides[index], storage) }
+        else { t.Tensor(shape, storage) };
+        buffers[name] = b.arg(f"x{index}", input);
+        shapes[name] = shape;
+        types[name] = storage;
+        index = index + 1;
+      }
+    }
+    let mut scalar = 0;
+    let mut flag = 0;
+    for param in plan["parameters"] {
+      if str(param[1]) == "float" {
+        values[param[0]] = b.arg(f"s{scalar}", t.float32());
+        scalar = scalar + 1;
+      } else if str(param[1]) == "bool" {
+        values[param[0]] = t.bool(flags[flag]);
+        flag = flag + 1;
+      }
+    }
+    for buf in scratch {
+      let name = buf["name"];
+      let shape = block_shape(extents, buf["shape"]);
+      let original = block_shape(dims, buf["shape"]);
+      if bool(shape != original) { logical[name] = original; }
+      let storage = block_types(dtype, framework, bool(buf["f32"]));
+      shapes[name] = shape;
+      types[name] = storage;
+      if workspace {
+        buffers[name] = b.arg(tile_name(name), t.Tensor(shape, storage));
+      }
+    }
+    let outputs = layout["outputs"];
+    for i in 0..i32(py::len(outputs)) {
+      let name = variant["outputs"][i];
+      let shape = block_shape(dims, outputs[i]["axes"]);
+      tile_require(block_size(shape) <= 2147483647, "tile output exceeds the 32-bit index range");
+      let storage = block_types(dtype, framework, bool(outputs[i]["f32"]));
+      buffers[name] = b.arg(f"output{i}", t.Tensor(shape, storage));
+      shapes[name] = shape;
+      types[name] = storage;
+    }
+    // Ascend exposes one core index. Preserve the logical grid with
+    // the first coordinate varying fastest, as on CUDA.
+    let linear = framework == "cann" && int(py::len(counts)) > 1;
+    let launch = if gpu { t.Kernel(*counts, threads: threads) }
+    else if linear { t.Kernel(block_size(counts)) }
+    else { t.Kernel(*counts) };
+    with block = b.ctx_with(launch) {
+      let coords = if linear { py::list() } else { block_indices(block, counts) };
+      if linear {
+        let mut rest = block;
+        for count in counts {
+          coords.append(t.floormod(rest, count));
+          rest = t.floordiv(rest, count);
+        }
+      }
+      for i in 0..i32(py::len(counts)) {
+        let name = variant["grid"][i]["index"];
+        values[name] = b.bind_immutable(tile_name(name), coords[i]);
+      }
+      if !workspace {
+        for buf in scratch {
+          let name = buf["name"];
+          let tile = if !gpu { t.alloc_local(shapes[name], types[name]) }
+          else if bool(buf["shared"]) { t.alloc_shared(shapes[name], types[name]) }
+          else { t.alloc_fragment(shapes[name], types[name]) };
+          buffers[name] = b.bind_immutable(tile_name(name), tile);
+        }
+      }
+      let ctx = BlockBuilder {
+        t, builder: b, dims, extents, logical, values, buffers, shapes, types, gpu, aligned, threads,
+      };
+      ctx.emit(variant["body"]);
+    }
+  }
+  b.get()
+}
+
+fn block_run(
+  cache: PyObject, spec: str, plan: PyObject, x: Tensor, dims: PyObject,
+  dtype: str, flags: PyObject, args: PyObject, aligned: bool, strides: PyObject,
+) -> PyObject {
+  let key = py::tuple((
+    spec, x.device, py::tuple(dims.values()), dtype,
+    py::tuple(flags), aligned, py::tuple(strides.items()),
+  ));
+  let mut entry = cache.get(key);
+  if entry is None {
+    let framework = tile_framework(x);
+    let backend = tile_backend();
+    let variant = tile_variant(plan, x, framework);
+    let func = block_ir(plan, variant, framework, dims, dtype, flags, aligned, strides);
+    let outputs = if str(plan["result"]) == "pair" { py::list([-2, -1]) } else { py::list([-1]) };
+    let kernel = backend.compile(func, target: tile_target(framework), out_idx: outputs);
+    let workspace = py::list();
+    if block_workspace(variant, dims, framework) {
+      for buf in variant["scratch"] {
+        let shape = block_shape(dims, buf["shape"]);
+        let ty = block_types(dtype, framework, bool(buf["f32"]));
+        workspace.append(py::tuple((shape, py::getattr(torch, ty))));
+      }
+    }
+    entry = py::tuple((kernel, workspace));
+    tile_cache(cache, key, entry);
+  }
+  for scratch in entry[1] {
+    args.append(torch::empty(scratch[0], dtype: scratch[1], device: x.device));
+  }
+  let kernel = entry[0];
+  kernel(*args)
+}
+
+// Packed QKV projections and transposed head views can be read directly.
+// The storage span must fit the same index type as the logical shape.
+fn block_strides(data: Tensor) -> PyObject {
+  tile_require(bool(data.layout == torch::strided) && int(data.stride(-1)) == 1,
+    "block inputs require a contiguous last axis");
+  let strides = py::tuple(data.stride());
+  let mut span = 1n;
+  for j in 0..i32(data.dim()) {
+    let step = int(strides[j]);
+    tile_require(step > 0 && step <= 2147483647, "expected positive 32-bit tile strides");
+    span = span + (int(data.size(j)) - 1) * step;
+  }
+  tile_require(span <= 2147483647, "tile storage span exceeds the 32-bit index range");
+  strides
+}
+
+fn block_apply(
+  cache: PyObject, spec: str, inputs: [Tensor], scalars: [float], flags: [bool],
+) -> PyObject {
+  let mut plan = cache.get(spec);
+  if plan is None {
+    plan = json::loads(spec);
+    tile_cache(cache, py::str(spec), plan);
+  }
+  let tensors = plan["layout"]["tensors"];
+  let mut anchor = 0;
+  while bool(tensors[anchor]["f32"]) { anchor = anchor + 1; }
+  let x = inputs[anchor];
+  let location = x.device;
+  let device = str(location.type);
+  tile_require(device == "cpu" || device == "cuda" || device == "npu", "expected a CPU, CUDA or NPU tensor");
+  let dtype = if bool(x.dtype == torch::float32) { "float32" }
+  else if bool(x.dtype == torch::float16) { "float16" }
+  else {
+    tile_require(bool(x.dtype == torch::bfloat16), "expected float32, float16 or bfloat16");
+    "bfloat16"
+  };
+  let dual = int(forward_ad::_current_level) >= 0;
+  let dims = py::dict();
+  let strides = py::dict();
+  let args = py::list();
+  let mut aligned = true;
+  for i in 0..inputs.len() {
+    let tensor = tensors[i];
+    let data = tile_primal(inputs[i], dual);
+    tile_require(!bool(data.is_neg()), "tile inputs cannot be negative views");
+    let single = bool(tensor["f32"]);
+    let element = if single { torch::float32 } else { x.dtype };
+    tile_require(bool(data.device == location) && bool(data.dtype == element),
+      "unexpected dtype or device for tile input");
+    let axes = tensor["axes"];
+    tile_require(int(data.dim()) == int(py::len(axes)), "wrong tensor rank for tile input");
+    tile_require(int(data.numel()) <= 2147483647, "tile input exceeds the 32-bit index range");
+    for j in 0..i32(py::len(axes)) {
+      let size = int(data.size(j));
+      let name = axes[j];
+      tile_require(size > 0, "block kernels require nonempty tensor dimensions");
+      if name in dims {
+        tile_require(size == int(dims[name]), f"mismatched tile dimension {str(name)}");
+      } else { dims[name] = size; }
+    }
+    if !bool(data.is_contiguous()) {
+      strides[i] = block_strides(data);
+      aligned = false;
+    }
+    if device == "cuda" && int(data.data_ptr()) % 32 != 0 { aligned = false; }
+    if device == "cpu" && dtype == "bfloat16" && !single {
+      args.append(data.view(torch::uint16));
+    } else { args.append(data); }
+  }
+  args.extend(scalars);
+  let switches = py::list(flags);
+  let mut raw = py::object();
+  if device == "cpu" {
+    raw = block_run(cache, spec, plan, x, dims, dtype, switches, args, aligned, strides);
+  } else {
+    let accelerator = py::getattr(torch, device);
+    let index = int(location.index);
+    let stream = accelerator.current_stream(index);
+    for data in inputs { data.record_stream(stream); }
+    with accelerator.device(index) {
+      raw = block_run(cache, spec, plan, x, dims, dtype, switches, args, aligned, strides);
+    }
+  }
+  let results = if str(plan["result"]) == "pair" { py::list(raw) } else { py::list([raw]) };
+  if device == "cpu" && dtype == "bfloat16" {
+    for i in 0..i32(py::len(results)) {
+      if !bool(plan["layout"]["outputs"][i]["f32"]) {
+        results[i] = results[i].view(torch::bfloat16);
+      }
+    }
+  }
+  results
+}
+
+fn block_launch(
+  cache: PyObject, spec: str, inputs: [Tensor], scalars: [float], flags: [bool],
+) -> Tensor {
+  block_apply(cache, spec, inputs, scalars, flags)[0]$Tensor
+}
+
+fn block_pair(
+  cache: PyObject, spec: str, inputs: [Tensor], scalars: [float], flags: [bool],
+) -> (Tensor, Tensor) {
+  let out = block_apply(cache, spec, inputs, scalars, flags);
+  (out[0]$Tensor, out[1]$Tensor)
+}

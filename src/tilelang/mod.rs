@@ -2,19 +2,29 @@
 //! replace its group by a single typed tensor call.
 //! The embedded Goo adapter builds TileLang PrimFuncs on first use.
 
+mod blocks;
+mod launch;
+mod preview;
 mod schedule;
 mod target;
 
 use crate::{Diagnostic, Source, Span, syntax::*};
-use schedule::{Layout, Schedule};
+use launch::{Launch, intrinsic, plain};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 pub use target::{Device, Framework, Options};
 
+pub const RUNTIME_SOURCE: &str = concat!(
+  include_str!("runtime.goo"),
+  "\n",
+  include_str!("blocks.goo"),
+  "\n",
+  include_str!("block_launch.goo")
+);
 pub(crate) const CACHE: &str = "$tile_cache";
 pub(crate) static RUNTIME: LazyLock<Source> = LazyLock::new(|| Source {
   path: "<tilelang>/runtime.goo".into(),
-  text: include_str!("runtime.goo").into(),
+  text: RUNTIME_SOURCE.into(),
 });
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -24,12 +34,34 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 enum Input {
   Tensor,
   Float,
+  Bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Output {
+  Tensor,
+  Pair,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+enum Layout {
+  Rows(schedule::Layout),
+  Blocks(blocks::Layout),
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+enum Schedule {
+  Rows(schedule::Schedule),
+  Blocks(blocks::Schedule),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct Signature {
   parameters: Vec<(String, Input)>,
-  result: Input,
+  result: Output,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -58,12 +90,13 @@ impl Input {
       match name.as_str() {
         "Tensor" => return Ok(Self::Tensor),
         "float" => return Ok(Self::Float),
+        "bool" => return Ok(Self::Bool),
         _ => (),
       }
     }
     Err(
       ty.span
-        .error("expected `Tensor` or `float` in a tile kernel"),
+        .error("expected `Tensor`, `float` or `bool` in a tile kernel"),
     )
   }
 }
@@ -115,10 +148,18 @@ fn signature(item: &Item) -> Result<Signature> {
         .error("a tile kernel needs at least one `Tensor` input"),
     );
   }
-  let output = Input::parse(result)?;
-  if output != Input::Tensor {
-    return Err(result.span.error("a tile kernel returns a `Tensor`"));
-  }
+  let is_tensor = |ty| Input::parse(ty).ok() == Some(Input::Tensor);
+  let output = match &result.value {
+    TypeKind::Tuple(parts) if parts.len() == 2 && parts.iter().all(is_tensor) => Output::Pair,
+    _ if is_tensor(result) => Output::Tensor,
+    _ => {
+      return Err(
+        result
+          .span
+          .error("a tile kernel returns a `Tensor` or a pair of tensors"),
+      );
+    }
+  };
   Ok(Signature {
     parameters,
     result: output,
@@ -192,7 +233,17 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
       let ItemKind::Function { body, .. } = &item.kind else {
         unreachable!()
       };
-      let (access, schedule) = Schedule::check(&signature, body, options)?;
+      let launch = Launch::parse(body, options)?;
+      let (access, schedule) = if launch.tiled() {
+        let (layout, program) = blocks::Schedule::check(&signature, &launch)?;
+        (Layout::Blocks(layout), Schedule::Blocks(program))
+      } else {
+        if signature.result == Output::Pair {
+          return Err(body.span.error("a pair of outputs requires a tiled grid"));
+        }
+        let (layout, program) = schedule::Schedule::check(&signature, &launch)?;
+        (Layout::Rows(layout), Schedule::Rows(program))
+      };
       if layout.get_or_insert(access.clone()) != &access {
         return Err(
           item
@@ -243,12 +294,18 @@ fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
   };
   *kernel = None;
   let tensor = runtime.at(TypeKind::Named("Tensor".into(), vec![]));
-  *result = tensor.clone();
+  *result = match plan.signature.result {
+    Output::Tensor => tensor.clone(),
+    Output::Pair => runtime.at(TypeKind::Tuple(vec![tensor.clone(), tensor.clone()])),
+  };
+  let mut flags = Vec::new();
   let mut inputs = Vec::new();
   let mut scalars = Vec::new();
   for ((pat, ty), (_, kind)) in params.iter_mut().zip(&plan.signature.parameters) {
     let read = pat.span.at(ExprKind::Var(binding(pat)?.clone()));
-    if *kind == Input::Float {
+    if *kind == Input::Bool {
+      flags.push(read);
+    } else if *kind == Input::Float {
       scalars.push(read);
     } else {
       *ty = tensor.clone();
@@ -258,20 +315,26 @@ fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
   let span = body.span;
   // Qualify even inside the adapter's file. A parameter called
   // `tile_launch` must not capture the generated call.
+  let adapter = match (&plan.layout, plan.signature.result) {
+    (Layout::Rows(_), _) => "tile_launch",
+    (_, Output::Tensor) => "block_launch",
+    (_, Output::Pair) => "block_pair",
+  };
   let entry = runtime.at(ExprKind::Selector(
     None,
-    runtime.at("$tilelang::tile_launch".to_owned()),
+    runtime.at(format!("$tilelang::{adapter}")),
   ));
   let spec = serde_json::to_string(plan).expect("checked tile plan");
-  let call = ExprKind::Call(
-    Box::new(entry),
-    vec![
-      runtime.at(ExprKind::Var(runtime.at(CACHE.to_owned()))),
-      span.at(ExprKind::Str(spec)),
-      span.at(ExprKind::List(inputs)),
-      span.at(ExprKind::List(scalars)),
-    ],
-  );
+  let mut args = vec![
+    runtime.at(ExprKind::Var(runtime.at(CACHE.to_owned()))),
+    span.at(ExprKind::Str(spec)),
+    span.at(ExprKind::List(inputs)),
+    span.at(ExprKind::List(scalars)),
+  ];
+  if matches!(plan.layout, Layout::Blocks(_)) {
+    args.push(span.at(ExprKind::List(flags)));
+  }
+  let call = ExprKind::Call(Box::new(entry), args);
   body.stmts.clear();
   body.tail = Some(Box::new(span.at(call)));
   Ok(())

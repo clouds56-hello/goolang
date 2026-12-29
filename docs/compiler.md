@@ -59,17 +59,21 @@ Set `GOO_TEST_NATIVE=1` for the Python extension and native executable.
 ```sh
 cargo test --locked --test cli tilelang::
 cargo test --locked --test cli tilelang:: -- --include-ignored
-GOO_DEVICE=cuda cargo test --locked --test cli tilelang::run_with_real -- --ignored
+GOO_DEVICE=cuda cargo test --locked --test cli tilelang:: -- --include-ignored
 ```
 
-The [schedule checker](../src/tilelang/schedule.rs) validates each
-launch, infers the tensor shapes from accesses and checks that every
-read follows initialization. `goo ir` includes the checked `tiles`
-alongside host functions. Each implementation retains the ordered
-allocations, copies, parallel loops, stores and reductions.
-`goo tile` selects a single implementation from that same data.
-The [Goo runtime](../src/tilelang/runtime.goo) and inspection driver
-share one lowering to TileLang IR.
+The [row checker](../src/tilelang/schedule.rs) infers a last-axis view
+from accesses. The [block checker](../src/tilelang/blocks.rs) matches
+physical dimensions, tile origins, matrix products and output coverage.
+Both check initialization. `goo ir` includes the checked `tiles`
+alongside host functions. `goo tile` selects a single implementation
+from the same data. Inspection and execution share the [row](../src/tilelang/runtime.goo)
+and [block](../src/tilelang/blocks.goo) builders.
+
+The [block tests](../tests/cli/tilelang_blocks.rs) inspect the checked
+plans, TIR, CUDA and AscendC. The [tensor checks](../tests/fixtures/check_transformer_kernels.py)
+compare the Goo forward and backward programs with independent PyTorch
+expressions on the selected device.
 
 ### Check the optional PyO3 runtime
 

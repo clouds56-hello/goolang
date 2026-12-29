@@ -1,0 +1,300 @@
+// Build an exact-rank grid from its checked operations. The maps hold
+// TileLang expressions and buffers while tracing, never tensor data.
+fn block_shape(dims: PyObject, axes: PyObject) -> PyObject {
+  let shape = py::list();
+  for axis in axes {
+    shape.append(dims.get(axis, axis));
+  }
+  shape
+}
+
+fn block_count(dims: PyObject, axis: PyObject) -> int {
+  let n = int(dims[axis["axis"]]);
+  let step = int(axis["step"]);
+  floor_div(n + step - 1, step)
+}
+
+fn block_size(shape: PyObject) -> int {
+  let mut size = 1n;
+  for n in shape { size = size * int(n); }
+  size
+}
+
+fn block_types(dtype: str, framework: str, f32: bool) -> str {
+  if f32 { "float32" }
+  else if framework == "cpu" && dtype == "bfloat16" { "uint16" }
+  else { dtype }
+}
+
+fn block_binary(t: PyObject, method: str, a: PyObject, b: PyObject) -> PyObject {
+  match method {
+    "add" => a + b,
+    "sub" => a - b,
+    "mul" => a * b,
+    "div" => t.cast(a, "float32") / t.cast(b, "float32"),
+    "min" => t.min(a, b),
+    "max" => t.max(a, b),
+    "eq" => t.EQ(a, b),
+    "ne" => t.NE(a, b),
+    "lt" => a < b,
+    "le" => a <= b,
+    "gt" => a > b,
+    "ge" => a >= b,
+    "and" => t.And(a, b),
+    _ => t.Or(a, b),
+  }
+}
+
+// T.Parallel and T.Kernel return a single Var for a one-axis frame.
+fn block_indices(indices: PyObject, shape: PyObject) -> PyObject {
+  if int(py::len(shape)) == 1 { py::list([indices]) }
+  else { py::list(indices) }
+}
+
+struct BlockBuilder {
+  t: PyObject,
+  builder: PyObject,
+  dims: PyObject,
+  extents: PyObject,
+  logical: PyObject,
+  values: PyObject,
+  buffers: PyObject,
+  shapes: PyObject,
+  types: PyObject,
+  gpu: bool,
+  aligned: bool,
+  threads: int,
+}
+
+impl BlockBuilder {
+  fn lanes(self, names: PyObject) -> PyObject {
+    let indices = py::list();
+    for name in names { indices.append(self.values[name]); }
+    indices
+  }
+
+  fn read(self, name: PyObject, indices: PyObject) -> PyObject {
+    tile_load(self.t, str(self.types[name]), self.buffers[name][py::tuple(indices)])
+  }
+
+  fn guard(self, name: PyObject, indices: PyObject, value: PyObject, neutral: float) -> PyObject {
+    if name not in self.logical { return value; }
+    let t = self.t;
+    let original = self.logical[name];
+    let mut valid = t.bool(true);
+    for i in 0..i32(py::len(original)) {
+      valid = t.And(valid, indices[i] < original[i]);
+    }
+    t.if_then_else(valid, value, t.float32(neutral))
+  }
+
+  fn write(self, name: PyObject, indices: PyObject, value: PyObject) {
+    let t = self.t;
+    let part = self.guard(name, indices, t.cast(value, "float32"), 0.0);
+    let data = tile_narrow(t, str(self.types[name]), part);
+    self.builder.assign_slice(self.buffers[name], indices, data);
+  }
+
+  fn value(self, node: PyObject) -> PyObject {
+    let t = self.t;
+    match str(node["op"]) {
+      "int" => t.int32(node["value"]),
+      "float" => t.float32(node["value"]),
+      "bool" => t.bool(node["value"]),
+      "infinity" => t.float32(float("inf")),
+      "var" => self.values[node["name"]],
+      "load" => self.read(node["name"], self.lanes(node["indices"])),
+      "select" => t.if_then_else(self.value(node["test"]),
+        t.cast(self.value(node["yes"]), "float32"), t.cast(self.value(node["no"]), "float32")),
+      "unary" => {
+        let x = self.value(node["arg"]);
+        let method = str(node["method"]);
+        match method {
+          "neg" => -x,
+          "not" => t.Not(x),
+          "abs" if !self.gpu => t.call_pure_extern("float32", "fabsf", t.cast(x, "float32")),
+          _ => py::getattr(t, method)(t.cast(x, "float32")),
+        }
+      },
+      _ => block_binary(t, str(node["method"]), self.value(node["lhs"]), self.value(node["rhs"])),
+    }
+  }
+
+  fn parallel(self, shape: PyObject) -> PyObject {
+    if self.gpu { return self.builder.ctx_with(self.t.Parallel(*shape)); }
+    if int(py::len(shape)) == 1 { return self.builder.ctx_with(self.t.serial(shape[0])); }
+    self.builder.ctx_with(self.t.grid(*shape))
+  }
+
+  fn emit(self, body: PyObject) {
+    let b = self.builder;
+    let t = self.t;
+    for op in body {
+      let kind = str(op["op"]);
+      if kind == "copy" {
+        self.copy(op["from"], op["to"]);
+      } else if kind == "parallel" {
+        let shape = block_shape(self.extents, op["shape"]);
+        with pos = self.parallel(shape) {
+          let indices = block_indices(pos, shape);
+          let names = op["indices"];
+          for i in 0..i32(py::len(names)) {
+            self.values[names[i]] = b.bind_immutable(tile_name(names[i]), indices[i]);
+          }
+          self.emit(op["body"]);
+        }
+      } else if kind == "serial" {
+        with pos = b.ctx_with(t.serial(op["count"])) {
+          self.values[op["index"]] = b.bind_immutable(tile_name(op["index"]), pos);
+          self.emit(op["body"]);
+        }
+      } else if kind == "pipelined" {
+        let axis = op["axis"];
+        let n = block_count(self.dims, axis);
+        let frame = if self.gpu { t.Pipelined(n, num_stages: op["stages"]) } else { t.serial(n) };
+        with pos = b.ctx_with(frame) {
+          self.values[axis["index"]] = b.bind_immutable(tile_name(axis["index"]), pos);
+          self.emit(op["body"]);
+        }
+      } else if kind == "bind" {
+        self.values[op["name"]] = b.bind_immutable(tile_name(op["name"]), self.value(op["value"]));
+      } else if kind == "store" {
+        self.write(op["to"], self.lanes(op["indices"]), self.value(op["value"]));
+      } else if kind == "gemm" {
+        self.gemm(op);
+      } else if kind == "reduce" {
+        self.reduce(op);
+      } else {
+        let value = if kind == "clear" { t.float32(0.0) } else { self.value(op["value"]) };
+        let name = op["to"];
+        if self.gpu && name not in self.logical {
+          b.eval(t.fill(self.buffers[name], value));
+        } else {
+          let shape = self.shapes[name];
+          with pos = self.parallel(shape) {
+            self.write(name, block_indices(pos, shape), value);
+          }
+        }
+      }
+    }
+  }
+
+  fn origin(self, region: PyObject) -> PyObject {
+    let start = py::list();
+    for axis in region["offsets"] {
+      if axis is None { start.append(self.t.int32(0)); }
+      else { start.append(self.values[axis["index"]] * axis["step"]); }
+    }
+    start
+  }
+
+  fn region(self, region: PyObject) -> PyObject {
+    let buffer = self.buffers[region["name"]];
+    if int(py::len(region["offsets"])) == 0 { return buffer; }
+    buffer[py::tuple(self.origin(region))]
+  }
+
+  fn copy(self, src: PyObject, dst: PyObject) {
+    let b = self.builder;
+    let t = self.t;
+    if self.gpu {
+      let a = self.region(src);
+      let c = self.region(dst);
+      if self.aligned { b.eval(t.copy(a, c)); }
+      else { b.eval(t.copy(a, c, coalesced_width: 1)); }
+      return;
+    }
+    // The serial dialects need explicit guards on the final tile.
+    let input = int(py::len(src["offsets"])) != 0;
+    let output = int(py::len(dst["offsets"])) != 0;
+    let a = src["name"];
+    let c = dst["name"];
+    let shape = if input { self.shapes[c] } else { self.shapes[a] };
+    with pos = self.parallel(shape) {
+      let local = block_indices(pos, shape);
+      if input || output {
+        let global_idx = self.origin(if input { src } else { dst });
+        let sizes = if input { self.shapes[a] } else { self.shapes[c] };
+        let first = i32(py::len(sizes)) - i32(py::len(local));
+        let mut valid = t.bool(true);
+        for i in 0..i32(py::len(local)) {
+          let j = i + first;
+          global_idx[j] = global_idx[j] + local[i];
+          valid = t.And(valid, global_idx[j] < sizes[j]);
+        }
+        if input {
+          self.write(c, local, t.if_then_else(valid, self.read(a, global_idx), t.float32(0.0)));
+        } else {
+          for cond in b.ctx_if(valid) {
+            for _ in b.ctx_then(cond) { self.write(c, global_idx, self.read(a, local)); }
+          }
+        }
+      } else { self.write(c, local, self.read(a, local)); }
+    }
+  }
+
+  fn gemm(self, op: PyObject) {
+    let t = self.t;
+    let b = self.builder;
+    let a = op["a"];
+    let rhs = op["b"];
+    let c = op["acc"];
+    let transpose = bool(op["transpose_b"]);
+    let rows = int(self.shapes[c][0]);
+    let cols = int(self.shapes[c][1]);
+    let inner = int(self.shapes[a][1]);
+    if self.gpu {
+      let warps = floor_div(self.threads, 32);
+      tile_require(rows % (warps * 16) == 0 && cols % 8 == 0 && inner % 16 == 0,
+        "CUDA gemm needs 16 rows per warp, column multiples of 8 and inner multiples of 16");
+      b.eval(t.gemm(self.buffers[a], self.buffers[rhs], self.buffers[c],
+        transpose_B: transpose, policy: t.GemmWarpPolicy.FullRow));
+      return;
+    }
+    with i = b.ctx_with(t.serial(rows)) {
+      with j = b.ctx_with(t.serial(cols)) {
+        with p = b.ctx_with(t.serial(inner)) {
+          let ij = py::list([i, j]);
+          let x = self.read(a, py::list([i, p]));
+          let y = if transpose { self.read(rhs, py::list([j, p])) } else { self.read(rhs, py::list([p, j])) };
+          self.write(c, ij, self.read(c, ij) + x * y);
+        }
+      }
+    }
+  }
+
+  fn reduce(self, op: PyObject) {
+    let t = self.t;
+    let b = self.builder;
+    let src = op["from"];
+    let dst = op["to"];
+    let axis = i32(op["dim"]);
+    let maximum = str(op["method"]) == "max";
+    let mut data = self.buffers[src];
+    let result = self.buffers[dst];
+    if self.gpu {
+      if src in self.logical {
+        let shape = self.shapes[src];
+        let temp = t.alloc_fragment(shape, "float32");
+        let neutral = if maximum { float("-inf") } else { 0.0 };
+        with pos = self.parallel(shape) {
+          let indices = block_indices(pos, shape);
+          b.assign_slice(temp, indices, self.guard(src, indices, self.read(src, indices), neutral));
+        }
+        data = temp;
+      }
+      if maximum { b.eval(t.reduce_max(data, result, dim: axis)); }
+      else { b.eval(t.reduce_sum(data, result, dim: axis)); }
+      return;
+    }
+    let neutral = if maximum { float("-inf") } else { 0.0 };
+    with i = b.ctx_with(t.serial(self.shapes[dst][0])) {
+      b.assign_slice(result, [i], t.float32(neutral));
+      with j = b.ctx_with(t.serial(self.shapes[src][axis])) {
+        let x = if axis == 1 { data[i, j] } else { data[j, i] };
+        let v = if maximum { t.max(result[i], x) } else { result[i] + x };
+        b.assign_slice(result, [i], v);
+      }
+    }
+  }
+}

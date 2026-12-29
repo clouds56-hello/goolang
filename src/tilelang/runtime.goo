@@ -54,6 +54,27 @@ fn tile_op(t: PyObject, op: PyObject, values: PyObject, cpu: bool) -> PyObject {
   }
 }
 
+// TileLang's C backend has no bfloat16 type. Use a view of the same
+// buffer and move only the bits of the current element.
+fn tile_load(t: PyObject, storage: str, value: PyObject) -> PyObject {
+  if storage == "uint16" {
+    return t.reinterpret(t.cast(value, "uint32") << 16, "float32");
+  }
+  t.cast(value, "float32")
+}
+
+fn tile_narrow(t: PyObject, storage: str, value: PyObject) -> PyObject {
+  if storage == "uint16" {
+    let bits = t.reinterpret(value, "uint32");
+    // Round ties to even and keep NaNs from rounding to infinity.
+    let nan = (bits & t.uint32(2147483647)) > t.uint32(2139095040);
+    let rounded = bits + 32767 + ((bits >> 16) & 1);
+    let high = t.if_then_else(nan, t.uint32(2143289344), rounded) >> 16;
+    return t.cast(high, "uint16");
+  }
+  t.cast(value, storage)
+}
+
 struct TileBuilder {
   t: PyObject,
   builder: PyObject,
@@ -76,35 +97,12 @@ struct TileBuilder {
 }
 
 impl TileBuilder {
-  // TileLang's C backend has no bfloat16 type. Use a view of the same
-  // buffer and move only the bits of the current element.
-  fn load(self, value: PyObject) -> PyObject {
-    let t = self.t;
-    if self.storage == "uint16" {
-      return t.reinterpret(t.cast(value, "uint32") << 16, "float32");
-    }
-    t.cast(value, "float32")
-  }
-
-  fn narrow(self, value: PyObject) -> PyObject {
-    let t = self.t;
-    if self.storage == "uint16" {
-      let bits = t.reinterpret(value, "uint32");
-      // Round ties to even and keep NaNs from rounding to infinity.
-      let nan = (bits & t.uint32(2147483647)) > t.uint32(2139095040);
-      let rounded = bits + 32767 + ((bits >> 16) & 1);
-      let high = t.if_then_else(nan, t.uint32(2143289344), rounded) >> 16;
-      return t.cast(high, "uint16");
-    }
-    t.cast(value, self.storage)
-  }
-
   fn read(self, source: PyObject, col: PyObject) -> PyObject {
     let slot = source["slot"];
     if str(source["space"]) == "scratch" { return self.scratch[slot][col]; }
     let tensor = self.tensors[slot];
-    if str(self.kinds[slot]) == "vector" { self.load(tensor[col]) }
-    else { self.load(tensor[self.row, col]) }
+    if str(self.kinds[slot]) == "vector" { tile_load(self.t, self.storage, tensor[col]) }
+    else { tile_load(self.t, self.storage, tensor[self.row, col]) }
   }
 
   fn store(self, dest: PyObject, col: PyObject, value: PyObject) {
@@ -112,7 +110,7 @@ impl TileBuilder {
     if str(dest["space"]) == "scratch" {
       b.assign_slice(self.scratch[dest["slot"]], [col], value);
     } else if !self.scalar {
-      b.assign_slice(self.output, (self.row, col), self.narrow(value));
+      b.assign_slice(self.output, (self.row, col), tile_narrow(self.t, self.storage, value));
     } else if self.gpu {
       // Every lane participates in reductions. Only one stores a row scalar.
       for cond in b.ctx_if(self.t.get_thread_binding() == 0) {
@@ -348,7 +346,7 @@ fn tile_select(plan: PyObject, framework: str, model: str) -> PyObject {
   variants.get(framework, variants["default"])
 }
 
-fn tile_compile(plan: PyObject, x: Tensor, rows: int, width: int, dtype: str, aligned: bool) -> PyObject {
+fn tile_framework(x: Tensor) -> str {
   let framework = match str(x.device.type) {
     "npu" => "cann",
     "cuda" => "cuda",
@@ -357,17 +355,35 @@ fn tile_compile(plan: PyObject, x: Tensor, rows: int, width: int, dtype: str, al
   if framework == "cuda" {
     tile_require(torch::version.hip is None, "the CUDA tile backend requires NVIDIA hardware");
   }
-  let backend = tile_backend();
+  framework
+}
+
+fn tile_variant(plan: PyObject, x: Tensor, framework: str) -> PyObject {
   let model = if framework == "cuda" {
     str(cuda::get_device_name(x.device)).lower().replace("-", "_").replace(" ", "_")
   } else { "" };
-  let variant = tile_select(plan, framework, model);
-  let func = tile_ir(plan, variant, framework, rows, width, dtype, aligned);
-  let target = match framework {
+  tile_select(plan, framework, model)
+}
+
+fn tile_target(framework: str) -> str {
+  match framework {
     "cpu" => "c",
     "cann" => "ascend",
     _ => "cuda",
-  };
+  }
+}
+
+fn tile_cache(cache: PyObject, key: PyObject, item: PyObject) {
+  if int(py::len(cache)) >= 128 { cache.pop(py::next(py::iter(cache))); }
+  cache[key] = item;
+}
+
+fn tile_compile(plan: PyObject, x: Tensor, rows: int, width: int, dtype: str, aligned: bool) -> PyObject {
+  let framework = tile_framework(x);
+  let backend = tile_backend();
+  let variant = tile_variant(plan, x, framework);
+  let func = tile_ir(plan, variant, framework, rows, width, dtype, aligned);
+  let target = tile_target(framework);
   let kernel = backend.compile(func, target: target, out_idx: [-1]);
   py::tuple((kernel, tile_workspace(variant, framework, width)))
 }
@@ -380,8 +396,7 @@ fn tile_run(
   let mut entry = cache.get(key);
   if entry is None {
     entry = tile_compile(plan, x, rows, width, dtype, aligned);
-    if int(py::len(cache)) >= 128 { cache.pop(py::next(py::iter(cache))); }
-    cache[key] = entry;
+    tile_cache(cache, key, entry);
   }
   for _ in 0..i32(entry[1]) {
     args.append(torch::empty([width], dtype: torch::float32, device: x.device));
@@ -390,13 +405,22 @@ fn tile_run(
   kernel(*args)$Tensor
 }
 
+fn tile_primal(value: Tensor, dual: bool) -> Tensor {
+  if dual {
+    tile_require(forward_ad::unpack_dual(value).tangent is None, "tile kernels do not support forward gradients");
+  }
+  if bool(value.requires_grad) {
+    tile_require(!bool(torch::is_grad_enabled()), "detach tile inputs or disable gradient recording");
+    value.detach()$Tensor
+  } else { value }
+}
+
 fn tile_launch(cache: PyObject, spec: str, inputs: [Tensor], scalars: [float]) -> Tensor {
   let mut plan = cache.get(spec);
   if plan is None {
     plan = json::loads(spec);
     plan["tile"] = plan["layout"]["inputs"].index("matrix");
-    if int(py::len(cache)) >= 128 { cache.pop(py::next(py::iter(cache))); }
-    cache[spec] = plan;
+    tile_cache(cache, py::str(spec), plan);
   }
   let anchor = i32(plan["tile"]);
   let x = inputs[anchor];
@@ -430,13 +454,7 @@ fn tile_launch(cache: PyObject, spec: str, inputs: [Tensor], scalars: [float]) -
     // CUDA can use 256-bit loads. Even a contiguous view may start at
     // an odd element, so specialize separately for offset pointers.
     if device == "cuda" && int(value.data_ptr()) % 32 != 0 { aligned = false; }
-    if dual {
-      tile_require(forward_ad::unpack_dual(value).tangent is None, "tile kernels do not support forward gradients");
-    }
-    let data = if bool(value.requires_grad) {
-      tile_require(!bool(torch::is_grad_enabled()), "detach tile inputs or disable gradient recording");
-      value.detach()$Tensor
-    } else { value };
+    let data = tile_primal(value, dual);
     let storage = if bits { data.view(torch::uint16)$Tensor } else { data };
     if str(plan["layout"]["inputs"][i]) == "vector" {
       tile_require(int(value.dim()) == 1 && int(value.size(0)) == width, "expected a vector matching the last dimension");

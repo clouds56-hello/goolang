@@ -7,6 +7,11 @@ a [Goo adapter](../src/tilelang/runtime.goo) builds a
 and hands it to the [TileLang compiler](https://www.tilelang.com/autoapi/tilelang/jit/index.html).
 The host passes ordinary PyTorch tensors.
 
+Start with [one row per block](#write-the-parallel-loops) for RMSNorm
+or [a grid of matrix tiles](#tile-a-matrix-product) for a pipelined
+product. The [transformer examples](../examples/transformer_kernels)
+include explicit FlashAttention forward and backward passes.
+
 ## Try it
 
 From a checkout with [Goo on PATH](../README.md#try-it), run either
@@ -132,11 +137,94 @@ pub fn energy(x: Tensor) -> Tensor {
 With an input of shape `[2, 7, 37]`, `energy` returns a float32 tensor
 of shape `[2, 7]`. A one-dimensional input gives a rank-zero tensor.
 
-All matrix inputs must have the same shape. A vector must have exactly
+In the row view, matrix inputs share a shape. A vector must have exactly
 `n` elements. Use contiguous tensors on one device with one dtype,
 `float32`, `float16` or `bfloat16`. Arithmetic and reductions use float32.
 The `float` argument `eps` is a runtime scalar. Changing it reuses the
 compiled kernel.
+
+## Tile a matrix product
+
+In the [matrix example](../examples/transformer_kernels/src/matrix.goo),
+the grid covers the output. Each block loads pairs of input tiles and
+accumulates their products. Try `goo run examples/transformer_kernels -t tilelang`
+to check the result for a 33×39 matrix and a 39×51 matrix.
+
+```rust
+#[kernel(tile)]
+pub fn matmul(a: Tensor, b: Tensor) -> Tensor {
+  let (m, k) = a.shape;
+  let (k, n) = b.shape;
+  let bm = 32;
+  let bn = 64;
+  let bk = 32;
+  let out = tile::empty([m, n]);
+  with grid = tile::kernel(tile::ceildiv(n, bn), tile::ceildiv(m, bm), threads: 64) {
+    let (bx, by) = grid;
+    let lhs = tile::alloc_shared([bm, bk]);
+    let rhs = tile::alloc_shared([bk, bn]);
+    let acc = tile::alloc_fragment::<f32>([bm, bn]);
+    tile::clear(acc);
+    for p in tile::pipelined(tile::ceildiv(k, bk), stages: 2) {
+      tile::copy(a[by * bm, p * bk], lhs);
+      tile::copy(b[p * bk, bx * bn], rhs);
+      tile::gemm(lhs, rhs, acc);
+    }
+    tile::copy(acc, out[by * bm, bx * bn]);
+  }
+  out
+}
+```
+
+Here `a.shape` and `b.shape` name physical axes. The shared name `k`
+requires equal inner sizes. A plain `tile::kernel(m)` with one
+two-axis `.shape` still uses the row view. A grid with multiple axes
+or a `tile::ceildiv` partition uses physical shapes, as do multiple
+shape bindings, other ranks, or explicit `tile::shape(a)`.
+
+1. Bind each input's one to four axes and allocate one or two outputs.
+  Use `tile::shape::<f32>(x)` for an FP32 side input such as the
+  log-sum-exp, and `tile::empty::<f32>([m])` for an FP32 output.
+2. Each grid axis is a dimension or a partition of one. Bind the
+  indices in launch order. Here `bx` picks output columns and `by`
+  picks rows. `p` sweeps the inner dimension in steps of `bk`.
+3. `tile::copy` takes the origin in global memory and the whole
+  scratch buffer. The last tile loads zeros past an edge and stores
+  only valid elements. Use origin `0` to cover a full named axis.
+4. `tile::gemm` adds to the accumulator. Clear it before the loop.
+  Use `transpose_b: true` for a right input stored as `[n, k]`.
+  `stages: 2` requests a two-stage CUDA pipeline. CPU and Ascend
+  execute the same operations in serial order.
+5. Accelerator layouts impose shape limits. For CUDA choose a row
+  tile divisible by 16 times the warp count, a column tile divisible
+  by 8 and an inner tile divisible by 16. Named full axes can be
+  padded within scratch. The physical tensors keep their original sizes.
+
+[Addition](../examples/transformer_kernels/src/matrix.goo) uses
+`for (i, j) in tile::parallel(size, size)` to update individual lanes.
+[Sinkhorn](../examples/transformer_kernels/src/deepseek.goo) alternates
+`tile::reduce_sum(mix, rows, dim: 1)` and
+`tile::reduce_sum(mix, cols, dim: 0)` inside `tile::serial(9)`.
+A vector can broadcast on either axis of a parallel loop.
+
+### Stream a sequence
+
+[FlashAttention](../examples/transformer_kernels/src/flash.goo)
+launches one grid axis each for query tiles, heads and batches.
+It streams key tiles, rescales the running softmax at each new
+maximum and returns the output and row log-sum-exp. Mask the
+out-of-bounds scores explicitly. A key filled with zeros still has
+a finite dot product and would otherwise contribute to the softmax.
+
+```sh
+goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 --dim dim=32 --flag causal --dtype float16 --emit tir
+```
+
+Look for two matrix products inside the four key iterations. The
+[backward pass](../examples/transformer_kernels/src/flash_backward.goo)
+reconstructs each probability tile from the saved row statistics.
+See the [autograd example](../examples/transformer_kernels/autograd_example.py)
+for calling it from `loss.backward()`.
 
 ## Override a target
 
@@ -229,8 +317,12 @@ The default `--emit plan` requires only Goo. `--emit tir` prints a
 TileLang `PrimFunc`. `--emit source` prints CUDA, AscendC or CPU source.
 These two modes use the Python environment above. Inspection builds
 a separate driver and never runs the package's `main` or launches the
-kernel. Defaults are one row, width 1024, float32 and generic CUDA
-(`sm_80` for source generation). The preview assumes aligned storage.
+kernel. Defaults are float32, aligned storage and generic CUDA
+(`sm_80` for source generation). Row kernels default to one row
+and width 1024. For physical grids, use `--dim NAME=SIZE` per axis.
+First occurrences in the last two positions default to 64 and other
+axes default to 1. A repeated axis keeps its first size. Use
+`--flag NAME` to set a boolean parameter to true. Others are false.
 Omit `--kernel` when there is just one choice. Use `module::name` for
 ambiguous public names.
 
@@ -251,21 +343,27 @@ Ordinary `-t python`, `-t extension` and Python-enabled `-t native`
 hosts use the same dispatch. TileLang owns device compilation. No
 `--cuda` flag is needed for these functions.
 
-## Limits of the first implementation
+## Limits and verification
 
-- This is a forward-only row model. For inference on trainable
-  parameters, disable gradient recording or detach the inputs. Forward
-  gradients are unsupported. The separate [scalar kernel path](kernels.md)
-  still supports `#[kernel(grad)]`.
-- Input element counts must fit a signed 32-bit index. Empty outer
-  dimensions return an empty result. The last dimension must be nonempty.
-  Transposed or expanded storage may need an explicit `.contiguous()`.
-- A first call compiles for a shape, dtype, address alignment and
-  device. Subsequent calls can reuse that code. Account for both
-  compilation and launch overhead when evaluating short workloads.
-  Floating-point rounding and reduction order can vary by backend.
-- The current subset supports one row grid, one-dimensional parallel
-  loops, row copies and reductions. Matrix tiles, pipelined loops,
-  `tile::gemm` and backward kernels are outside this subset.
-  [RFC 0313](../rfcs/0313-tilelang-kernels.md) records the contract and
-  how to run the backend checks.
+- Row kernels require contiguous inputs and a nonempty last dimension.
+  They allow empty outer dimensions. Physical grids require positive
+  dimensions and accept read-only views with positive strides and a
+  contiguous last axis. This lets attention read packed projections
+  without copying the keys and values. Expanded inputs may require
+  `.contiguous()`. Both views require one device, compatible dtypes
+  and a storage span that fits signed 32-bit indices.
+- Bare tile launches reject tracked inputs while gradient recording
+  is enabled, and reject forward tangents. Disable recording for
+  inference or supply an explicit backward operation as in the
+  [training example](../examples/transformer_kernels). The separate
+  [scalar kernel path](kernels.md) supports `#[kernel(grad)]`.
+- The first call compiles for a shape, strides, dtype, address alignment,
+  device and boolean flags. Float arguments can vary without a new
+  compilation. Account for JIT and launch overhead in measurements.
+  Reduction order, storage rounding and CUDA TF32 matrix inputs can
+  affect results. The backend checks resource and layout limits.
+- [RFC 0313](../rfcs/0313-tilelang-kernels.md) describes the row
+  view. [RFC 0314](../rfcs/0314-block-kernels.md) describes physical
+  grids, copies and matrix operations. Run the
+  [compiler checks](compiler.md#check-the-tilelang-backend) to test
+  both against real PyTorch tensors.

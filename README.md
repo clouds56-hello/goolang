@@ -204,6 +204,7 @@ such as `#[protocol(enter)]`.
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use a pair of [context managers](docs/language.md#context-managers) in one header to close each tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
 | [RMSNorm and softmax](examples/tile_ops/src/main.goo) | `goo run examples/tile_ops -t tilelang` | [Write parallel loops and reductions](docs/tilelang.md) in Goo for PyTorch tensors |
+| [Transformer kernels](examples/transformer_kernels) | `goo run examples/transformer_kernels -t tilelang` | Check tiled GEMM, SwiGLU, mHC Sinkhorn and FlashAttention forward and backward against PyTorch |
 | [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo -t python` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
 | [Fit batch times](examples/batch_fit/src/fit.goo) | `goo run examples/batch_fit -t python` | Use [checked NumPy and Polars bindings](docs/python.md#use-the-numpy-and-polars-bindings) to fit the fixed cost per batch and the cost per token |
 | [Model search](examples/model_neighbors/src/main.goo) | `goo run examples/model_neighbors -t native` | [Build the standalone array and frame packages](packages/standalone/README.md) to rank models by latency and memory without Python |

@@ -22,11 +22,10 @@ more experience migrating Python projects.
 
 ## What comes next
 
-Try [Goo tile kernels](tilelang.md) in an existing PyTorch inference
-workload. Compare correctness, first-call cost and warm latency against
-the operation it uses today. B200 and Ascend execution still need
-hardware checks. The current kernels support explicit parallel loops
-over the last dimension for forward computations.
+Measure the [attention kernels](../examples/transformer_kernels)
+in a PyTorch training workload. Compare peak memory, first-call
+cost and warm latency with the operation it uses today.
+B200 and Ascend execution still need hardware checks.
 
 Evaluate the boundary between Goo interfaces and Python callers.
 Today, a Goo helper can require a `Model` or `Sequence<T>`, while its
@@ -58,6 +57,7 @@ same seed gave different results. Hardware tests stay optional.
 | Continue a batch of prompts | [Rotary generation](../workloads/rotary_lm/README.md#generate-from-padded-prompts) | Compare generated IDs, cache memory and latency on the target device |
 | Optimize a numerical operation | [CPU and CUDA kernels](kernels.md) | Compare outputs and gradients with an independent implementation before timing |
 | Combine reductions and elementwise work | [TileLang kernels](tilelang.md) | Compare RMSNorm and softmax with PyTorch on the same device |
+| Write a tiled attention kernel | [Transformer kernels](../examples/transformer_kernels) | Inspect the two products per key tile and check all three gradients |
 | Verify a complete step | [Training checks](../workloads/byte_lm/README.md#verify-against-pytorch) | Compare logits, loss, gradients, updated parameters and saved weights |
 | Process a corpus without installing Python packages | [Corpus statistics](../examples/corpus_stats.goo) and [JSON Lines](../examples/jsonl_stats.goo) | The same counts on Wasm, bytecode and native Linux |
 
@@ -1252,6 +1252,16 @@ fragments, parallel loops and reductions for RMSNorm and softmax.
 Framework and device overrides share one typed host call. The
 [target preview](tilelang.md#inspect-the-generated-code) shows how the
 B200 implementation keeps a row in a second fragment for reuse.
+
+### 127. Train with tiled matrix operations
+
+[Physical grids](tilelang.md#tile-a-matrix-product) support pipelined
+copies, matrix products and reductions across either axis. The
+[transformer examples](../examples/transformer_kernels) port operations
+from DeepSeek, TileLang and FlashAttention. A [PyTorch autograd
+example](../examples/transformer_kernels/autograd_example.py) runs the Goo
+attention forward and backward programs through `loss.backward()`.
+The kernels read views of a packed QKV projection directly.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

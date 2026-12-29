@@ -24,6 +24,7 @@ on first use. Preview one implementation without running the caller.
 goo build examples/tile_ops -t tilelang
 goo tile examples/tile_ops --kernel rms_norm --device b200
 goo tile examples/tile_ops --kernel rms_norm --framework cann --emit source
+goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 --flag causal --emit tir
 ```
 
 ## Process inputs

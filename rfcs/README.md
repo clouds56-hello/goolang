@@ -341,3 +341,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0311](0311-native-objects.md) | Managed native objects | Implemented |
 | [0312](0312-standalone-scientific-packages.md) | Standalone array and data frame packages | Implemented |
 | [0313](0313-tilelang-kernels.md) | Explicit kernel schedules through TileLang | Implemented |
+| [0314](0314-block-kernels.md) | Multidimensional TileLang kernels | Implemented |

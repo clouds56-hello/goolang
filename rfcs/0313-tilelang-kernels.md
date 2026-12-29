@@ -65,6 +65,10 @@ The [host](../examples/tile_ops/src/main.goo) imports one function.
 
 ## Rules
 
+These rules describe the single row grid. [RFC 0314](0314-block-kernels.md)
+extends the same attribute and target selection to physical tensor grids,
+boolean flags, paired results and explicit backward programs.
+
 ### Signature and shape
 
 - `#[kernel(tile)]` introduces a restricted body on an ordinary package
@@ -203,9 +207,9 @@ Python source would add another source language and toolchain step.
 The earlier row-expression design inferred when to launch loops and
 which values to recompute. That hid the choice between reloading a row
 and keeping it in a fragment. Writing the schedule takes more code and
-makes memory pressure the kernel author's responsibility. The current
-grid supports last-axis operations. Matrix tiles and pipelining require
-further design.
+makes memory pressure the kernel author's responsibility. The row
+grid supports last-axis operations. [Physical grids](0314-block-kernels.md)
+use the same launch form for matrix tiles and pipelines.
 
 TileLang's builder is a version-sensitive dependency. The example pins
 the tested version. JIT latency, device availability, launch overhead and
@@ -245,9 +249,8 @@ the input program.
 
 ## Open questions
 
-How should Goo describe two-dimensional grids, partial tiles, pipelined
-copies and matrix multiplication? How should a package supply a custom
-backward kernel? Which schedules should be selected by measurement?
+How should Goo associate an explicit backward program with a forward
+function automatically? Which schedules should be selected by measurement?
 
 ## Decision and evidence
 
