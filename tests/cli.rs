@@ -99,6 +99,8 @@ mod support;
 mod tensors;
 #[path = "cli/tilelang.rs"]
 mod tilelang;
+#[path = "cli/wasm_distribution.rs"]
+mod wasm_distribution;
 #[path = "cli/wheels.rs"]
 mod wheels;
 

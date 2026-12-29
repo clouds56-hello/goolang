@@ -11,12 +11,13 @@ pub struct FunctionListing {
   pub body: String,
 }
 
-/// Produce the .pyc and a listing for each host function. Mixed modules
-/// require the companion libraries from [bundle_for] to run.
+/// Produce the .pyc and a listing for each host function. Execution uses
+/// the same companions and dependencies as [distribution_for].
 pub fn inspect(program: &Program, version: Version) -> Result<(Vec<u8>, Vec<FunctionListing>)> {
   let mut functions = Vec::new();
   let parts = crate::link::placement::Parts::new(program);
-  let bytes = emit_module(&parts, version, None, Some(&mut functions))?;
+  let suffix = bundle::distribution_host(&parts).map(|(suffix, _)| suffix);
+  let bytes = emit_module(&parts, version, None, suffix, Some(&mut functions))?;
   Ok((bytes, functions))
 }
 

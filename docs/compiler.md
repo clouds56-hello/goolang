@@ -20,14 +20,16 @@ the [linker](../src/link/placement.rs) computes the host's reachable
 functions with each marked body replaced by a call boundary. It follows
 the original bodies separately for each backend, including callbacks,
 then remaps function IDs and imports. The [Python emitter](../src/python/bundle.rs)
-assembles the call adapters. Its `python::bundle_for` and
-`python::bundle_tests` APIs return bytecode and filename suffixes with
-their file contents. The single-file APIs reject a module needing
-companion libraries.
+assembles the call adapters. `python::bundle_for` and `python::bundle_tests`
+return bytecode, local libraries with filename suffixes and any extra
+runtime requirements. `python::distribution_for` separates the Wasm
+host when the wheel has no native code. The single-file APIs can emit
+Wasm functions using the installed host. Native functions require a bundle.
 
-On little-endian Linux, `build.rs` also compiles the [Wasm host](../wasm_host/src/extension.rs)
-as a PyO3 extension using the stable CPython 3.12 ABI. The compiler
-embeds this binary. The compiler and the runtime share the same Rust
+For local execution, `build.rs` builds the [Wasm host](../wasm_host/src/extension.rs)
+independently of the native archive. It embeds a PyO3 extension using
+the stable CPython 3.12 ABI on Linux, macOS, Windows and selected BSDs.
+The compiler and the runtime share the same Rust
 definitions for the signatures. Wasmi caches the compiled Wasm module.
 The host copies out each result and resets the Goo heap before reusing
 the instance. A failed call drops the instance. A later call creates a
@@ -113,8 +115,10 @@ for the lookup rules.
 
 ### Check Python wheels
 
-The [wheel writer](../src/wheel.rs) packages the same bytecode or
-extension as `goo build`. For a native wheel the compiler checks the
+The [wheel writer](../src/wheel.rs) uses a [separate engine](python.md#distribute-python-and-wasm)
+for portable Python and Wasm packages. The [distribution tests](../tests/cli/wasm_distribution.rs)
+check the guest bytes, import behavior, dependency conflicts and local
+execution. For a native wheel the compiler checks the
 selected release against the `Python.h` used by Clang. The
 [CLI tests](../tests/cli/wheels.rs) rebuild from different directories
 and [inspect the archive](../tests/wheel_contents.py), including every

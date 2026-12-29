@@ -155,12 +155,6 @@ impl<'a> Parts<'a> {
 
   pub fn check(&self) -> Result<(), String> {
     self.host.reject_native("CPython bytecode")?;
-    if (self.wasm.is_some() || self.native.is_some()) && crate::native::check_host().is_err() {
-      return Err(
-        "a Python module with native or Wasm functions currently requires little-endian Linux"
-          .into(),
-      );
-    }
     if let Some(native) = &self.native {
       crate::native::check_extension(native)?;
     }

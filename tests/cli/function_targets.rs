@@ -170,7 +170,10 @@ fn mixed_tests_callbacks_default_arguments_and_python_imports() {
   write(root, "mixed.goo", FIXTURE);
   let program = Package::single(FIXTURE).check().unwrap();
   assert!(python::emit(&program).unwrap_err().contains("bundle_for"));
-  let (_, listing) = python::inspect(&program, python::Version::default()).unwrap();
+  let (bytes, listing) = python::inspect(&program, python::Version::default()).unwrap();
+  for suffix in [".native.so", ".wasm.so"] {
+    assert!(bytes.windows(suffix.len()).any(|w| w == suffix.as_bytes()));
+  }
   for (name, call) in [("tokenize", "$native.f"), ("classify", "$wasm")] {
     let f = listing.iter().find(|f| f.name == name).unwrap();
     assert!(f.body.contains(call), "{}", f.body);

@@ -64,11 +64,20 @@ the device calculation. Use `goo tile` to inspect its schedule separately.
 * A standalone Wasm or native build can use its own explicit target.
   Reject a reachable incompatible target with a diagnostic that points
   to the Python host. Python stubs report the source API.
-* Bytecode contains the Wasm binary. Append `.native.so` and `.wasm.so`
-  to the bytecode path for the native extension and the Wasmi host,
-  respectively. Use only the companions that the host reaches. Resolve
-  these paths relative to the module on import. A mixed wheel carries
-  all required libraries, a local platform tag and a `1mixed` build tag.
+* Check each reachable backend independently. Only a reachable native
+  function requires the Goo native toolchain. The Wasm binary lives in
+  the bytecode. Wasm linear memory uses little-endian numbers. Convert
+  explicitly when reading or writing memory, regardless of host byte order.
+* For local builds append `.native.so` for the native extension and
+  `.wasm.so` (`.wasm.pyd` on Windows) for the bundled Wasmi host. Load
+  these relative to the module. A compiler without an embedded Wasm
+  host uses the installed `_goo_wasm` extension.
+* A Python wheel with Wasm and no native code carries the guest, uses
+  `cp3XY-none-any` and requires the exact `goo-wasm-host` version that
+  defines its signatures. Install that extension for the destination.
+  Merge this pin with the ordinary Python requirements. Reject a
+  conflict or a dependency on the package itself. A wheel with native
+  code carries local libraries, a platform tag and a `1mixed` build tag.
 
 ## Alternatives and costs
 
@@ -90,7 +99,8 @@ libraries and uses a local platform wheel.
 Exercise direct calls, callbacks, private helpers, mixed module imports,
 test discovery, wheels, rejected signatures, real device execution and
 traps followed by successful calls. Verify that an unavailable backend
-cannot silently fall back to Python.
+cannot silently fall back to Python. Compare the portable wheel across
+build hosts and execute it on both little-endian and big-endian machines.
 
 ## Open questions
 
@@ -109,3 +119,6 @@ check placement, diagnostics, inspection and missing libraries. The
 calls through the native extension and Wasmi. [Wheel tests](../tests/cli/wheels.rs)
 cover a native dependency used alongside Wasm, and [TileLang tests](../tests/cli/tilelang.rs)
 run the classifier against PyTorch on CPU and CUDA.
+The [distribution tests](../tests/cli/wasm_distribution.rs) cover a
+portable wheel, host requirements, and dead native code. The same
+[client](../tests/fixtures/wasm_distribution.py) can run on either byte order.

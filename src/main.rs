@@ -348,7 +348,13 @@ fn install(pending: Vec<(PathBuf, Vec<u8>, bool)>) -> Result<(), String> {
       temp.write_all(&bytes)?;
       temp.flush()?;
       if executable {
-        make_executable(temp.path())?;
+        #[cfg(unix)]
+        {
+          use std::os::unix::fs::PermissionsExt;
+          temp
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o700))?;
+        }
       }
       Ok(temp)
     };
@@ -364,15 +370,6 @@ fn install(pending: Vec<(PathBuf, Vec<u8>, bool)>) -> Result<(), String> {
   Ok(())
 }
 
-fn make_executable(path: &Path) -> io::Result<()> {
-  #[cfg(unix)]
-  {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-  }
-  Ok(())
-}
-
 fn launch<T>(
   binary: &Binary,
   target: Target,
@@ -382,16 +379,16 @@ fn launch<T>(
   args: &[String],
   execute: impl Fn(&mut Command) -> io::Result<T>,
 ) -> Result<T, String> {
-  let path = match binary {
-    Binary::File(file) => file.to_path_buf(),
-    Binary::Python(dir) => dir.path().join("main.pyc"),
+  let (path, needs_site) = match binary {
+    Binary::File(file) => (file.to_path_buf(), false),
+    Binary::Python { dir, needs_site } => (dir.path().join("main.pyc"), *needs_site),
   };
   match target {
     Target::Native => execute(Command::new(path).args(test).args(args))
       .map_err(|e| format!("cannot launch native program: {e}")),
     Target::Python => execute(
       Command::new(version.interpreter())
-        .args(if program.python_imports.is_some() {
+        .args(if program.python_imports.is_some() || needs_site {
           &["-P"][..]
         } else {
           &["-I", "-S"][..]
@@ -455,7 +452,10 @@ fn run(
 
 enum Binary {
   File(tempfile::TempPath),
-  Python(tempfile::TempDir),
+  Python {
+    dir: tempfile::TempDir,
+    needs_site: bool,
+  },
 }
 
 impl Binary {
@@ -476,7 +476,10 @@ impl Binary {
     for (suffix, bytes) in bundle.companions {
       fs::write(companion_path(&module, suffix), bytes).map_err(|e| e.to_string())?;
     }
-    Ok(Self::Python(dir))
+    Ok(Self::Python {
+      dir,
+      needs_site: !bundle.requirements.is_empty(),
+    })
   }
 }
 

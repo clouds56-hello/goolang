@@ -1,0 +1,28 @@
+type Reading = (i32, int, float, complex, str, bytes);
+
+#[target(wasm)]
+pub fn update(row: Reading) -> Reading {
+  let (id, total, weight, phase, label, data) = row;
+  (id + 1, total + 123456n, weight * 2.5, phase + phase, label + "☄", data + b"!")
+}
+
+#[target(wasm)]
+pub fn take(items: [Reading], index: i32) -> Reading {
+  update(items[index])
+}
+
+pub fn score(values: [i32]) -> i32 {
+  get(values, 1) + 2
+}
+
+#[target(wasm)]
+fn get(values: [i32], index: i32) -> i32 { values[index] }
+
+// An unreachable function must not impose a platform or linker requirement.
+#[target(native)]
+fn unused() {}
+
+fn main() { println(score([0, 40])); }
+
+#[test]
+fn evaluate() { assert(score([0, 40]) == 42); }

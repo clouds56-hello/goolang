@@ -59,25 +59,30 @@ impl Options {
       .filter(|v| valid_release(v))
       .ok_or("a wheel needs a numeric [package] version in Goo.toml such as 0.1.0")?;
     let dist = format!("{}-{release}", normalized(name));
-    let dependencies = requirements::collect(&pkg, &self.requires)?;
-    let metadata = metadata(name, release, version, dependencies);
     let py = format!("cp3{}", version.minor());
     let mut files = Vec::new();
-    match self.target {
+    let runtime = match self.target {
       Target::Python => {
-        let bundle = goolang::python::bundle_for(&program, version)?;
+        let bundle = goolang::python::distribution_for(&program, version)?;
         files.push((format!("{module}.pyc"), bundle.bytecode));
         for (suffix, bytes) in bundle.companions {
           files.push((format!("{module}.pyc{suffix}"), bytes));
         }
+        bundle.requirements
       }
       Target::Extension => {
         files.push((
           format!("{module}.so"),
           native::emit_extension_for(&program, &module, version, self.cuda)?,
         ));
+        Vec::new()
       }
+    };
+    if !runtime.is_empty() && normalized(name) == normalized(goo_wasm_host::DISTRIBUTION) {
+      return Err("the wheel would depend on itself as its Wasm host. Use --name to choose a different distribution name.".into());
     }
+    let dependencies = requirements::collect(&pkg, &self.requires, &runtime)?;
+    let metadata = metadata(name, release, version, dependencies);
     let mixed = files.len() > 1;
     let pure = self.target == Target::Python && !mixed;
     let tag = if pure {
@@ -183,6 +188,8 @@ fn archive(
   let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
   let options = SimpleFileOptions::default()
     .compression_method(CompressionMethod::Stored)
+    // Store the same Unix permissions and creator ID on every build host.
+    .system(zip::System::Unix)
     .unix_permissions(0o644)
     .last_modified_time(DateTime::default());
   let info = format!("{dist}.dist-info");

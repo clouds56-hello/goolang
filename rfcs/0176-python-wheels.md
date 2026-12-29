@@ -74,9 +74,11 @@ with `--python-version 3.13` for CPython 3.13.
   This target emits version-specific bytecode directly and can be built
   without a Python installation. Do not emit Python wrapper source.
 - [RFC 0315](0315-function-targets.md) extends `-t python` for modules
-  with native or Wasm functions. Include their private libraries beside
-  the bytecode, use the local extension platform and ABI tags, and mark
-  the build `1mixed`. Include every file in `RECORD`.
+  with native or Wasm functions. A wheel with Wasm and no native code
+  keeps the `none-any` tag and declares the matching `goo-wasm-host`
+  distribution. With native code, include the private libraries beside
+  the bytecode, use local extension platform and ABI tags and mark the
+  build `1mixed`. Include every file in `RECORD`.
 - With `-t extension`, use the native extension compiler. Match the
   selected CPython minor to the native development configuration.
   Support ordinary release ABIs on little-endian Linux x86-64 and

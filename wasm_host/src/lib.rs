@@ -1,10 +1,14 @@
-//! Value layouts shared by the compiler and the embedded Wasm host.
-//! Only the private CPython extension needs the execution engine.
+//! Value layouts shared by the compiler and the CPython Wasm host.
+//! Only the extension needs the execution engine.
 
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "extension")]
 mod extension;
+
+pub const DISTRIBUTION: &str = env!("CARGO_PKG_NAME");
+/// Keep the installed host in lockstep with the serialized signatures.
+pub const REQUIREMENT: &str = concat!(env!("CARGO_PKG_NAME"), "==", env!("CARGO_PKG_VERSION"));
 
 #[derive(Serialize, Deserialize)]
 pub struct Signature {

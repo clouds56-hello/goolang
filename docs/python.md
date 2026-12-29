@@ -3266,8 +3266,8 @@ If pip reports an unsupported wheel, match `--python-version` to the
 installing interpreter. For example, `--python-version 3.13` produces
 `cp313-none-any` bytecode for CPython 3.13.
 
-When a [function selects native or Wasm](targets.md#choose-a-backend-for-one-function),
-`goo wheel` includes the private libraries beside the bytecode. The
+When a [reachable function selects native](targets.md#choose-a-backend-for-one-function),
+`goo wheel` includes the local libraries beside the bytecode. The
 `1mixed` build tag distinguishes this platform wheel from a whole-module
 extension. Install it on a compatible Linux system with the matching
 CPython version. The [classifier example](../examples/mixed_pipeline)
@@ -3344,6 +3344,44 @@ See [RFC 0176](../rfcs/0176-python-wheels.md) for archive rules,
 [RFC 0179](../rfcs/0179-python-package-metadata.md) for a complete
 package and the [installation tests](../tests/wheel_install.py) for
 an offline installation with a local dependency.
+
+## Distribute Python and Wasm
+
+Create a library with `goo new packet --lib`. In `packet/src/lib.goo`
+put `#[target(wasm)]` above the generated `add` function.
+
+```goo
+#[target(wasm)]
+pub fn add(a: i32, b: i32) -> i32 { a + b }
+```
+
+`goo test packet` uses the local Wasmi engine. For distribution, build
+the application wheel once per CPython minor release. The default is 3.14.
+
+```sh
+goo wheel packet
+```
+
+The file `packet/build/packet-0.1.0-cp314-none-any.whl` contains the
+Python bytecode, Wasm binary and signatures. The same file works on
+different operating systems, architectures and byte orders with a
+matching interpreter and the [Wasmi host](../wasm_host/pyproject.toml).
+The wheel pins `goo-wasm-host` to the compiler's host version.
+
+Build that dependency once on each destination platform using Rust and
+the Goo checkout. These commands use a CPython 3.14 virtual environment
+and run from the repository root.
+
+```sh
+python3 -m pip wheel ./wasm_host --wheel-dir target/hosts
+python3 -m pip install --no-index --find-links target/hosts packet/build/packet-0.1.0-cp314-none-any.whl
+python3 -I -c 'import packet; print(packet.add(20, 22))'
+```
+
+The last command prints `42`. You can share the host wheel across Goo
+packages on compatible machines. It uses the CPython 3.12 stable ABI.
+Only the application wheel changes when the Goo code changes. A reachable
+`#[target(native)]` function makes the package [platform-specific](#install-a-compiled-module).
 
 ## Compile a Python extension
 

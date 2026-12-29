@@ -3,7 +3,7 @@
 
 mod assembler;
 mod bundle;
-pub use bundle::{Bundle, bundle_for, bundle_tests};
+pub use bundle::{Bundle, bundle_for, bundle_tests, distribution_for};
 pub(crate) mod dictionaries;
 mod emit;
 mod inputs;
@@ -34,8 +34,8 @@ pub fn interpreter() -> OsString {
   Version::default().interpreter()
 }
 
-/// Assemble a standalone module. Internal names use a prefix that cannot
-/// collide with Goolang identifiers, even if the package exports a builtin.
+/// Assemble one bytecode file. Wasm functions use the installed host.
+/// Use `bundle_for` to include local extension libraries.
 pub fn emit(program: &Program) -> Result<Vec<u8>> {
   emit_for(program, Version::default())
 }
@@ -58,6 +58,7 @@ fn emit_module(
   parts: &crate::link::placement::Parts<'_>,
   version: Version,
   tests: Option<&crate::TestSuite>,
+  wasm_suffix: Option<&str>,
   mut listing: Option<&mut Vec<FunctionListing>>,
 ) -> Result<Vec<u8>> {
   parts.check()?;
@@ -127,7 +128,7 @@ fn emit_module(
   let sys = module.name("sys");
   module.asm.op(ImportName, sys);
   module.store_name("$sys");
-  module.link_targets(parts)?;
+  module.link_targets(parts, wasm_suffix)?;
   module.link_runtime(program)?;
   let arguments = program.uses_host(Host::Argument);
   if arguments {

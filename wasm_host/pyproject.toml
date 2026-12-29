@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "goo-wasm-host"
+requires-python = ">=3.12"
+dynamic = ["version"]
+
+[tool.maturin]
+bindings = "pyo3"
+module-name = "_goo_wasm"
+features = ["extension"]

@@ -1,6 +1,6 @@
 //! CPython owns the export wrappers and invokes one private entry per
-//! selected function. Libraries live next to the bytecode, including in
-//! isolated Python processes that have no module directory on sys.path.
+//! selected function. Local runs can load private libraries in isolated
+//! Python processes. Portable distributions import the destination's host.
 
 use super::*;
 use crate::{link::placement::Parts, native, syntax::FunctionTarget, wasm};
@@ -9,34 +9,57 @@ use goo_wasm_host::{Layout, Signature};
 const NATIVE: &str = "_goo_native";
 const NATIVE_SUFFIX: &str = ".native.so";
 const WASM: &str = "_goo_wasm";
-const WASM_SUFFIX: &str = ".wasm.so";
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
-static WASM_HOST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/wasm_host.so"));
-#[cfg(not(all(target_os = "linux", target_endian = "little")))]
-static WASM_HOST: &[u8] = &[];
+type Companion = (&'static str, &'static [u8]);
+
+#[cfg(bundled_wasm_host)]
+const LOCAL_HOST: Option<Companion> = Some((
+  env!("GOO_WASM_SUFFIX"),
+  include_bytes!(concat!(env!("OUT_DIR"), "/runtime/wasm_host")),
+));
+#[cfg(not(bundled_wasm_host))]
+const LOCAL_HOST: Option<Companion> = None;
 
 /// A CPython module and its private libraries. Append each suffix to
 /// the complete module filename, including its `.pyc` extension.
 pub struct Bundle {
   pub bytecode: Vec<u8>,
   pub companions: Vec<(&'static str, Vec<u8>)>,
+  /// Runtime distributions required in addition to the package manifest.
+  pub requirements: Vec<String>,
 }
 
 /// Compile a module, including its reachable native and Wasm functions.
 pub fn bundle_for(program: &Program, version: Version) -> Result<Bundle> {
-  bundle(program, version, None)
+  bundle(Parts::new(program), version, None, LOCAL_HOST)
+}
+
+/// Keep the application wheel portable when it has no native functions.
+/// A wheel with native code already targets this host and can ship Wasmi.
+pub fn distribution_for(program: &Program, version: Version) -> Result<Bundle> {
+  let parts = Parts::new(program);
+  let host = distribution_host(&parts);
+  bundle(parts, version, None, host)
+}
+
+pub(super) fn distribution_host(parts: &Parts<'_>) -> Option<Companion> {
+  LOCAL_HOST.filter(|_| parts.native.is_some())
 }
 
 /// Compile a test dispatcher and the libraries used by the selected tests.
 pub fn bundle_tests(suite: &crate::TestSuite, version: Version) -> Result<Bundle> {
-  bundle(&suite.program, version, Some(suite))
+  bundle(Parts::new(&suite.program), version, Some(suite), LOCAL_HOST)
 }
 
-fn bundle(program: &Program, version: Version, tests: Option<&crate::TestSuite>) -> Result<Bundle> {
-  let parts = Parts::new(program);
-  let bytecode = emit_module(&parts, version, tests, None)?;
+fn bundle(
+  parts: Parts<'_>,
+  version: Version,
+  tests: Option<&crate::TestSuite>,
+  host: Option<Companion>,
+) -> Result<Bundle> {
+  let bytecode = emit_module(&parts, version, tests, host.map(|(suffix, _)| suffix), None)?;
   let mut companions = Vec::new();
+  let mut requirements = Vec::new();
   if let Some(native) = &parts.native {
     companions.push((
       NATIVE_SUFFIX,
@@ -44,11 +67,16 @@ fn bundle(program: &Program, version: Version, tests: Option<&crate::TestSuite>)
     ));
   }
   if parts.wasm.is_some() {
-    companions.push((WASM_SUFFIX, WASM_HOST.to_vec()));
+    if let Some((suffix, bytes)) = host {
+      companions.push((suffix, bytes.to_vec()));
+    } else {
+      requirements.push(goo_wasm_host::REQUIREMENT.to_owned());
+    }
   }
   Ok(Bundle {
     bytecode,
     companions,
+    requirements,
   })
 }
 
@@ -58,10 +86,10 @@ pub(super) fn single(
   tests: Option<&crate::TestSuite>,
 ) -> Result<Vec<u8>> {
   let parts = Parts::new(program);
-  if parts.native.is_some() || parts.wasm.is_some() {
+  if parts.native.is_some() {
     return Err("this Python module needs companion libraries. Use python::bundle_for or python::bundle_tests.".into());
   }
-  emit_module(&parts, version, tests, None)
+  emit_module(&parts, version, tests, None, None)
 }
 
 fn layout(ty: &Ty) -> Layout {
@@ -105,7 +133,11 @@ impl Builder {
     self.asm.op(PopTop, 0);
   }
 
-  pub(super) fn link_targets(&mut self, parts: &Parts<'_>) -> Result<()> {
+  pub(super) fn link_targets(
+    &mut self,
+    parts: &Parts<'_>,
+    wasm_suffix: Option<&str>,
+  ) -> Result<()> {
     if let Some(native) = &parts.native {
       self.load_companion(NATIVE, NATIVE_SUFFIX, "$native");
       for f in native.functions.iter().filter(|f| f.public) {
@@ -129,7 +161,13 @@ impl Builder {
           )
         })
         .collect();
-      self.load_companion(WASM, WASM_SUFFIX, "$wasm_host");
+      if let Some(suffix) = wasm_suffix {
+        self.load_companion(WASM, suffix, "$wasm_host");
+      } else {
+        self.require_import(WASM);
+        self.load_name(&format!("$python.{WASM}"));
+        self.store_name("$wasm_host");
+      }
       self.callable(|m| {
         m.load_name("$wasm_host");
         m.attr("Instance");

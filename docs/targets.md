@@ -65,7 +65,7 @@ shows the selected backend on each function.
 | --- | --- | --- |
 | `fn` | CPython bytecode | Ordinary Goo and Python values |
 | `#[target(native)]` | Private native extension built by Clang | Scalars, lists and tuples by value. Python references keep their identity |
-| `#[target(wasm)]` | Wasm module executed by the bundled Wasmi interpreter | Scalars, lists and tuples by value |
+| `#[target(wasm)]` | Wasm module executed by Wasmi | Scalars, lists and tuples by value |
 | `#[kernel(tile)]` | [TileLang](tilelang.md) compiles for the selected device | Tensors and the kernel's scalar parameters |
 
 The scalar types are `i32`, `bool`, `int`, `float`, `complex`, `str`,
@@ -89,9 +89,12 @@ use Python operations, native imports, host I/O or exception handlers.
 A Wasm trap raises a Python `RuntimeError`. Use `#try(...)` in the host
 to handle it. A native helper can call a [linked archive](native.md).
 
-Both private libraries currently require little-endian Linux.
-`goo build pipeline.goo -o model.pyc` writes the following
-files. Only the libraries used by reachable functions are written.
+Only the native step in this example needs Goo's native backend. Remove
+`#[target(native)]` from `score` to run it on CPython and keep `classify`
+in Wasm. That version requires neither Clang nor Python development headers.
+
+`goo build pipeline.goo -o model.pyc` writes these files for the original
+example. Only reachable functions contribute libraries.
 
 | File | Contents |
 | --- | --- |
@@ -99,12 +102,20 @@ files. Only the libraries used by reachable functions are written.
 | `model.pyc.native.so` | Compiled native functions |
 | `model.pyc.wasm.so` | Wasmi and its PyO3 adapter for CPython 3.12 through 3.14 |
 
-Keep these files together. The loader looks beside the bytecode,
-independently of the working directory. A missing library is an import
-error. No Wasm command, JavaScript runtime or separate Python Wasm
-package is needed. For distribution use [`goo wheel`](python.md#install-a-compiled-module).
-Ordinary Python and TileLang builds with no native or Wasm functions
-still produce a single `.pyc`.
+Keep these files together for local use. The loader looks beside the
+bytecode, independently of the working directory. A missing library is
+an import error. Local builds for Python and Wasm use `.wasm.pyd` on
+Windows and `.wasm.so` on Linux and macOS. Goo supplies the Wasmi host
+for local runs on these systems. A compiler built without an embedded
+host uses the installed `goo-wasm-host` package. Ordinary Python and
+TileLang builds with no native or Wasm functions still produce a single `.pyc`.
+
+For distribution, [`goo wheel`](python.md#distribute-python-and-wasm)
+can put the Python code and Wasm in one platform-independent wheel.
+Wasm linear memory uses little-endian numbers, including length prefixes,
+list entries and floating-point fields. The adapter explicitly encodes
+and decodes these bytes. CPython values keep the host's representation,
+so the same guest can run on a big-endian processor.
 
 `-t wasm` accepts `#[target(wasm)]` and `-t native` and `-t extension`
 accept `#[target(native)]`. Each reports a reachable function selected

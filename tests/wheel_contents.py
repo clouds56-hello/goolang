@@ -37,6 +37,7 @@ with zipfile.ZipFile(path) as archive:
   assert archive.testzip() is None
   for entry in archive.infolist():
     assert entry.date_time == (1980, 1, 1, 0, 0, 0)
+    assert entry.create_system == 3
     assert entry.compress_type == zipfile.ZIP_STORED
     assert (entry.external_attr >> 16) & 0o777 == 0o644
   headers = BytesParser().parsebytes(archive.read(f"{info}/WHEEL"))

@@ -65,12 +65,16 @@ struct Requirement<'a> {
 pub(super) fn collect<'a>(
   package: &'a Package,
   cli: &'a [String],
+  runtime: &'a [String],
 ) -> Result<impl Iterator<Item = &'a str>, String> {
   let mut merged = BTreeMap::<String, Requirement>::new();
   let manifests = package
     .python_requirements()
     .map(|(path, items)| (format!("[python].requires in {}", path.display()), items));
-  for (source, items) in manifests.chain(std::iter::once(("--requires".to_owned(), cli))) {
+  for (source, items) in manifests.chain([
+    ("--requires".to_owned(), cli),
+    ("compiled runtime".to_owned(), runtime),
+  ]) {
     let mut seen = BTreeSet::new();
     for item in items {
       let text = item.as_str();

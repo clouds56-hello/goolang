@@ -1,7 +1,61 @@
 //! Compile the managed runtime once, while building goo. The resulting
 //! compiler contains the module and never needs Cargo to compile a package.
 
-use std::{env, path::PathBuf, process::Command};
+use std::{
+  env,
+  ffi::OsStr,
+  path::{Path, PathBuf},
+  process::Command,
+};
+
+// A Python-hosted Wasm function uses an independent PyO3 extension. The
+// compiler can still emit portable bytecode without a local interpreter.
+fn build_wasm_host(cargo: &OsStr, output: &Path, flags: &str, target: &str, os: &str) {
+  println!("cargo:rustc-check-cfg=cfg(bundled_wasm_host)");
+  let (library, suffix) = match os {
+    "windows" => ("goo_wasm_host.dll", ".wasm.pyd"),
+    "macos" => ("libgoo_wasm_host.dylib", ".wasm.so"),
+    "linux" | "freebsd" | "openbsd" | "netbsd" | "dragonfly" => ("libgoo_wasm_host.so", ".wasm.so"),
+    _ => return,
+  };
+  let mut command = Command::new(cargo);
+  command
+    .args([
+      "rustc",
+      "--locked",
+      "--release",
+      "--package",
+      "goo-wasm-host",
+      "--features",
+      "extension",
+      "--lib",
+      "--crate-type",
+      "cdylib",
+      "--target",
+      target,
+      "--target-dir",
+    ])
+    .arg(output)
+    .args(["--", "-Cstrip=symbols"])
+    .env("PYO3_NO_PYTHON", "1")
+    .env("PYO3_BUILD_EXTENSION_MODULE", "1")
+    .env("CARGO_ENCODED_RUSTFLAGS", flags);
+  if os == "macos" {
+    // Resolve CPython symbols from the interpreter on import.
+    command.args(["-Clink-arg=-undefined", "-Clink-arg=dynamic_lookup"]);
+  }
+  let status = command
+    .status()
+    .expect("failed to start the Wasm host build");
+  assert!(status.success(), "could not build the Wasm host ({status})");
+  std::fs::copy(
+    output.join(target).join("release").join(library),
+    output.join("wasm_host"),
+  )
+  .expect("failed to embed the Wasm host");
+  println!("cargo:rustc-cfg=bundled_wasm_host");
+  println!("cargo:rustc-env=GOO_WASM_SUFFIX={suffix}");
+}
 
 fn main() {
   for input in [
@@ -55,9 +109,9 @@ fn main() {
       "goo_runtime.wasm",
     ),
   ];
-  if env::var("CARGO_CFG_TARGET_OS").unwrap() == "linux"
-    && env::var("CARGO_CFG_TARGET_ENDIAN").unwrap() == "little"
-  {
+  let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+  build_wasm_host(&cargo, &output, &flags, &native, &os);
+  if os == "linux" && env::var("CARGO_CFG_TARGET_ENDIAN").unwrap() == "little" {
     builds.push((
       "native.a",
       "native",
@@ -65,38 +119,6 @@ fn main() {
       "staticlib",
       "libgoo_runtime.a",
     ));
-    // Keep the Wasm engine out of portable compiler builds. The ABI3
-    // extension needs no Python installation on the build machine. Its
-    // optional dependencies are resolved against the same workspace lock.
-    let status = Command::new(&cargo)
-      .args([
-        "rustc",
-        "--locked",
-        "--release",
-        "--package",
-        "goo-wasm-host",
-        "--features",
-        "extension",
-        "--lib",
-        "--crate-type",
-        "cdylib",
-        "--target",
-        &native,
-        "--target-dir",
-      ])
-      .arg(&output)
-      .args(["--", "-Cstrip=symbols"])
-      .env("PYO3_NO_PYTHON", "1")
-      .env("PYO3_BUILD_EXTENSION_MODULE", "1")
-      .env("CARGO_ENCODED_RUSTFLAGS", &flags)
-      .status()
-      .expect("failed to start the Wasm host build");
-    assert!(status.success(), "could not build the Wasm host ({status})");
-    std::fs::copy(
-      output.join(&native).join("release/libgoo_wasm_host.so"),
-      output.join("wasm_host.so"),
-    )
-    .expect("failed to embed the Wasm host");
   }
   for (file, features, target, kind, artifact) in builds {
     // Keep the portable modules small. Optimize the native static archive
