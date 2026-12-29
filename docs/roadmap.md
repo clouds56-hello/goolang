@@ -25,7 +25,8 @@ more experience migrating Python projects.
 Try [Goo tile kernels](tilelang.md) in an existing PyTorch inference
 workload. Compare correctness, first-call cost and warm latency against
 the operation it uses today. B200 and Ascend execution still need
-hardware checks. The current row model covers forward computations.
+hardware checks. The current kernels support explicit parallel loops
+over the last dimension for forward computations.
 
 Evaluate the boundary between Goo interfaces and Python callers.
 Today, a Goo helper can require a `Model` or `Sequence<T>`, while its
@@ -1246,10 +1247,11 @@ of the supported operations.
 
 ### 126. Compile Goo kernels through TileLang
 
-The [tile example](../examples/tile_ops/src) computes RMSNorm and
-softmax in Goo. The [target preview](tilelang.md#inspect-the-generated-code)
-shows the selected implementation, TileLang IR or generated source.
-Framework and device overrides share one typed host call.
+The [tile example](../examples/tile_ops/src) uses explicit launches,
+fragments, parallel loops and reductions for RMSNorm and softmax.
+Framework and device overrides share one typed host call. The
+[target preview](tilelang.md#inspect-the-generated-code) shows how the
+B200 implementation keeps a row in a second fragment for reuse.
 
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

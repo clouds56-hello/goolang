@@ -1,5 +1,18 @@
 #[kernel(tile)]
-pub fn softmax(x: Tile) -> Tile {
-  let scores = (x - x.max()).exp();
-  scores / scores.sum()
+pub fn softmax(x: Tensor) -> Tensor {
+  let (rows, width) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(rows, threads: 128) {
+    let scores = tile::alloc_fragment::<f32>([width]);
+    tile::copy(x[row, ..], scores);
+    let maximum = tile::reduce_max(scores);
+    for j in tile::parallel(width) {
+      scores[j] = (scores[j] - maximum).exp();
+    }
+    let total = tile::reduce_sum(scores);
+    for j in tile::parallel(width) {
+      out[row, j] = scores[j] / total;
+    }
+  }
+  out
 }

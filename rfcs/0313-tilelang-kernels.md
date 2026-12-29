@@ -1,4 +1,4 @@
-# RFC 0313 · Goo row kernels through TileLang
+# RFC 0313 · Explicit kernel schedules through TileLang
 
 **Status** Implemented
 **Opened** 2026-12-29
@@ -12,8 +12,11 @@ a host operation after every step can allocate intermediate tensors.
 Writing a separate extension for every target imposes a build system,
 a host ABI and a device toolchain on a small Goo package.
 
-We want to express the calculation in Goo, reuse TileLang's compiler
-and keep the same caller when an Ascend or B200 implementation changes.
+A kernel author needs to control which values survive between loops,
+whether a buffer lives in a fragment or shared memory, and when a block
+performs a reduction. We want to express those choices in Goo, reuse
+TileLang's compiler and keep the same caller when an Ascend or B200
+implementation changes.
 
 ## Guide
 
@@ -24,8 +27,18 @@ use python::torch;
 use python::torch::Tensor;
 
 #[kernel(tile)]
-pub fn energy(x: Tile) -> float {
-  (x * x).sum()
+pub fn energy(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty::<f32>([m]);
+  with row = tile::kernel(m) {
+    let a = tile::alloc_fragment::<f32>([n]);
+    for j in tile::parallel(n) {
+      let v = x[row, j];
+      a[j] = v * v;
+    }
+    out[row] = tile::reduce_sum(a);
+  }
+  out
 }
 
 fn main() {
@@ -40,49 +53,87 @@ fn main() {
 With the [runtime dependencies](../docs/tilelang.md#try-it),
 `goo run energy.goo -t tilelang` prints `two rows, 37 each`.
 
-Declaring `energy` with `-> Tile` fails because `sum()` returns a
-scalar per row. Return `float` for a reduction, or use the scalar
-in a vector expression such as `x / (x * x).sum().sqrt()`.
+The launch assigns one row to each block. The parallel loop writes
+all squared values to a fragment. The reduction produces one float32
+value per row. Moving `out[row] = tile::reduce_sum(a);` inside the
+parallel loop is an error. Finish the parallel writes before reducing.
 
 The [example package](../examples/tile_ops/src) defines one
-`rms_norm` with a default, a B200 launch size and a separate CANN
-calculation. The [host](../examples/tile_ops/src/main.goo) imports
-one function.
+`rms_norm` with a default, a B200 implementation that reuses a cached row
+and a CANN implementation using square root and division.
+The [host](../examples/tile_ops/src/main.goo) imports one function.
 
 ## Rules
 
-### Source and types
+### Signature and shape
 
-- `#[kernel(tile)]` introduces a restricted body on an ordinary
-  package function. Types, parameter names and the result are explicit.
-  Each parameter is a single immutable binding. Generics, defaults,
-  implementation methods, overloads and tests are excluded.
-- A `Tile` input reads a row along the last axis. A `Row` reads a
-  one-dimensional argument shared by all rows. At least one `Tile`
-  supplies the outer shape. `float` inputs are runtime scalars.
-- Within the body both kinds of tensor yield vectors. Numeric literals
-  must fit finite float32. Immutable `let` bindings may name expressions
-  of shape `Tile` or `float`. The body ends in an expression or a final
-  `return expr;`. Unary minus and `abs`, `sqrt`, `rsqrt`, `exp`, `log`
-  and `tanh` preserve shape. Arithmetic `+`, `-`, `*` and `/` broadcasts a
-  scalar when the other operand is a vector. `sum`, `mean`, `min` and
-  `max` take a vector and produce a scalar. These methods are intrinsic
-  to the tile body. Arbitrary calls, mutation, indexing and control
-  flow are errors.
-- The result shape must match the annotation. A `Tile` result has the
-  input shape and dtype. A `float` result drops the last dimension and
-  uses float32. Both results are fresh PyTorch tensors. Scalar arguments
-  retain Goo's host `float` type. Host tensor arguments and results
-  have type `python::torch::Tensor`, including in generated Python stubs.
+- `#[kernel(tile)]` introduces a restricted body on an ordinary package
+  function. Each parameter has a single immutable name and the type
+  `Tensor` or `float`. Require at least one tensor and a `Tensor` result.
+  Generics, defaults, implementation methods, overloads and tests are
+  excluded. The host sees `python::torch::Tensor` for tensor parameters
+  and results, including in generated stubs.
+- Bind the two logical dimensions once with `let (m, n) = x.shape;`.
+  `n` is the physical last dimension and `m` is the product of the
+  leading dimensions. A vector used as `x` has one row. This shape
+  view applies only inside a tile function.
+- A shape source, an argument to `tile::empty_like` or a two-index
+  tensor access requires the full input shape. A single-index input
+  or a whole input passed directly to `tile::copy` requires a vector
+  of length `n` shared by all rows. Reject mixed uses. An unused tensor
+  parameter defaults to the full shape.
+- Allocate exactly one fresh output before the launch. An output from
+  `tile::empty_like(x)` retains the shape and dtype of `x`.
+  `tile::empty::<f32>([m])` produces one float32 per row and drops the
+  last dimension on return. End the function with that binding or
+  `return out;`. Both forms yield a tensor, including for a scalar
+  reduction of a one-dimensional input.
+
+### Launch, buffers and synchronization
+
+- Write one `with row = tile::kernel(m)` block. The optional named
+  argument `threads` belongs on the launch. The grid and column count
+  must refer to the corresponding shape bindings. Names can vary.
+- At launch scope allocate temporary storage using
+  `tile::alloc_fragment::<f32>([n])` or `tile::alloc_shared::<f32>([n])`.
+  Each allocation is private to a row. On CUDA a fragment distributes
+  elements across the threads, while shared storage is visible to the
+  block. The binding is immutable and its contents can be overwritten.
+- `for j in tile::parallel(n)` executes its body once per logical column.
+  Address the current matrix element as `x[row, j]` and the current
+  vector or scratch element as `a[j]`. Each iteration must write at
+  least one element. The loop index and its locals expire at the end
+  of the loop. The next loop may reuse their names.
+- `tile::copy(src, dst)` at launch scope transfers a complete row.
+  Accessible regions include matrix rows `x[row, ..]`, whole vectors
+  and scratch buffers. Source and destination must differ.
+- An input is read-only. Scratch must be filled by a copy or a parallel
+  store before a read. A store in a lane makes that element available
+  to subsequent statements in the same lane. A completed loop makes
+  the buffer available to all subsequent operations. An output is
+  write-only and must be filled exactly once. Write a row scalar
+  with `out[row]` at launch scope.
+- Reduce a completed scratch buffer with `tile::reduce_sum`,
+  `tile::reduce_mean`, `tile::reduce_min` or `tile::reduce_max` at launch
+  scope. These operations produce float32 scalars. Finite numeric
+  literals, indices and `float` parameters participate in float32
+  arithmetic. Scalar expressions support `+`, `-`, `*`, `/`, unary minus
+  and the methods `abs`, `sqrt`, `rsqrt`, `exp`, `log` and `tanh`.
+- An immutable scalar `let` captures its value at the binding, including
+  a read from storage overwritten later. Its annotation, if present, is
+  `f32` or `float`. Names must be fresh in their scope. Additional
+  control flow, arbitrary calls, nested loops, offsets and indirect
+  indexing are outside this subset. These restrictions let the compiler
+  check bounds, initialization and independence of parallel stores.
 
 ### Target selection
 
 A group contains exactly one default in its file module. Define an
 override by repeating the same name, visibility, parameter names,
 parameter types and return type with a selector. The compiler checks
-all bodies and folds the group into one callable before host type
-checking. Ordinary file imports, package qualification and independent
-declaration order apply.
+all bodies, requires the same input and output shapes and folds the
+group into one callable before host type checking. Ordinary file
+imports, package qualification and independent declaration order apply.
 
 | Selector | Meaning |
 | --- | --- |
@@ -101,24 +152,24 @@ selector in source or on the command line is an error.
 
 Device selectors imply CUDA. An explicit matching framework is
 redundant and has the same key. Reject conflicting selectors, repeated
-keys and missing defaults. `threads` is optional on a default or a CUDA
+keys and missing defaults. `threads` is optional in the default or a CUDA
 implementation and accepts powers of two from 32 to 1024. It affects
 only CUDA and defaults to 128. The author is responsible for equivalent
 results across implementations.
 
 ### Lowering and execution
 
-1. Check shape and data dependencies in source order. Starting from the
-  result, schedule each live reduction once, then the final expression.
-  An unused reduction is still checked. Pure arithmetic can be evaluated
-  again in a later loop. A reduction result stays in the kernel.
+1. Check each launch in source order. Record allocations, copies,
+  reductions, scalar value IDs and stores in an ordered program.
+  Preserve each parallel loop with its index and body. Use the same
+  checked program for target inspection and execution.
 2. Compile the host as ordinary Goo with a private adapter. The linked
   IR records the checked variants. `goo build -t tilelang` requires a
   tile declaration and emits CPython bytecode without invoking Python.
   The adapter builds TileLang IR directly using its
   [builder API](https://tilelang.com/autoapi/tilelang/language/eager/builder/index.html).
 3. Validate that tensors share device and dtype and have ordinary
-  contiguous storage. Tile shapes must agree. A row vector has the last
+  contiguous storage. Matrix shapes must agree. Vectors have the last
   axis length. Support float32, float16 and bfloat16 storage with
   float32 arithmetic and accumulation. The CPU adapter accesses BF16
   through a uint16 view and rounds stores to nearest, ties to even.
@@ -129,8 +180,12 @@ results across implementations.
   positive infinity and the max identity negative infinity. A mean
   divides by the true width. Min and max propagate NaNs on every
   backend. A single lane writes a scalar result.
-  Misaligned input addresses select scalar global accesses. Serial CPU
-  and Ascend loops use constant scratch space for each reduction.
+  Aligned transfers of unpadded rows use `T.copy`. Other copies use
+  elementwise loads and stores so padding never accesses a tensor.
+  Misaligned input addresses select scalar global accesses. CPU and
+  Ascend use serial column loops. CPU launches reuse temporary storage
+  across rows and pass large buffers as workspace to the compiled C
+  function to limit stack usage.
 5. The module caches plans and compiled functions, up to 128 entries.
   Kernel identity, device including its index, flattened row count,
   width, dtype and alignment determine reuse. Scalar values and input
@@ -145,15 +200,23 @@ own its instruction selection and scheduling. A thin binding to existing
 Python kernels leaves device calculations outside the language. Generating
 Python source would add another source language and toolchain step.
 
-A restricted expression graph makes intermediate reductions and shape
-errors explicit. It also restricts layout, memory placement and control
-flow. TileLang's builder is a version-sensitive dependency. The example
-pins the tested version. JIT latency, device availability, launch overhead
-and floating-point reduction order remain observable.
+The earlier row-expression design inferred when to launch loops and
+which values to recompute. That hid the choice between reloading a row
+and keeping it in a fragment. Writing the schedule takes more code and
+makes memory pressure the kernel author's responsibility. The current
+grid supports last-axis operations. Matrix tiles and pipelining require
+further design.
+
+TileLang's builder is a version-sensitive dependency. The example pins
+the tested version. JIT latency, device availability, launch overhead and
+floating-point reduction order remain observable.
 
 ## Compatibility
 
-This adds a new attribute form. Existing `#[kernel]`, `#[kernel(sum)]`,
+This revision removes the earlier `Tile` and `Row` parameter types,
+implicit vector expressions and attribute-level `threads` setting.
+Use `Tensor`, explicit buffers and loops, and set `threads` on
+`tile::kernel`. Existing `#[kernel]`, `#[kernel(sum)]`,
 `#[kernel(grad)]` and PTX behavior continue unchanged. Tile functions
 require a Python host and work with CPython bytecode or Python-enabled
 native code. WebAssembly cannot run that host. Tile functions reject
@@ -163,6 +226,8 @@ tracked gradients in this version. They do not infer backward kernels.
 
 The [CLI tests](../tests/cli/tilelang.rs) cover diagnostics, module
 boundaries, deterministic bytes, target selection and generated stubs.
+The [probe kernels](../tests/fixtures/tilelang_probes.goo) exercise
+scalar outputs, shared memory, copies and read order.
 The [tensor checks](../tests/fixtures/tilelang_kernels.py) compare Goo
 results with PyTorch and cover shape failures, offset views, scalar
 reuse, gradients, stream changes and missing dependencies.
@@ -180,17 +245,18 @@ the input program.
 
 ## Open questions
 
-How should a Goo author describe a matrix tile, reuse shared memory or
-supply a custom backward kernel? Which schedules should be selected by
-measurement? These extensions can be evaluated independently.
+How should Goo describe two-dimensional grids, partial tiles, pipelined
+copies and matrix multiplication? How should a package supply a custom
+backward kernel? Which schedules should be selected by measurement?
 
 ## Decision and evidence
 
-Start with last-axis computations because they cover both normalization
-and softmax with an observable reduction and a single launch. The
-[front end](../src/tilelang/graph.rs) checks the calculation. The
-[Goo adapter](../src/tilelang/runtime.goo) owns target-specific lowering.
-Local tests with TileLang 0.1.16 and PyTorch 2.15.0 executed on CPU and
-an RTX 3080 Ti. The B200 variant cross-compiled to an `sm_100` cubin.
-The CANN variant generated AscendC. Execution on those last two devices
-is unverified.
+Use explicit launches and column loops for last-axis computations.
+The [front end](../src/tilelang/schedule.rs) checks the schedule. The
+[Goo adapter](../src/tilelang/runtime.goo) builds the target IR. The
+default RMSNorm emits two parallel loops with a reduction between them,
+including for a padded width of 37. The aligned B200 implementation adds
+a fragment and a copy. Local tests with TileLang 0.1.16 and PyTorch
+2.15.0 executed RMSNorm and softmax on CPU and an RTX 3080 Ti. Both
+kernels cross-compiled to `sm_100` cubins and generated AscendC.
+Execution on B200 and Ascend is unverified.

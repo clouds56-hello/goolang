@@ -1,8 +1,9 @@
 # CPU and CUDA kernels
 
 To combine a row reduction with more arithmetic, see
-[TileLang kernels](tilelang.md). The `#[kernel(tile)]` form lets Goo
-select a different implementation by framework or device. The scalar
+[TileLang kernels](tilelang.md). Use `#[kernel(tile)]` to write the
+launch, parallel loops and memory operations in Goo. Each framework
+or device can supply its own implementation. The scalar
 forms below also support gradients and standalone targets.
 
 A `#[kernel]` function describes one scalar calculation. Call it like any Goo

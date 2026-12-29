@@ -32,11 +32,14 @@ impl Parser<'_> {
         "device" if options.device.is_none() => {
           options.device = Some(Device::parse(string()?).map_err(|e| at.error(e))?);
         }
-        "threads" if options.threads.is_none() => match self.token() {
-          Token::Int(n @ (32 | 64 | 128 | 256 | 512 | 1024)) => options.threads = Some(*n as u16),
-          _ => return Err(at.error("expected a power of two from 32 through 1024 for `threads`")),
-        },
-        "framework" | "device" | "threads" => {
+        "threads" => {
+          return Err(
+            key
+              .span
+              .error("set `threads` on `tile::kernel(...)` inside the kernel body"),
+          );
+        }
+        "framework" | "device" => {
           return Err(
             key
               .span

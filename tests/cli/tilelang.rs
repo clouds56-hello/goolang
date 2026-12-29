@@ -5,12 +5,47 @@ use goolang::{Package, python};
 use serde_json::Value;
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/tile_ops");
-const VARIANTS: [&str; 4] = [
-  "#[kernel(tile)] pub fn step(x: Tile) -> Tile { x }",
-  "#[kernel(tile, framework: \"cuda\")] pub fn step(x: Tile) -> Tile { x + 1 }",
-  "#[kernel(tile, framework: \"cann\")] pub fn step(x: Tile) -> Tile { x + 2 }",
-  "#[kernel(tile, device: \"b200\", threads: 256)] pub fn step(x: Tile) -> Tile { x + 3 }",
-];
+
+// Keep selector tests small while exercising a complete launch.
+fn variant(selector: &str, threads: &str, add: usize) -> String {
+  variant_with_input("x", selector, threads, add)
+}
+
+fn variant_with_input(input: &str, selector: &str, threads: &str, add: usize) -> String {
+  format!(
+    r#"
+#[kernel(tile{selector})]
+pub fn step({input}: Tensor) -> Tensor {{
+  let (m, n) = {input}.shape;
+  let out = tile::empty_like({input});
+  with row = tile::kernel(m{threads}) {{
+    for j in tile::parallel(n) {{
+      out[row, j] = {input}[row, j] + {add};
+    }}
+  }}
+  out
+}}
+"#
+  )
+}
+
+fn variants() -> [String; 4] {
+  [
+    variant("", "", 0),
+    variant(r#", framework: "cuda""#, "", 1),
+    variant(r#", framework: "cann""#, "", 2),
+    variant(r#", device: "b200""#, ", threads: 256", 3),
+  ]
+}
+
+fn operations(ops: &Value) -> Vec<&str> {
+  ops
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|op| op["op"].as_str().unwrap())
+    .collect()
+}
 
 fn preview(root: &Path, args: &[&str]) -> Value {
   let mut cmd = vec!["tile", "ops.goo"];
@@ -23,13 +58,13 @@ fn dispatch_is_order_independent_and_model_specific() {
   let dir = tempdir().unwrap();
   let root = dir.path();
   let mut previous = None;
-  let mut variants = VARIANTS;
+  let mut variants = variants();
   for _ in 0..variants.len() {
     write(root, "ops.goo", &variants.join("\n"));
     let b200 = preview(root, &["--device", "b200"]);
     assert_eq!(b200["selected"], "b200");
     assert_eq!(b200["implementation"]["threads"], 256);
-    assert_eq!(b200["implementation"]["nodes"][1]["value"], 3.0);
+    assert_eq!(b200["implementation"]["body"][0]["body"][1]["value"], 3.0);
     let b100 = preview(root, &["--device", "b100"]);
     assert_eq!(b200["arch"], b100["arch"]);
     assert_eq!(b100["selected"], "cuda");
@@ -88,15 +123,11 @@ fn two_modules_can_override_the_same_name_independently() {
     write(
       root,
       &format!("src/{module}.goo"),
-      &format!(
-        r#"
-#[kernel(tile, framework: "cpu")]
-pub fn step(tile_launch: Tile) -> Tile {{ tile_launch + {increment} }}
-
-#[kernel(tile)]
-pub fn step(tile_launch: Tile) -> Tile {{ tile_launch }}
-"#
-      ),
+      &[
+        variant_with_input("tile_launch", r#", framework: "cpu""#, "", increment),
+        variant_with_input("tile_launch", "", "", 0),
+      ]
+      .join("\n"),
     );
   }
   let ir: Value = serde_json::from_str(&success(root, &["ir"])).unwrap();
@@ -108,7 +139,10 @@ pub fn step(tile_launch: Tile) -> Tile {{ tile_launch }}
   for (name, increment) in [("left::step", 1.0), ("right::step", 2.0)] {
     let out = success(root, &["tile", "--kernel", name, "--framework", "cpu"]);
     let plan: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(plan["implementation"]["nodes"][1]["value"], increment);
+    assert_eq!(
+      plan["implementation"]["body"][0]["body"][1]["value"],
+      increment
+    );
     // The generated call must stay direct even when an input shares
     // the name of the private adapter.
     let host = functions.iter().find(|f| f["name"] == name).unwrap();
@@ -123,136 +157,182 @@ pub fn step(tile_launch: Tile) -> Tile {{ tile_launch }}
   fails(root, &["tile", "--kernel", "step"], "unknown tile kernel");
 }
 
+fn rejected(source: &str, expected: &str) {
+  let pkg = Package::single(source);
+  let error = pkg.render(&pkg.check().unwrap_err());
+  assert!(error.contains(expected), "{source}\n{error}");
+  assert!(error.contains("main.goo:"), "{error}");
+}
+
 #[test]
 fn every_variant_is_checked_before_execution() {
-  let base = VARIANTS[0];
-  let invalid = [
-    (VARIANTS[1], "needs a fallback"),
+  let [base, cuda, cann, b200] = variants();
+  rejected(&cuda, "needs a fallback");
+  for (source, expected) in [
     (
-      "#[kernel(tile)] fn step(x: float) -> float { x }",
-      "at least one `Tile`",
+      base.replace("x: Tensor", "x: float"),
+      "at least one `Tensor`",
     ),
+    (base.replace("x: Tensor", "x: Tile"), "expected `Tensor`"),
+    (base.replace("x: Tensor", "x: [float]"), "expected `Tensor`"),
     (
-      "#[kernel(tile)] fn step(x: [float]) -> Tile { x }",
-      "expected `Tile`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile, x: Tile) -> Tile { x }",
+      base.replace("x: Tensor", "x: Tensor, x: Tensor"),
       "duplicate tile parameter",
     ),
+    (base.replace("-> Tensor", "-> float"), "returns a `Tensor`"),
+    (base.replace("step(", "step<T>("), "do not take generics"),
     (
-      "#[kernel(tile)] fn step(x: Tile) -> Row { x }",
-      "returns `Tile`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { x.mean() }",
-      "shape `float`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> float { x }",
-      "shape `Tile`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> float { x.mean().sum() }",
-      "needs a vector",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { x.unknown() }",
-      "unknown tile operation",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { missing + x }",
-      "unknown tile value",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { let mut v = x; v }",
-      "immutable name",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { let v: float = x; v }",
-      "expected `Tile`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> float { let v: Tile = x.max(); v }",
-      "expected `float`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { while false {} x }",
-      "immutable `let`",
-    ),
-    (
-      "#[kernel(tile)] fn step(x: Tile) -> Tile { x[0] }",
-      "unsupported expression",
-    ),
-    (
-      "#[kernel(tile)] fn step<T>(x: Tile) -> Tile { x }",
+      base.replace("x: Tensor", "x: Tensor, a: float = 2.0"),
       "do not take generics",
     ),
     (
-      "#[kernel(tile)] fn step(x: Tile, a: float = 2.0) -> Tile { x }",
-      "do not take generics",
-    ),
-    (
-      "#[kernel(tile, threads: 48)] fn step(x: Tile) -> Tile { x }",
+      base.replace("kernel(m)", "kernel(m, threads: 48)"),
       "power of two",
     ),
     (
-      "#[kernel(tile, framework: \"cpu\", threads: 64)] fn step(x: Tile) -> Tile { x }",
-      "only CUDA",
+      base.replace("kernel(m)", "kernel(m, threads: n)"),
+      "power of two",
     ),
     (
-      "#[kernel(tile, framework: \"cann\", device: \"b200\")] fn step(x: Tile) -> Tile { x }",
+      base.replace("tile)]", "tile, threads: 64)]"),
+      "on `tile::kernel",
+    ),
+    (
+      base.replace("tile)]", "tile, typo: 64)]"),
+      "unknown tile option",
+    ),
+    (
+      variant(r#", framework: "cann", device: "b200""#, "", 0),
       "requires framework",
     ),
+    (variant(r#", device: "cuda""#, "", 0), "unknown tile device"),
     (
-      "#[kernel(tile, device: \"cuda\")] fn step(x: Tile) -> Tile { x }",
-      "unknown tile device",
-    ),
-    (
-      "#[kernel(tile, framework: \"b200\")] fn step(x: Tile) -> Tile { x }",
+      variant(r#", framework: "b200""#, "", 0),
       "unknown tile framework",
     ),
     (
-      "#[kernel(tile, threads: 32, threads: 64)] fn step(x: Tile) -> Tile { x }",
+      variant(r#", device: "a100", device: "b200""#, "", 0),
       "duplicate tile option",
     ),
-    (
-      "#[kernel(tile, typo: 32)] fn step(x: Tile) -> Tile { x }",
-      "unknown tile option",
-    ),
-  ];
-  for (source, expected) in invalid {
-    let pkg = Package::single(source);
-    let error = pkg.render(&pkg.check().unwrap_err());
-    assert!(error.contains(expected), "{source}\n{error}");
-    assert!(error.contains("main.goo:"), "{error}");
+  ] {
+    rejected(&source, expected);
   }
   for (variant, expected) in [
-    (base.to_owned(), "duplicate `default`"),
     (
-      format!("{}\n{}", VARIANTS[3], VARIANTS[3]),
+      variant(r#", framework: "cpu""#, ", threads: 64", 0),
+      "only CUDA",
+    ),
+    (base.clone(), "duplicate `default`"),
+    (format!("{b200}\n{b200}"), "duplicate `b200`"),
+    (
+      format!(
+        "{b200}\n{}",
+        b200.replace("device:", "framework: \"cuda\", device:")
+      ),
       "duplicate `b200`",
     ),
     (
-      VARIANTS[2].replace("x + 2", "println(x)"),
+      cann.replace("x[row, j] + 2", "println(x)"),
       "unsupported expression",
     ),
-    (VARIANTS[2].replace("pub fn", "fn"), "must match"),
+    (cann.replace("pub fn", "fn"), "must match"),
     (
-      VARIANTS[2].replace("x: Tile", "x: Tile, w: Row"),
+      cann.replace("x: Tensor", "x: Tensor, w: Tensor"),
       "must match",
     ),
-    (VARIANTS[2].replace("x: Tile", "v: Tile"), "must match"),
-    (VARIANTS[2].replace("-> Tile", "-> float"), "must match"),
+    (cann.replace("x: Tensor", "v: Tensor"), "must match"),
+    (
+      cann
+        .replace("tile::empty_like(x)", "tile::empty::<f32>([m])")
+        .replace(
+          "for j in tile::parallel(n) {\n      out[row, j] = x[row, j] + 2;\n    }",
+          "out[row] = 2;",
+        ),
+      "agree on tensor",
+    ),
   ] {
-    let pkg = Package::single(format!("{base}\n{variant}"));
-    let error = pkg.render(&pkg.check().unwrap_err());
-    assert!(error.contains(expected), "{variant}\n{error}");
+    rejected(&format!("{base}\n{variant}"), expected);
   }
 }
 
 #[test]
-fn a_live_reduction_is_scheduled_once_and_calls_stay_typed() {
+fn check_the_grid_memory_and_index_spaces() {
+  let rms = include_str!("../../examples/tile_ops/src/norm.goo")
+    .split("\n#[kernel(")
+    .next()
+    .unwrap();
+  let store = "squares[j] = x[row, j] * x[row, j];";
+  for (from, to, error) in [
+    ("let (m, n)", "let (m, m)", "fresh tile binding"),
+    ("x.shape", "x.stride", "dimensions"),
+    ("tile::kernel(m,", "tile::kernel(n,", "row count"),
+    ("tile::parallel(n)", "tile::parallel(m)", "row width"),
+    ("tile::parallel(n)", "0..n", "tile::parallel"),
+    (
+      "tile::alloc_fragment::<f32>([n])",
+      "tile::alloc_fragment([n])",
+      "::<f32>",
+    ),
+    ("<f32>", "<int>", "::<f32>"),
+    ("<f32>([n])", "<f32>([m])", "row width"),
+    ("let squares", "let mut squares", "immutable"),
+    ("x[row, j]", "x[j, row]", "current row index"),
+    ("x[row, j]", "x[row, 0]", "parallel index"),
+    ("x[row, j]", "x[row, j+1]", "parallel index"),
+    ("x[row, j]", "x[j]", "both matrix and vector"),
+    ("weight[j]", "weight[row]", "parallel index"),
+    (store, "squares[j] = squares[j] * 2;", "before reading"),
+    (store, "x[row, j] = 1;", "read-only"),
+    (store, "squares[j] = out[row, j];", "write-only"),
+    (
+      store,
+      "squares[j] = tile::reduce_sum(squares);",
+      "outside `tile::parallel`",
+    ),
+    (store, "let v = 4;", "must write"),
+    (
+      "tile::reduce_sum(squares)",
+      "tile::reduce_sum(x)",
+      "initialized scratch",
+    ),
+    ("let scale =", "let scale = j +", "unknown tile binding"),
+    (
+      "let scale =",
+      "let scale = x[row, j] +",
+      "inside `tile::parallel`",
+    ),
+    ("let scale =", "let scale = v +", "unknown tile binding"),
+    (
+      "out[row, j] =",
+      "out[row, j] = 1; out[row, j] =",
+      "exactly once",
+    ),
+    ("out[row, j] =", "squares[j] =", "never writes"),
+    ("out[row, j] =", "out[row] =", "vector or scratch"),
+    (
+      "let scale =",
+      "tile::copy(squares, squares); let scale =",
+      "distinct buffers",
+    ),
+    (
+      "let scale =",
+      "tile::copy(x[row, 1..], squares); let scale =",
+      "complete row",
+    ),
+    (
+      "let scale =",
+      "tile::copy(squares, x[row, ..]); let scale =",
+      "read-only",
+    ),
+    ("  out\n", "  x\n", "newly allocated output"),
+  ] {
+    assert!(rms.contains(from), "{from}");
+    rejected(&rms.replace(from, to), error);
+  }
+}
+
+#[test]
+fn preserve_the_authored_order_and_the_typed_host_boundary() {
   let dir = tempdir().unwrap();
   let root = dir.path();
   write(
@@ -266,12 +346,22 @@ fn a_live_reduction_is_scheduled_once_and_calls_stay_typed() {
     "ops/src/math.goo",
     r#"
 #[kernel(tile)]
-pub fn normalize(x: Tile, scale: float, w: Row) -> Tile {
-  let unused = x.min();
-  let center: float = x.mean();
-  let centered: Tile = x - center;
-  let scaled = centered * scale;
-  return scaled * w / (scaled * scaled).mean().sqrt();
+pub fn normalize(x: Tensor, scale: float, w: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m) {
+    let data = tile::alloc_shared::<f32>([n]);
+    tile::copy(x[row, ..], data);
+    let center: f32 = tile::reduce_mean(data);
+    for j in tile::parallel(n) {
+      data[j] = (data[j] - center) * scale;
+    }
+    let maximum = tile::reduce_max(data);
+    for j in tile::parallel(n) {
+      out[row, j] = data[j] * w[j] / maximum;
+    }
+  }
+  return out;
 }
 "#,
   );
@@ -286,8 +376,26 @@ pub fn host(x: Tensor, w: Tensor) -> Tensor { x.::normalize(0.5, w) }
   let (program, _, _) = pkg.check_with_mir().map_err(|e| pkg.render(&e)).unwrap();
   assert_eq!(program.tiles.len(), 1);
   let tiles = serde_json::to_value(program.tiles.values().next().unwrap()).unwrap();
-  let stages = tiles["variants"]["default"]["stages"].as_array().unwrap();
-  assert_eq!(stages.len(), 3);
+  let body = &tiles["variants"]["default"]["body"];
+  assert_eq!(
+    operations(body),
+    [
+      "alloc_shared",
+      "copy",
+      "reduce",
+      "bind",
+      "parallel",
+      "reduce",
+      "bind",
+      "parallel"
+    ]
+  );
+  assert_eq!(body[2]["method"], "mean");
+  assert_eq!(body[5]["method"], "max");
+  assert_eq!(
+    tiles["layout"]["inputs"],
+    serde_json::json!(["matrix", "vector"])
+  );
   let stubs = python::emit_stub(&program).unwrap();
   assert!(
     stubs.contains("def host(x: _torch.Tensor, w: _torch.Tensor) -> _torch.Tensor:"),
@@ -332,11 +440,17 @@ fn example_builds_without_running_the_backend() {
   assert!(asm.contains("torch.Tensor"));
   let ir: Value = serde_json::from_str(&success(root, &["ir", SAMPLE])).unwrap();
   assert_eq!(
-    ir["tiles"]["softmax"]["variants"]["default"]["stages"]
-      .as_array()
-      .unwrap()
-      .len(),
-    3
+    operations(&ir["tiles"]["softmax"]["variants"]["default"]["body"]),
+    [
+      "alloc_fragment",
+      "copy",
+      "reduce",
+      "bind",
+      "parallel",
+      "reduce",
+      "bind",
+      "parallel"
+    ]
   );
   let choices = &ir["tiles"]["rms_norm"]["variants"];
   assert_eq!(choices["b200"]["threads"], 256);
@@ -363,6 +477,35 @@ fn inspect_real_tilelang_output() {
     args.extend_from_slice(target);
     success(dir.path(), &args)
   };
+  let normal = success(
+    dir.path(),
+    &["tile", SAMPLE, "--kernel", "rms_norm", "--emit", "tir"],
+  );
+  assert_eq!(normal.matches("T.parallel(1024)").count(), 2, "{normal}");
+  assert!(
+    normal.contains("goo_squares =")
+      && normal.contains("for goo_row in T.thread_binding")
+      && normal.contains("for goo_j in T.parallel")
+      && normal.contains("goo_scale: T.float32")
+      && !normal.contains("T.copy(")
+  );
+  let tail = inspect("tir", &[]);
+  assert_eq!(tail.matches("T.parallel(128)").count(), 2, "{tail}");
+  assert_eq!(tail.matches("if goo_j < 37:").count(), 2, "{tail}");
+  assert!(
+    tail.contains("goo_squares[goo_j] = T.float32(0.0)"),
+    "{tail}"
+  );
+  let cached = success(
+    dir.path(),
+    &[
+      "tile", SAMPLE, "--kernel", "rms_norm", "--emit", "tir", "--device", "b200",
+    ],
+  );
+  assert!(
+    cached.contains("T.copy(") && cached.contains("values =") && cached.contains("T.reduce("),
+    "{cached}"
+  );
   let ir = inspect("tir", &["--device", "b200"]);
   assert!(
     ir.contains("@T.prim_func") && ir.contains("T.reduce(") && ir.contains("T.parallel(256)"),
@@ -398,42 +541,15 @@ fn run_with_real_tensors() {
   write(
     root,
     "src/probes.goo",
-    r#"
-#[kernel(tile)]
-pub fn energy(x: Tile) -> float { (x * x).sum() }
-
-#[kernel(tile)]
-pub fn low(x: Tile) -> float { x.min() }
-
-#[kernel(tile)]
-pub fn high(x: Tile) -> float { x.max() }
-
-#[kernel(tile)]
-pub fn affine(weight: Row, a: float, x: Tile, b: float) -> Tile { x * a + b * weight }
-
-#[kernel(tile)]
-pub fn update(x: Tile, rate: float, grad: Tile) -> Tile { x - rate * grad }
-
-#[kernel(tile)]
-pub fn math_ops(x: Tile) -> Tile {
-  (-x.abs()).tanh() + (x.abs() + 0.2).log() - (x.abs() + 1).sqrt()
-}
-
-#[kernel(tile, framework: "cuda")]
-pub fn marker(x: Tile) -> Tile { x + 1 }
-
-#[kernel(tile)]
-pub fn marker(x: Tile) -> Tile { x }
-
-#[kernel(tile, framework: "cann")]
-pub fn marker(x: Tile) -> Tile { x + 2 }
-
-#[kernel(tile, device: "rtx_3080_ti", threads: 32)]
-pub fn marker(x: Tile) -> Tile { x + 3 }
-
-#[kernel(tile, device: "b200", threads: 256)]
-pub fn marker(x: Tile) -> Tile { x + 4 }
-"#,
+    include_str!("../fixtures/tilelang_probes.goo"),
+  );
+  let mut bodies = variants().to_vec();
+  bodies[3] = variant(r#", device: "b200""#, ", threads: 256", 4);
+  bodies.push(variant(r#", device: "rtx_3080_ti""#, ", threads: 32", 3));
+  write(
+    root,
+    "src/marker.goo",
+    &bodies.join("\n").replace("fn step", "fn marker"),
   );
   for (target, suffix) in [("tilelang", "pyc"), ("extension", "so")] {
     if target == "extension" && std::env::var_os("GOO_TEST_NATIVE").is_none() {

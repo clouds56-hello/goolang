@@ -1,11 +1,11 @@
 # Write a TileLang kernel in Goo
 
-A `#[kernel(tile)]` function describes a calculation over one row of a
-tensor. Goo checks the expressions and chooses a schedule. On the first
-call for a shape and target, a [Goo adapter](../src/tilelang/runtime.goo)
-builds a [TileLang primitive function](https://tilelang.com/autoapi/tilelang/language/eager/builder/index.html)
+In a `#[kernel(tile)]` function you choose the launch grid, storage,
+parallel loops and reductions. On the first call for a shape and target,
+a [Goo adapter](../src/tilelang/runtime.goo) builds a
+[TileLang primitive function](https://tilelang.com/autoapi/tilelang/language/eager/builder/index.html)
 and hands it to the [TileLang compiler](https://www.tilelang.com/autoapi/tilelang/jit/index.html).
-You write the host and device calculation in Goo.
+The host passes ordinary PyTorch tensors.
 
 ## Try it
 
@@ -53,76 +53,125 @@ Run `goo test examples/tile_ops -t tilelang` for a CPU check with large,
 equal inputs. Subtracting the maximum keeps softmax finite and each
 output should be `1 / 37`.
 
-## Compute over the last dimension
+## Write the parallel loops
 
-[Softmax](../examples/tile_ops/src/softmax.goo) subtracts a maximum,
-then divides the exponentials by their sum. The two reductions stay
-inside a single kernel launch.
-
-```rust
-#[kernel(tile)]
-pub fn softmax(x: Tile) -> Tile {
-  let scores = (x - x.max()).exp();
-  scores / scores.sum()
-}
-```
-
-For a `[2, 7, 37]` tensor, Goo schedules 14 independent rows of
-37 elements. A `Tile` result has the same shape and dtype as the input.
-A `float` result produces a float32 tensor of shape `[2, 7]`.
-A vector reduced to a scalar gives a rank-zero tensor.
+The [RMSNorm kernel](../examples/tile_ops/src/norm.goo) runs one CUDA
+block per row. The first loop fills a fragment with squared values.
+Once the reduction has produced a scale for the row, the second loop
+writes the result. Both loops run in the same launch.
 
 ```rust
 #[kernel(tile)]
-pub fn energy(x: Tile) -> float {
-  (x * x).sum()
+pub fn rms_norm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m, threads: 128) {
+    let squares = tile::alloc_fragment::<f32>([n]);
+    for j in tile::parallel(n) {
+      squares[j] = x[row, j] * x[row, j];
+    }
+    let scale = (tile::reduce_sum(squares) / n + eps).rsqrt();
+    for j in tile::parallel(n) {
+      out[row, j] = x[row, j] * scale * weight[j];
+    }
+  }
+  out
 }
 ```
 
-| Parameter | Call with | Meaning in the body |
-| --- | --- | --- |
-| `x: Tile` | A PyTorch tensor of rank one or more | The current row |
-| `weight: Row` | A vector of length `x.size(-1)` | The same values in every row |
-| `eps: float` | A number | A runtime scalar shared by every lane |
+For an input of shape `[2, 7, 37]` the kernel sees `m = 14` rows of
+`n = 37` elements. The host gets back a tensor of shape `[2, 7, 37]`.
+The row view uses the original storage. Only the kernel body uses this
+two-dimensional interpretation of `x.shape`.
 
-Include at least one `Tile`. All `Tile` inputs have the same shape.
-All tensors must be contiguous, on the same device, and have the same
-dtype, one of `float32`, `float16` or `bfloat16`. Arithmetic and reductions
-use float32. The output is fresh and inputs keep their original storage.
-Changing a scalar such as `eps` reuses the compiled kernel.
+| Goo inside the kernel | Meaning on CUDA |
+| --- | --- |
+| `with row = tile::kernel(m, threads: 128)` | Launch `m` blocks with 128 threads each. Bind the block index to `row`. |
+| `tile::alloc_fragment::<f32>([n])` | Allocate `n` float32 elements distributed across the block’s threads. |
+| `tile::alloc_shared::<f32>([n])` | Allocate a float32 row in block-shared memory. |
+| `for j in tile::parallel(n)` | Distribute all `n` columns across the block. A thread can process several columns. |
+| `tile::copy(x[row, ..], values)` | Copy the current row into `values`. |
+| `tile::reduce_sum(squares)` | Sum the completed buffer and return a float32 scalar. |
 
-Use immutable `let` bindings, numeric literals, unary minus, `+`, `-`,
-`*` and `/`. A scalar broadcasts across the row. The methods `abs`,
-`sqrt`, `rsqrt`, `exp`, `log` and `tanh` work on vectors and scalars.
-`sum`, `mean`, `min` and `max` reduce a vector to a scalar. A NaN in the
-row propagates through `min` and `max`. End the body
-with the result expression or `return value;`. Keep Python calls,
-allocation, indexing and control flow in the host function.
+Use `tile::reduce_mean`, `tile::reduce_min` and `tile::reduce_max` for
+the other reductions. A NaN in the row propagates through min and max.
+Scalar expressions support numeric literals, unary minus, `+`, `-`, `*`,
+`/` and the methods `abs`, `sqrt`, `rsqrt`, `exp`, `log` and `tanh`.
+
+The compiler checks each address. In this example `x[row, j]` reads a
+matrix, `weight[j]` reads a vector shared across rows, and `squares[j]`
+accesses the current column of temporary storage. A read of `squares[j]`
+before its first write or an access like `weight[j + 1]` fails at compile
+time. Inputs are read-only. Write each output element once. A fragment
+can be reused. [Softmax](../examples/tile_ops/src/softmax.goo) overwrites
+its scores with exponentials after computing the maximum.
+
+## Choose the output shape
+
+Use `tile::empty_like(x)` to produce a tensor with the same shape and
+dtype as `x`. For one float32 value per row, use `tile::empty::<f32>([m])`
+and store into `out[row]` outside the parallel loop.
+
+```rust
+#[kernel(tile)]
+pub fn energy(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty::<f32>([m]);
+  with row = tile::kernel(m) {
+    let a = tile::alloc_fragment::<f32>([n]);
+    for j in tile::parallel(n) {
+      let v = x[row, j];
+      a[j] = v * v;
+    }
+    out[row] = tile::reduce_sum(a);
+  }
+  out
+}
+```
+
+With an input of shape `[2, 7, 37]`, `energy` returns a float32 tensor
+of shape `[2, 7]`. A one-dimensional input gives a rank-zero tensor.
+
+All matrix inputs must have the same shape. A vector must have exactly
+`n` elements. Use contiguous tensors on one device with one dtype,
+`float32`, `float16` or `bfloat16`. Arithmetic and reductions use float32.
+The `float` argument `eps` is a runtime scalar. Changing it reuses the
+compiled kernel.
 
 ## Override a target
 
-The [normalization example](../examples/tile_ops/src/norm.goo) uses
-the same Goo name and parameter names for all implementations.
+Give the override the same name, visibility and signature as the default
+in the same file module. Its input and output shapes must agree with
+the default. Its launch, buffers and operations can change independently.
+
+The B200 implementation of RMSNorm keeps the input in a second fragment
+for reuse across loops. This trades extra fragment storage for fewer
+global reads in the source program. Its performance on B200 is unmeasured.
 
 ```rust
-#[kernel(tile)]
-pub fn rms_norm(x: Tile, weight: Row, eps: float) -> Tile {
-  let scale = ((x * x).mean() + eps).rsqrt();
-  x * scale * weight
-}
-
-#[kernel(tile, device: "b200", threads: 256)]
-pub fn rms_norm(x: Tile, weight: Row, eps: float) -> Tile {
-  let scale = ((x * x).mean() + eps).rsqrt();
-  x * scale * weight
-}
-
-#[kernel(tile, framework: "cann")]
-pub fn rms_norm(x: Tile, weight: Row, eps: float) -> Tile {
-  let rms = ((x * x).mean() + eps).sqrt();
-  x / rms * weight
+#[kernel(tile, device: "b200")]
+pub fn rms_norm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m, threads: 256) {
+    let values = tile::alloc_fragment::<f32>([n]);
+    let squares = tile::alloc_fragment::<f32>([n]);
+    tile::copy(x[row, ..], values);
+    for j in tile::parallel(n) {
+      squares[j] = values[j] * values[j];
+    }
+    let scale = (tile::reduce_sum(squares) / n + eps).rsqrt();
+    for j in tile::parallel(n) {
+      out[row, j] = values[j] * scale * weight[j];
+    }
+  }
+  out
 }
 ```
+
+The [CANN implementation](../examples/tile_ops/src/norm.goo) uses
+`#[kernel(tile, framework: "cann")]` and a mean followed by a square
+root and division. It omits the CUDA thread count.
 
 Call `rms_norm(x, weight, eps)` in that module. Elsewhere, use
 `norm::rms_norm` or import it with `use norm::rms_norm;`. Implementations
@@ -147,13 +196,27 @@ The CANN path is experimental. Execution needs an Ascend device and
 compatible CANN, PyTorch NPU and TileLang installations. B200 execution
 also needs verification on that hardware.
 
-CUDA uses 128 threads per block by default. Set `threads` to a power of
-two from 32 through 1024 on the default or a CUDA implementation.
-On the default this setting affects CUDA launches only. Goo masks
+CUDA uses 128 threads per block by default. Set `threads` in
+`tile::kernel` to a power of two from 32 through 1024 in the default
+or a CUDA implementation. In the default this setting affects CUDA
+launches only. Goo masks
 padding when the width is not a multiple of the thread count.
 Test that your variants agree with a reference before measuring them.
 
 ## Inspect the generated code
+
+```sh
+goo tile examples/tile_ops --kernel rms_norm --width 1024 --emit tir
+goo tile examples/tile_ops --kernel rms_norm --width 1024 --device b200 --emit tir
+goo tile examples/tile_ops --kernel rms_norm --width 37 --emit tir
+```
+
+At width 1024 the first command shows `goo_squares` in `local.fragment`
+storage, two `T.parallel(1024)` loops and a `T.reduce` between them.
+The second adds `goo_values` and a `T.copy`. At width 37 the first loop
+sets inactive lanes to zero. Both loops guard the tensor accesses with
+`goo_j < 37`, and the scale uses the original width. The `goo_` prefix
+keeps local names clear of C++ keywords.
 
 ```sh
 goo tile examples/tile_ops --kernel softmax --width 37 --emit tir
@@ -182,8 +245,8 @@ goo wheel examples/tile_ops
 Import the bytecode with its build directory on the Python path, or
 [install the wheel](python.md#install-a-compiled-module). Its
 [manifest](../examples/tile_ops/Goo.toml) lists the Python dependencies.
-Each public kernel appears once in the generated stub. `Tile` and `Row`
-parameters and both kinds of result appear as `torch.Tensor`.
+Each public kernel appears once in the generated stub. All tensor
+parameters and results appear as `torch.Tensor`.
 Ordinary `-t python`, `-t extension` and Python-enabled `-t native`
 hosts use the same dispatch. TileLang owns device compilation. No
 `--cuda` flag is needed for these functions.
@@ -201,6 +264,8 @@ hosts use the same dispatch. TileLang owns device compilation. No
   device. Subsequent calls can reuse that code. Account for both
   compilation and launch overhead when evaluating short workloads.
   Floating-point rounding and reduction order can vary by backend.
-- Matrix tiling, user-defined memory layouts and backward kernels are
-  outside this first subset. [RFC 0313](../rfcs/0313-tilelang-kernels.md)
-  records the contract and how to run the backend checks.
+- The current subset supports one row grid, one-dimensional parallel
+  loops, row copies and reductions. Matrix tiles, pipelined loops,
+  `tile::gemm` and backward kernels are outside this subset.
+  [RFC 0313](../rfcs/0313-tilelang-kernels.md) records the contract and
+  how to run the backend checks.

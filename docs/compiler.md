@@ -62,7 +62,11 @@ cargo test --locked --test cli tilelang:: -- --include-ignored
 GOO_DEVICE=cuda cargo test --locked --test cli tilelang::run_with_real -- --ignored
 ```
 
-`goo ir` includes the checked `tiles` alongside host functions.
+The [schedule checker](../src/tilelang/schedule.rs) validates each
+launch, infers the tensor shapes from accesses and checks that every
+read follows initialization. `goo ir` includes the checked `tiles`
+alongside host functions. Each implementation retains the ordered
+allocations, copies, parallel loops, stores and reductions.
 `goo tile` selects a single implementation from that same data.
 The [Goo runtime](../src/tilelang/runtime.goo) and inspection driver
 share one lowering to TileLang IR.

@@ -1,0 +1,111 @@
+#[kernel(tile)]
+pub fn energy(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty::<f32>([m]);
+  with row = tile::kernel(m) {
+    let a = tile::alloc_fragment::<f32>([n]);
+    for j in tile::parallel(n) {
+      let v = x[row, j];
+      a[j] = v * v;
+    }
+    out[row] = tile::reduce_sum(a);
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn low(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty::<f32>([m]);
+  with row = tile::kernel(m) {
+    let a = tile::alloc_fragment::<f32>([n]);
+    tile::copy(x[row, ..], a);
+    out[row] = tile::reduce_min(a);
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn high(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty::<f32>([m]);
+  with row = tile::kernel(m) {
+    let a = tile::alloc_shared::<f32>([n]);
+    tile::copy(x[row, ..], a);
+    out[row] = tile::reduce_max(a);
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn affine(weight: Tensor, a: float, x: Tensor, b: float) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m) {
+    for j in tile::parallel(n) {
+      out[row, j] = x[row, j] * a + b * weight[j];
+    }
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn update(x: Tensor, rate: float, grad: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m) {
+    for j in tile::parallel(n) {
+      out[row, j] = x[row, j] - rate * grad[row, j];
+    }
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn math_ops(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m) {
+    for j in tile::parallel(n) {
+      let t: f32 = x[row, j].abs();
+      out[row, j] = (-t).tanh() + (t + 0.2).log() - (t + 1).sqrt();
+    }
+  }
+  out
+}
+
+#[kernel(tile)]
+pub fn staged(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m) {
+    let cache = tile::alloc_shared::<f32>([n]);
+    let a = tile::alloc_fragment::<f32>([n]);
+    tile::copy(x[row, ..], cache);
+    tile::copy(cache, a);
+    for col in tile::parallel(n) {
+      let saved = a[col];
+      a[col] = saved + row;
+      a[col] = a[col] * saved + col;
+    }
+    tile::copy(a, out[row, ..]);
+  }
+  out
+}
+
+// Valid Goo bindings can be keywords in the emitted C++.
+#[kernel(tile)]
+pub fn identifiers(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with switch = tile::kernel(m) {
+    let auto = tile::alloc_fragment::<f32>([n]);
+    tile::copy(x[switch, ..], auto);
+    for int32_t in tile::parallel(n) {
+      let class = auto[int32_t] + 1;
+      let 值 = class * class;
+      out[switch, int32_t] = 值 + class;
+    }
+  }
+  out
+}

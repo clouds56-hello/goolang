@@ -72,21 +72,17 @@ impl Device {
 pub struct Options {
   pub framework: Option<Framework>,
   pub device: Option<Device>,
-  pub threads: Option<u16>,
 }
 
 impl Options {
   pub(crate) fn validate(self) -> Result<(), String> {
-    if self.framework.is_some_and(|f| f != Framework::Cuda) {
-      if let Some(device) = self.device {
-        return Err(format!(
-          "device `{}` requires framework `cuda`",
-          device.name()
-        ));
-      }
-      if self.threads.is_some() {
-        return Err("only CUDA variants can set `threads`".into());
-      }
+    if self.framework.is_some_and(|f| f != Framework::Cuda)
+      && let Some(device) = self.device
+    {
+      return Err(format!(
+        "device `{}` requires framework `cuda`",
+        device.name()
+      ));
     }
     Ok(())
   }

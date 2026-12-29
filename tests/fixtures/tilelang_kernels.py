@@ -57,8 +57,8 @@ rejects(ValueError, "last dimension", lambda: ops.softmax(x[:, :0]))
 rejects(ValueError, "at least one dimension", lambda: ops.softmax(x[0, 0]))
 rejects(ValueError, "contiguous", lambda: ops.softmax(x.t()))
 rejects(ValueError, "contiguous", lambda: ops.softmax(x._neg_view()))
-rejects(ValueError, "Row", lambda: ops.rms_norm(x, x, 1e-5))
-rejects(ValueError, "Row", lambda: ops.rms_norm(x, w[:-1], 1e-5))
+rejects(ValueError, "vector", lambda: ops.rms_norm(x, x, 1e-5))
+rejects(ValueError, "vector", lambda: ops.rms_norm(x, w[:-1], 1e-5))
 rejects(ValueError, "dtype and device", lambda: ops.rms_norm(x, w.half(), 1e-5))
 rejects(ValueError, "float32", lambda: ops.softmax(x.long()))
 rejects(ValueError, "same shape", lambda: ops.update(x, 1.0, x[0]))
@@ -100,6 +100,14 @@ try:
     assert "T.reduce(" in func.script()
   else:
     assert 'alloc_buffer((1,), scope="local")' in func.script()
+  if device == "cpu":
+    # Large scratch buffers are passed to the generated C function.
+    # One workspace suffices because the rows run serially.
+    width = 65537
+    large = torch.ones(2, width)
+    large[1].fill_(2)
+    torch.testing.assert_close(ops.energy(large), torch.tensor([width, 4 * width], dtype=x.dtype))
+    assert "work0_handle" in compiled[-1][0].script()
 
   for dtype in (torch.float32, torch.float16, torch.bfloat16):
     compare(dtype, 37)
@@ -115,6 +123,14 @@ try:
     torch.testing.assert_close(ops.rms_norm(wide, weight, 0.1), want)
   if device == "cuda":
     assert "coalesced_width" in compiled[-1][0].script()
+  for width in (37, 512):
+    data = torch.randn(3, width, device=device)
+    rows = torch.arange(3, device=device)[:, None]
+    cols = torch.arange(width, device=device)
+    torch.testing.assert_close(ops.staged(data), (data + rows) * data + cols)
+    if device == "cuda" and width == 512:
+      tir = compiled[-1][0].script()
+      assert 'scope="shared' in tir and tir.count("T.copy(") == 3, tir
   # A vector input yields a rank-zero tensor. The padded lanes are
   # neutral even for maxima below zero and minima above zero.
   v = torch.arange(1, 38, dtype=torch.float32, device=device)
@@ -127,6 +143,7 @@ try:
   torch.testing.assert_close(ops.affine(w, 0.5, x, 1.25), 0.5 * x + 1.25 * w)
   expected = (-x.abs()).tanh() + (x.abs() + 0.2).log() - (x.abs() + 1).sqrt()
   torch.testing.assert_close(ops.math_ops(x), expected)
+  torch.testing.assert_close(ops.identifiers(x), (x + 1).square() + (x + 1))
   marker = {"cpu": 0, "cuda": 1, "npu": 2}[device]
   if device == "cuda":
     model = torch.cuda.get_device_name().lower()

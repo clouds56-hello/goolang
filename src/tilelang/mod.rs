@@ -1,12 +1,12 @@
-//! A tile function is one program over the last axis. Check every body
-//! before linking and replace the group by a single typed tensor call.
+//! Check each explicitly scheduled tile program before linking and
+//! replace its group by a single typed tensor call.
 //! The embedded Goo adapter builds TileLang PrimFuncs on first use.
 
-mod graph;
+mod schedule;
 mod target;
 
 use crate::{Diagnostic, Source, Span, syntax::*};
-use graph::Graph;
+use schedule::{Layout, Schedule};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 pub use target::{Device, Framework, Options};
@@ -22,8 +22,7 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Input {
-  Tile,
-  Row,
+  Tensor,
   Float,
 }
 
@@ -39,6 +38,7 @@ pub struct Kernel {
   symbol: String,
   #[serde(flatten)]
   signature: Signature,
+  layout: Layout,
   variants: BTreeMap<&'static str, Variant>,
 }
 
@@ -46,10 +46,8 @@ pub struct Kernel {
 struct Variant {
   #[serde(skip)]
   span: Span,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  threads: Option<u16>,
   #[serde(flatten)]
-  graph: Graph,
+  schedule: Schedule,
 }
 
 impl Input {
@@ -58,15 +56,14 @@ impl Input {
       && args.is_empty()
     {
       match name.as_str() {
-        "Tile" => return Ok(Self::Tile),
-        "Row" => return Ok(Self::Row),
+        "Tensor" => return Ok(Self::Tensor),
         "float" => return Ok(Self::Float),
         _ => (),
       }
     }
     Err(
       ty.span
-        .error("expected `Tile`, `Row` or `float` in a tile kernel"),
+        .error("expected `Tensor` or `float` in a tile kernel"),
     )
   }
 }
@@ -110,21 +107,17 @@ fn signature(item: &Item) -> Result<Signature> {
     parameters.push((name.value.clone(), Input::parse(ty)?));
   }
   crate::resolve::unique(names, "tile parameter")?;
-  if !parameters.iter().any(|(_, ty)| *ty == Input::Tile) {
+  if !parameters.iter().any(|(_, ty)| *ty == Input::Tensor) {
     return Err(
       item
         .name
         .span
-        .error("a tile kernel needs at least one `Tile` input"),
+        .error("a tile kernel needs at least one `Tensor` input"),
     );
   }
   let output = Input::parse(result)?;
-  if output == Input::Row {
-    return Err(
-      result
-        .span
-        .error("a tile kernel returns `Tile` or one `float` per row"),
-    );
+  if output != Input::Tensor {
+    return Err(result.span.error("a tile kernel returns a `Tensor`"));
   }
   Ok(Signature {
     parameters,
@@ -171,6 +164,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
     };
     let original = &items[base];
     let signature = signature(original)?;
+    let mut layout = None;
     let mut variants = BTreeMap::<&str, Variant>::new();
     for item in &items {
       let options = item.tile().unwrap();
@@ -198,13 +192,23 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
       let ItemKind::Function { body, .. } = &item.kind else {
         unreachable!()
       };
-      let graph = Graph::check(&signature, body)?;
+      let (access, schedule) = Schedule::check(&signature, body, options)?;
+      if layout.get_or_insert(access.clone()) != &access {
+        return Err(
+          item
+            .name
+            .span
+            .error(format!(
+              "all variants of `{name}` must agree on tensor input and output shapes"
+            ))
+            .previous(items[0].name.span),
+        );
+      }
       variants.insert(
         key,
         Variant {
           span: item.name.span,
-          threads: options.threads,
-          graph,
+          schedule,
         },
       );
     }
@@ -213,6 +217,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
       name: name.clone(),
       symbol,
       signature,
+      layout: layout.unwrap(),
       variants,
     };
     let mut host = items.into_iter().nth(base).unwrap();
@@ -289,7 +294,6 @@ impl Kernel {
     Options {
       framework: Some(framework),
       device,
-      threads: None,
     }
     .validate()?;
     let framework = framework.name();
@@ -302,7 +306,8 @@ impl Kernel {
       "name": self.name, "symbol": self.symbol, "framework": framework,
       "device": device.map(Device::name), "arch": device.map(Device::arch),
       "selected": selected, "parameters": self.signature.parameters,
-      "result": self.signature.result, "implementation": self.variants[selected],
+      "result": self.signature.result, "layout": self.layout,
+      "implementation": self.variants[selected],
     }))
   }
 }

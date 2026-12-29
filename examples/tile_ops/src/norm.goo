@@ -1,20 +1,54 @@
-// Each tile is one row. The same weight vector is used for every row.
 #[kernel(tile)]
-pub fn rms_norm(x: Tile, weight: Row, eps: float) -> Tile {
-  let scale = ((x * x).mean() + eps).rsqrt();
-  x * scale * weight
+pub fn rms_norm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m, threads: 128) {
+    let squares = tile::alloc_fragment::<f32>([n]);
+    for j in tile::parallel(n) {
+      squares[j] = x[row, j] * x[row, j];
+    }
+    let scale = (tile::reduce_sum(squares) / n + eps).rsqrt();
+    for j in tile::parallel(n) {
+      out[row, j] = x[row, j] * scale * weight[j];
+    }
+  }
+  out
 }
 
-// Use a different launch size on B200.
-#[kernel(tile, device: "b200", threads: 256)]
-pub fn rms_norm(x: Tile, weight: Row, eps: float) -> Tile {
-  let scale = ((x * x).mean() + eps).rsqrt();
-  x * scale * weight
+// On B200 reuse the input fragment across both loops.
+#[kernel(tile, device: "b200")]
+pub fn rms_norm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m, threads: 256) {
+    let values = tile::alloc_fragment::<f32>([n]);
+    let squares = tile::alloc_fragment::<f32>([n]);
+    tile::copy(x[row, ..], values);
+    for j in tile::parallel(n) {
+      squares[j] = values[j] * values[j];
+    }
+    let scale = (tile::reduce_sum(squares) / n + eps).rsqrt();
+    for j in tile::parallel(n) {
+      out[row, j] = values[j] * scale * weight[j];
+    }
+  }
+  out
 }
 
-// Use a direct division on the Ascend backend.
+// Use direct division on the Ascend backend.
 #[kernel(tile, framework: "cann")]
-pub fn rms_norm(x: Tile, weight: Row, eps: float) -> Tile {
-  let rms = ((x * x).mean() + eps).sqrt();
-  x / rms * weight
+pub fn rms_norm(x: Tensor, weight: Tensor, eps: float) -> Tensor {
+  let (m, n) = x.shape;
+  let out = tile::empty_like(x);
+  with row = tile::kernel(m) {
+    let squares = tile::alloc_fragment::<f32>([n]);
+    for j in tile::parallel(n) {
+      squares[j] = x[row, j] * x[row, j];
+    }
+    let rms = (tile::reduce_mean(squares) + eps).sqrt();
+    for j in tile::parallel(n) {
+      out[row, j] = x[row, j] / rms * weight[j];
+    }
+  }
+  out
 }

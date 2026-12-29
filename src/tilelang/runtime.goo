@@ -29,6 +29,13 @@ fn tile_dialect(framework: str) -> PyObject {
   importlib::import_module(name)
 }
 
+// TileLang can pass names straight through to C++ or CUDA. Protect
+// local names such as 'auto' and keep Unicode spellings distinct.
+fn tile_name(name: PyObject) -> str {
+  if bool(name.isascii()) { f"goo_{str(name)}" }
+  else { f"goohex_{str(name.encode().hex())}" }
+}
+
 fn tile_op(t: PyObject, op: PyObject, values: PyObject, cpu: bool) -> PyObject {
   let method = str(op["method"]);
   if str(op["op"]) == "unary" {
@@ -50,10 +57,15 @@ fn tile_op(t: PyObject, op: PyObject, values: PyObject, cpu: bool) -> PyObject {
 struct TileBuilder {
   t: PyObject,
   builder: PyObject,
-  variant: PyObject,
+  kinds: PyObject,
+  values: PyObject,
+  scratch: PyObject,
+  shared: PyObject,
+  output: PyObject,
+  scalar: bool,
+  rows: int,
   tensors: PyObject,
   scalars: PyObject,
-  reduced: PyObject,
   row: PyObject,
   width: int,
   size: int,
@@ -87,23 +99,117 @@ impl TileBuilder {
     t.cast(value, self.storage)
   }
 
-  fn expression(self, stage: PyObject, column: PyObject, root: PyObject) -> PyObject {
-    let t = self.t;
-    let values = py::dict();
-    for id in stage["values"] {
-      let op = self.variant["nodes"][id];
-      let kind = str(op["op"]);
-      let value = match kind {
-        "tile" => self.load(self.tensors[op["slot"]][self.row, column]),
-        "row" => self.load(self.tensors[op["slot"]][column]),
-        "float" => self.scalars[op["slot"]],
-        "literal" => t.float32(op["value"]),
-        "reduce" => self.reduced[id],
-        _ => tile_op(t, op, values, self.cpu),
-      };
-      values[id] = value;
+  fn read(self, source: PyObject, col: PyObject) -> PyObject {
+    let slot = source["slot"];
+    if str(source["space"]) == "scratch" { return self.scratch[slot][col]; }
+    let tensor = self.tensors[slot];
+    if str(self.kinds[slot]) == "vector" { self.load(tensor[col]) }
+    else { self.load(tensor[self.row, col]) }
+  }
+
+  fn store(self, dest: PyObject, col: PyObject, value: PyObject) {
+    let b = self.builder;
+    if str(dest["space"]) == "scratch" {
+      b.assign_slice(self.scratch[dest["slot"]], [col], value);
+    } else if !self.scalar {
+      b.assign_slice(self.output, (self.row, col), self.narrow(value));
+    } else if self.gpu {
+      // Every lane participates in reductions. Only one stores a row scalar.
+      for cond in b.ctx_if(self.t.get_thread_binding() == 0) {
+        for _ in b.ctx_then(cond) { b.assign_slice(self.output, [self.row], value); }
+      }
+    } else { b.assign_slice(self.output, [self.row], value); }
+  }
+
+  fn region(self, buffer: PyObject) -> PyObject {
+    if str(buffer["space"]) == "output" { return self.output[self.row, ..]; }
+    let slot = buffer["slot"];
+    if str(buffer["space"]) == "scratch" { return self.scratch[slot]; }
+    if str(self.kinds[slot]) == "vector" { self.tensors[slot] }
+    else { self.tensors[slot][self.row, ..] }
+  }
+
+  fn parallel(self, op: PyObject) {
+    let b = self.builder;
+    let copy = str(op["op"]) == "copy";
+    if copy && self.gpu && self.size == self.width && self.aligned {
+      b.eval(self.t.copy(self.region(op["from"]), self.region(op["to"])));
+      return;
     }
-    values[root]
+    // Inactive lanes of a fragment must contribute zero to a later sum.
+    // Initialize them in the producer's loop, keeping the original
+    // fragment as the input to reduce_sum.
+    let padding = py::set();
+    if self.size != self.width {
+      let stores = if copy { py::list([op]) } else { op["body"] };
+      for store in stores {
+        if (copy || str(store["op"]) == "store") && str(store["to"]["space"]) == "scratch" {
+          padding.add(store["to"]["slot"]);
+        }
+      }
+    }
+    with col = self.columns() {
+      if !copy { b.bind_immutable(tile_name(op["index"]), col); }
+      if self.size == self.width {
+        self.lane(op, col, copy);
+      } else {
+        // Keep the access itself inside the guard, including on stores.
+        for cond in b.ctx_if(col < self.width) {
+          for _ in b.ctx_then(cond) { self.lane(op, col, copy); }
+          if int(py::len(padding)) != 0 {
+            for _ in b.ctx_else(cond) {
+              for slot in padding {
+                b.assign_slice(self.scratch[slot], [col], self.t.float32(0.0));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  fn lane(self, op: PyObject, col: PyObject, copy: bool) {
+    if copy { self.store(op["to"], col, self.read(op["from"], col)); }
+    else { self.emit(op["body"], col); }
+  }
+
+  fn emit(self, ops: PyObject, col: PyObject) {
+    let t = self.t;
+    let b = self.builder;
+    let values = self.values;
+    for op in ops {
+      let kind = str(op["op"]);
+      if kind == "parallel" || kind == "copy" {
+        self.parallel(op);
+      } else if kind == "alloc_fragment" || kind == "alloc_shared" {
+        let slot = op["slot"];
+        let shared = kind == "alloc_shared";
+        let buf = if slot in self.scratch { self.scratch[slot] }
+        else if !self.gpu { t.alloc_local([self.width], "float32") }
+        else if shared { t.alloc_shared([self.size], "float32") }
+        else { t.alloc_fragment([self.size], "float32") };
+        self.scratch[slot] = b.bind_immutable(tile_name(op["name"]), buf);
+        self.shared[slot] = shared;
+      } else if kind == "store" {
+        self.store(op["to"], col, values[op["value"]]);
+      } else {
+        let value = match kind {
+          "load" => self.read(op["from"], col),
+          "literal" => t.float32(op["value"]),
+          "scalar" => self.scalars[op["slot"]],
+          "bind" => b.bind_immutable(tile_name(op["name"]), values[op["value"]]),
+          "index" => match str(op["index"]) {
+            "rows" => t.float32(self.rows),
+            "width" => t.float32(self.width),
+            "row" => t.cast(self.row, "float32"),
+            _ => t.cast(col, "float32"),
+          },
+          "reduce" => self.reduce(op),
+          _ => tile_op(t, op, values, self.cpu),
+        };
+        values[op["id"]] = value;
+      }
+    }
   }
 
   fn columns(self) -> PyObject {
@@ -120,11 +226,11 @@ impl TileBuilder {
     self.t.if_then_else(bits < 0, bits ^ 2147483647, bits)
   }
 
-  fn reduce(self, stage: PyObject) {
+  fn reduce(self, op: PyObject) -> PyObject {
     let t = self.t;
     let b = self.builder;
-    let root = stage["root"];
-    let op = self.variant["nodes"][root];
+    let slot = op["from"]["slot"];
+    let source = self.scratch[slot];
     let method = str(op["method"]);
     let neutral = match method {
       "max" => float("-inf"),
@@ -134,33 +240,34 @@ impl TileBuilder {
     let extrema = method == "max" || method == "min";
     let result = if self.gpu {
       let dtype = if extrema { "int32" } else { "float32" };
-      let data = t.alloc_fragment([1n, self.size], dtype);
       let tmp = t.alloc_fragment([1n], dtype);
-      with i = self.columns() {
-        let x = self.expression(stage, i, op["input"]);
-        let value = if self.size == self.width { x }
-        else { t.if_then_else(i < self.width, x, t.float32(neutral)) };
-        let part = if extrema {
-          // Both sentinels lie beyond infinity and decode to a NaN.
-          let nan = if method == "max" { 2147483647 } else { -2147483647 };
-          let key = self.ordered_bits(t.reinterpret(value, "int32"));
-          t.if_then_else(t.isnan(value), t.int32(nan), key)
-        } else { value };
-        b.assign_slice(data, (0, i), part);
+      let mut data = source;
+      if extrema || bool(self.shared[slot]) {
+        data = t.alloc_fragment([self.size], dtype);
+        with i = self.columns() {
+          let x = source[i];
+          let value = if self.size == self.width { x }
+          else { t.if_then_else(i < self.width, x, t.float32(neutral)) };
+          let part = if extrema {
+            // Both sentinels lie beyond infinity and decode to a NaN.
+            let nan = if method == "max" { 2147483647 } else { -2147483647 };
+            let key = self.ordered_bits(t.reinterpret(value, "int32"));
+            t.if_then_else(t.isnan(value), t.int32(nan), key)
+          } else { value };
+          b.assign_slice(data, [i], part);
+        }
       }
       match method {
-        "max" => b.eval(t.reduce_max(data, tmp, dim: 1)),
-        "min" => b.eval(t.reduce_min(data, tmp, dim: 1)),
-        _ => b.eval(t.reduce_sum(data, tmp, dim: 1)),
+        "max" => b.eval(t.reduce_max(data, tmp, dim: 0)),
+        "min" => b.eval(t.reduce_min(data, tmp, dim: 0)),
+        _ => b.eval(t.reduce_sum(data, tmp, dim: 0)),
       };
       if extrema { t.reinterpret(self.ordered_bits(tmp[0]), "float32") } else { tmp[0] }
     } else {
-      // The serial targets can accumulate in one register. A fragment
-      // the size of the row could exhaust the C or Ascend stack.
       let tmp = t.alloc_local([1n], "float32");
       b.assign_slice(tmp, [0], t.float32(neutral));
       with i = self.columns() {
-        let x = self.expression(stage, i, op["input"]);
+        let x = source[i];
         let value = match method {
           "max" => t.max(tmp[0], x),
           "min" => t.min(tmp[0], x),
@@ -173,36 +280,15 @@ impl TileBuilder {
       }
       tmp[0]
     };
-    self.reduced[root] = if method == "mean" { result / float(self.width) } else { result };
+    if method == "mean" { result / float(self.width) } else { result }
   }
+}
 
-  fn store(self, stage: PyObject, output: PyObject, scalar: bool) {
-    let b = self.builder;
-    let root = stage["root"];
-    if scalar {
-      let value = self.expression(stage, self.row, root);
-      // All lanes participate in the reduction. Exactly one writes it.
-      if self.gpu {
-        for cond in b.ctx_if(self.t.get_thread_binding() == 0) {
-          for _ in b.ctx_then(cond) { b.assign_slice(output, [self.row], value); }
-        }
-      } else { b.assign_slice(output, [self.row], value); }
-    } else {
-      with i = self.columns() {
-        if self.size == self.width {
-          let value = self.expression(stage, i, root);
-          b.assign_slice(output, (self.row, i), self.narrow(value));
-        } else {
-          for cond in b.ctx_if(i < self.width) {
-            for _ in b.ctx_then(cond) {
-              let value = self.expression(stage, i, root);
-              b.assign_slice(output, (self.row, i), self.narrow(value));
-            }
-          }
-        }
-      }
-    }
-  }
+// Serial CPU rows can reuse one set of scratch tensors for the whole
+// call. Keep large allocations off the generated C function's stack.
+fn tile_workspace(variant: PyObject, framework: str, width: int) -> int {
+  let count = int(variant["scratch_buffers"]);
+  if framework == "cpu" && count * width > 8192 { count } else { 0n }
 }
 
 fn tile_ir(
@@ -215,32 +301,34 @@ fn tile_ir(
   let storage = if cpu && dtype == "bfloat16" { "uint16" } else { dtype };
   let threads = int(variant.get("threads", 128));
   let size = if gpu { floor_div(width + threads - 1, threads) * threads } else { width };
-  let scalar = str(plan["result"]) == "float";
+  let kinds = plan["layout"]["inputs"];
+  let scalar = str(plan["layout"]["output"]) == "rows";
   with b.prim_func(plan["symbol"]) {
     let tensors = py::list();
     let scalars = py::list();
-    for param in plan["parameters"] {
-      let kind = str(param[1]);
-      if kind != "float" {
-        let shape = if kind == "row" { [width] } else { [rows, width] };
-        tensors.append(b.arg(f"x{int(py::len(tensors))}", t.Tensor(shape, storage)));
-      }
+    for kind in kinds {
+      let shape = if str(kind) == "vector" { [width] } else { [rows, width] };
+      tensors.append(b.arg(f"x{int(py::len(tensors))}", t.Tensor(shape, storage)));
     }
     for param in plan["parameters"] {
       if str(param[1]) == "float" {
         scalars.append(b.arg(f"s{int(py::len(scalars))}", t.float32()));
       }
     }
+    let scratch = py::dict();
+    for slot in 0..i32(tile_workspace(variant, framework, width)) {
+      scratch[slot] = b.arg(f"work{slot}", t.Tensor([width], "float32"));
+    }
     let out_ty = if scalar { t.Tensor([rows], "float32") } else { t.Tensor([rows, width], storage) };
     let output = b.arg("output", out_ty);
     let launch = if gpu { t.Kernel(rows, threads: threads) } else { t.Kernel(rows) };
     with row = b.ctx_with(launch) {
+      b.bind_immutable(tile_name(variant["row"]), row);
       let ctx = TileBuilder {
-        t, builder: b, variant, tensors, scalars, reduced: py::dict(), row, width, size, gpu, aligned, cpu, storage,
+        t, builder: b, kinds, tensors, scalars, output, scalar, row, rows, width, size, gpu, aligned, cpu, storage,
+        values: py::dict(), scratch, shared: py::dict(),
       };
-      let stages = variant["stages"];
-      for stage in stages[..-1] { ctx.reduce(stage); }
-      ctx.store(stages[-1], output, scalar);
+      ctx.emit(variant["body"], row);
     }
   }
   b.get()
@@ -280,7 +368,8 @@ fn tile_compile(plan: PyObject, x: Tensor, rows: int, width: int, dtype: str, al
     "cann" => "ascend",
     _ => "cuda",
   };
-  backend.compile(func, target: target, out_idx: [-1])
+  let kernel = backend.compile(func, target: target, out_idx: [-1]);
+  py::tuple((kernel, tile_workspace(variant, framework, width)))
 }
 
 fn tile_run(
@@ -288,12 +377,16 @@ fn tile_run(
   rows: int, width: int, dtype: str, aligned: bool,
 ) -> Tensor {
   let key = py::tuple((spec, x.device, rows, width, dtype, aligned));
-  let mut kernel = cache.get(key);
-  if kernel is None {
-    kernel = tile_compile(plan, x, rows, width, dtype, aligned);
+  let mut entry = cache.get(key);
+  if entry is None {
+    entry = tile_compile(plan, x, rows, width, dtype, aligned);
     if int(py::len(cache)) >= 128 { cache.pop(py::next(py::iter(cache))); }
-    cache[key] = kernel;
+    cache[key] = entry;
   }
+  for _ in 0..i32(entry[1]) {
+    args.append(torch::empty([width], dtype: torch::float32, device: x.device));
+  }
+  let kernel = entry[0];
   kernel(*args)$Tensor
 }
 
@@ -301,12 +394,7 @@ fn tile_launch(cache: PyObject, spec: str, inputs: [Tensor], scalars: [float]) -
   let mut plan = cache.get(spec);
   if plan is None {
     plan = json::loads(spec);
-    let kinds = py::list();
-    for param in plan["parameters"] {
-      if str(param[1]) != "float" { kinds.append(param[1]); }
-    }
-    plan["kinds"] = kinds;
-    plan["tile"] = kinds.index("tile");
+    plan["tile"] = plan["layout"]["inputs"].index("matrix");
     if int(py::len(cache)) >= 128 { cache.pop(py::next(py::iter(cache))); }
     cache[spec] = plan;
   }
@@ -350,15 +438,15 @@ fn tile_launch(cache: PyObject, spec: str, inputs: [Tensor], scalars: [float]) -
       value.detach()$Tensor
     } else { value };
     let storage = if bits { data.view(torch::uint16)$Tensor } else { data };
-    if str(plan["kinds"][i]) == "row" {
-      tile_require(int(value.dim()) == 1 && int(value.size(0)) == width, "expected a Row matching the last dimension");
+    if str(plan["layout"]["inputs"][i]) == "vector" {
+      tile_require(int(value.dim()) == 1 && int(value.size(0)) == width, "expected a vector matching the last dimension");
       args.append(storage);
     } else {
-      if i != anchor { tile_require(bool(value.shape == x.shape), "Tile inputs must have the same shape"); }
+      if i != anchor { tile_require(bool(value.shape == x.shape), "matrix inputs must have the same shape"); }
       args.append(if rank == 2 { storage } else { storage.view(rows, width)$Tensor });
     }
   }
-  let scalar = str(plan["result"]) == "float";
+  let scalar = str(plan["layout"]["output"]) == "rows";
   if rows == 0 {
     let shape = if scalar { x.shape[..-1] } else { x.shape };
     let dt = if scalar { torch::float32 } else { element };
