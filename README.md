@@ -164,7 +164,7 @@ such as `#[protocol(enter)]`.
 | --- | --- |
 | `goo check [path]` | Check the package and local dependencies for the selected target, including private functions and tests |
 | `goo build [path]` | Emit CPython bytecode to `build/`. Use `-t both` to include Wasm or [choose another target](docs/targets.md) |
-| `goo tile [path]` | Preview a [tile kernel](docs/tilelang.md) for a framework or device. Add `--emit tir` or `--emit source` to use TileLang |
+| `goo tile [path]` | Preview a [tile kernel](docs/tilelang.md) for a framework or device. Fix a [tile size](docs/tilelang.md#choose-tile-sizes) with `--const BM=64`. Add `--emit tir` or `--emit source` to use TileLang |
 | `goo wheel [path]` | Build a [Python wheel](docs/python.md#install-a-compiled-module) containing bytecode, a mixed module or a local native extension |
 | `goo run [path]` | Build temporarily and call `main` on CPython by default |
 | `goo test [path]` | Run each `#[test]` in isolation. Use `-t both` to compare CPython and Wasm output |

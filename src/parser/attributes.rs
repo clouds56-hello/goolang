@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Attributes {
   pub(super) test: bool,
   pub(super) kernel: Option<KernelOptions>,
+  pub(super) tile: Option<Box<crate::tilelang::Declaration>>,
   pub(super) target: Option<FunctionTarget>,
   pub(super) protocol: Option<Ident>,
   pub(super) native_status: Option<Span>,
@@ -14,10 +15,35 @@ pub(super) struct Attributes {
 }
 
 impl Parser<'_> {
-  pub(super) fn tile_options(&mut self) -> Result<crate::tilelang::Options> {
-    use crate::tilelang::{Device, Framework, Options};
+  pub(super) fn tile_size(&mut self) -> Result<u32> {
+    if let Token::Int(n @ 1..=2147483647) = self.token() {
+      let n = *n as u32;
+      self.pos += 1;
+      return Ok(n);
+    }
+    Err(
+      self
+        .span()
+        .error("expected a positive `i32` tile size literal"),
+    )
+  }
+
+  pub(super) fn tile_parameter(&mut self) -> Result<(Ident, u32)> {
+    self.expect("const")?;
+    let name = self.ident()?;
+    self.expect(":")?;
+    self.expect("i32")?;
+    if !self.eat("=") {
+      return Err(self.span().error("a tile constant needs a default size"));
+    }
+    Ok((name, self.tile_size()?))
+  }
+
+  pub(super) fn tile_options(&mut self) -> Result<crate::tilelang::Declaration> {
+    use crate::tilelang::{Declaration, Device, Framework};
     let span = self.span();
-    let mut options = Options::default();
+    let mut tile = Declaration::default();
+    let options = &mut tile.options;
     while self.eat(",") && self.text() != ")" {
       let key = self.ident()?;
       self.expect(":")?;
@@ -33,6 +59,19 @@ impl Parser<'_> {
         "device" if options.device.is_none() => {
           options.device = Some(Device::parse(string()?).map_err(|e| at.error(e))?);
         }
+        "tune" if tile.candidates.is_empty() => {
+          self.expect("[")?;
+          tile.candidates = self.comma_list("]", |p| {
+            let start = p.span();
+            p.expect("(")?;
+            let values = p.comma_list(")", Self::tile_size)?;
+            Ok(p.since(start).at(values))
+          })?;
+          if tile.candidates.is_empty() {
+            return Err(at.error("`tune` needs at least one additional schedule"));
+          }
+          continue;
+        }
         "threads" => {
           return Err(
             key
@@ -40,7 +79,7 @@ impl Parser<'_> {
               .error("set `threads` on `tile::kernel(...)` inside the kernel body"),
           );
         }
-        "framework" | "device" => {
+        "framework" | "device" | "tune" => {
           return Err(
             key
               .span
@@ -59,7 +98,7 @@ impl Parser<'_> {
     }
     self.expect(")")?;
     options.validate().map_err(|e| span.error(e))?;
-    Ok(options)
+    Ok(tile)
   }
 
   // Reserve just the exact unqualified forms. Other uses of a macro
@@ -89,7 +128,9 @@ impl Parser<'_> {
       match name.value.as_str() {
         "test" if !attrs.test => attrs.test = true,
         "transparent" if attrs.transparent.is_none() => attrs.transparent = Some(name.span),
-        "kernel" if attrs.kernel.is_none() => attrs.kernel = Some(self.kernel_options()?),
+        "kernel" if attrs.kernel.is_none() => {
+          attrs.kernel = Some(self.kernel_options(&mut attrs.tile)?);
+        }
         "target" if attrs.target.is_none() => {
           self.expect("(")?;
           attrs.target = Some(match self.text() {

@@ -16,6 +16,7 @@ pub(in crate::check) struct Target<'a> {
 
 pub(in crate::check) struct Targets<'a> {
   pub choices: Vec<Target<'a>>,
+  pub(super) tile_sizes: Box<[u32]>,
   pub initial: Substitution,
   pub owner: Option<Owner<'a>>,
   pub infer: bool,
@@ -62,6 +63,23 @@ impl<'p> Builder<'p, '_> {
       .env
       .overloads(name)
       .ok_or_else(|| self.env.unknown_function(name))?;
+    // Resolve the original declaration before specializing. Imports,
+    // shadowing and receiver priority all apply to the unsuffixed name.
+    if !args.is_empty()
+      && let [id] = ids
+      && let Some(kernel) = self.env.tiles.get(&self.env.functions[*id].name.value)
+    {
+      let mut targets = self.targets(name, &[], ids, None, Substitution::new())?;
+      targets.tile_sizes = kernel.arguments(args)?;
+      return Ok(targets);
+    }
+    if let Some(arg) = args.iter().find(|t| matches!(t.value, TypeKind::Const(_))) {
+      return Err(
+        arg
+          .span
+          .error("only tile kernels take constant size arguments"),
+      );
+    }
     self.targets(name, args, ids, None, Substitution::new())
   }
 
@@ -239,6 +257,7 @@ impl<'p> Builder<'p, '_> {
     let infer = initial.is_empty() || choices.iter().any(|target| target.slots > initial.len());
     let mut targets = Targets {
       choices,
+      tile_sizes: Box::default(),
       initial,
       owner,
       infer,

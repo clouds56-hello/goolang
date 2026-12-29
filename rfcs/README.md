@@ -343,3 +343,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0313](0313-tilelang-kernels.md) | Explicit kernel schedules through TileLang | Implemented |
 | [0314](0314-block-kernels.md) | Multidimensional TileLang kernels | Implemented |
 | [0315](0315-function-targets.md) | Function targets in a Python module | Implemented |
+| [0316](0316-tile-parameters.md) | Constant tile parameters and schedule selection | Implemented |

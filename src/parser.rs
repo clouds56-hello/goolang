@@ -531,6 +531,21 @@ impl<'s> Parser<'s> {
     }
   }
 
+  fn specialization_arguments(&mut self) -> Result<Vec<Type>> {
+    if self.text() == "::"
+      && self.tokens[self.pos + 1].value.text() == "<"
+      && matches!(
+        self.tokens[self.pos + 2].value,
+        Token::Int(_) | Token::Text("-")
+      )
+    {
+      self.pos += 1;
+      self.angle_list(|p| Ok(p.span().at(TypeKind::Const(p.tile_size()?))))
+    } else {
+      self.type_arguments()
+    }
+  }
+
   fn parameter_name(&mut self) -> Result<Ident> {
     let name = self.ident()?;
     if self.text() == "=" {
@@ -604,11 +619,14 @@ impl<'s> Parser<'s> {
     Ok(TypePath { name, args })
   }
 
-  fn kernel_options(&mut self) -> Result<KernelOptions> {
+  fn kernel_options(
+    &mut self,
+    tile: &mut Option<Box<crate::tilelang::Declaration>>,
+  ) -> Result<KernelOptions> {
     let mut options = KernelOptions::default();
     if self.eat("(") {
       if self.eat("tile") {
-        options.tile = Some(self.tile_options()?);
+        *tile = Some(Box::new(self.tile_options()?));
         return Ok(options);
       }
       if self.text() == ")" {
@@ -648,6 +666,7 @@ impl<'s> Parser<'s> {
       let attributes::Attributes {
         test,
         kernel,
+        tile: _,
         target,
         protocol,
         native_status,
@@ -722,6 +741,7 @@ impl<'s> Parser<'s> {
     let attributes::Attributes {
       test,
       kernel,
+      mut tile,
       target,
       protocol,
       native_status,
@@ -822,14 +842,22 @@ impl<'s> Parser<'s> {
         .implementation
         .as_ref()
         .map_or(0, |(_, params)| params.len());
-      let mut generics = self.angle_list(|p| {
-        let name = p.parameter_name()?;
-        if p.eat(":") {
-          bounds.push((slot, p.ty()?));
-        }
-        slot += 1;
-        Ok(name)
-      })?;
+      let mut generics = if let Some(tile) = &mut tile
+        && self.text() == "<"
+        && self.tokens[self.pos + 1].value.text() == "const"
+      {
+        tile.parameters = self.angle_list(Self::tile_parameter)?;
+        Vec::new()
+      } else {
+        self.angle_list(|p| {
+          let name = p.parameter_name()?;
+          if p.eat(":") {
+            bounds.push((slot, p.ty()?));
+          }
+          slot += 1;
+          Ok(name)
+        })?
+      };
       let mut implementation = if let Some((owner, params)) = &self.implementation {
         if name.value == "_" {
           return Err(name.span.error("an associated function needs a name"));
@@ -1023,6 +1051,7 @@ impl<'s> Parser<'s> {
           python_method: python_method.is_some(),
           test,
           kernel,
+          tile,
           target,
           multi,
           generics,
@@ -1829,7 +1858,7 @@ impl<'s> Parser<'s> {
     };
     let selector = ExprKind::Selector(base.map(Box::new), name);
     let span = self.since(start);
-    let args = self.type_arguments()?;
+    let args = self.specialization_arguments()?;
     if self.text() != "(" {
       return Err(
         self
@@ -1884,7 +1913,7 @@ impl<'s> Parser<'s> {
     }
     let access = ExprKind::Field(Box::new(lhs), field);
     let span = self.since(start);
-    let args = self.type_arguments()?;
+    let args = self.specialization_arguments()?;
     Ok(if args.is_empty() {
       access
     } else {
@@ -2360,7 +2389,7 @@ impl<'s> Parser<'s> {
     } else {
       PathUse::Value
     })?;
-    let args = self.type_arguments()?;
+    let args = self.specialization_arguments()?;
     if args.is_empty() && self.text() == "->" && !name.value.contains("::") {
       return Err(
         name

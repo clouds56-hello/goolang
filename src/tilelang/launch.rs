@@ -21,6 +21,7 @@ pub(super) fn plain(call: &CallSite<'_>) -> bool {
 // Both the last-axis row view and physical tensor grids use the same
 // launch and return rules.
 pub(super) struct Launch<'a> {
+  pub constants: &'a Constants,
   pub setup: &'a [Stmt],
   pub grid: &'a [Expr],
   pub row: &'a Ident,
@@ -30,7 +31,7 @@ pub(super) struct Launch<'a> {
 }
 
 impl<'a> Launch<'a> {
-  pub fn parse(body: &'a Block, options: Options) -> Result<Self> {
+  pub fn parse(body: &'a Block, options: Options, constants: &'a Constants) -> Result<Self> {
     let (statements, tail) = match (&body.tail, body.stmts.split_last()) {
       (Some(tail), _) => (&body.stmts[..], tail.as_ref()),
       (None, Some((last, rest))) if let StmtKind::Return(Some(value)) = &last.value => {
@@ -73,7 +74,12 @@ impl<'a> Launch<'a> {
         if options.framework.is_some_and(|f| f != Framework::Cuda) {
           return Err(key.span.error("only CUDA launches can specify `threads`"));
         }
-        if let ExprKind::Int(n @ (32 | 64 | 128 | 256 | 512 | 1024)) = value.value {
+        let count = match &value.value {
+          ExprKind::Int(n) => u32::try_from(*n).ok(),
+          ExprKind::Var(name) => constants.get(&name.value).copied(),
+          _ => None,
+        };
+        if let Some(n @ (32 | 64 | 128 | 256 | 512 | 1024)) = count {
           Some(n as u16)
         } else {
           return Err(
@@ -86,6 +92,7 @@ impl<'a> Launch<'a> {
       _ => return Err(error()),
     };
     Ok(Self {
+      constants,
       setup,
       grid: call.positional,
       row,

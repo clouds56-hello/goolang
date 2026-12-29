@@ -34,11 +34,65 @@ pub(super) struct Generated {
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   bound_entries: BTreeMap<usize, usize>,
   methods: BTreeMap<usize, usize>,
+  tile_functions: BTreeMap<(usize, Vec<u32>), usize>,
   // Recover a method signature when exposing its bound value to Python.
   pub(super) method_sources: BTreeMap<usize, usize>,
   prelude: BTreeMap<Adapter, usize>,
   helpers: BTreeMap<(Derived, Ty), usize>,
   pending: Vec<(Derived, usize)>,
+}
+
+impl Builder<'_, '_> {
+  /// Check a fixed adapter once per declaration and explicit argument list.
+  /// Direct calls and function references share its private function ID.
+  pub(super) fn tile_specialization(
+    &mut self,
+    id: usize,
+    sizes: &[u32],
+    span: Span,
+  ) -> Result<usize> {
+    if sizes.is_empty() {
+      return Ok(id);
+    }
+    let key = (id, sizes.to_vec());
+    if let Some(&fixed) = self.generated.tile_functions.get(&key) {
+      return Ok(fixed);
+    }
+    let sig = &self.env.functions[id];
+    let kernel = &self.env.tiles[&sig.name.value];
+    let runtime = self.env.scopes.tile_runtime.expect("tile adapter");
+    let body = kernel.specialize(sig.source, runtime, sizes, span)?;
+    let mut b = Builder::new(self.env, self.generated, &[], Some(sig.result.clone()));
+    b.bind_inputs(id, sig)?;
+    let result = b.block(&body, Hint::returning(Some(&sig.result)), true)?;
+    b.emit(Inst::Return(result.reg));
+    let fixed = b.env.functions.len() + b.generated.functions.len();
+    let suffix = sizes
+      .iter()
+      .map(u32::to_string)
+      .collect::<Vec<_>>()
+      .join("_");
+    b.generated.functions.push(Function {
+      name: format!("{}$tile_{suffix}$", sig.name.value),
+      span: sig.name.span,
+      public: false,
+      target: None,
+      kernel: false,
+      kernel_options: Default::default(),
+      parameter_labels: vec![],
+      python_defaults: Default::default(),
+      python_method: false,
+      python_error_formats: vec![],
+      result_slots: vec![],
+      hints: b.hints,
+      params: sig.params.clone(),
+      result: sig.result.clone(),
+      locals: b.next,
+      body: b.code,
+    });
+    b.generated.tile_functions.insert(key, fixed);
+    Ok(fixed)
+  }
 }
 
 impl Generated {

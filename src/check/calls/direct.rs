@@ -507,6 +507,7 @@ impl Builder<'_, '_> {
       facts.target(span, id, &types, self.env, self.generics);
     }
     let id = self.bound_call(id, &mut regs);
+    let id = self.tile_specialization(id, &targets.tile_sizes, name.span)?;
     let op = self.call_with_tables(id, &tables, regs);
     Ok(self.value(selected.result.clone(), op))
   }

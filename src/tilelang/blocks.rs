@@ -170,6 +170,7 @@ enum Binding {
 #[derive(Default)]
 struct Checker {
   threads: u16,
+  check_cuda: bool,
   alignment: BTreeMap<String, Alignment>,
   names: BTreeMap<String, Binding>,
   initialized: BTreeSet<String>,
@@ -202,11 +203,19 @@ fn float32(call: &CallSite<'_>, span: Span) -> Result<bool> {
 }
 
 impl Schedule {
-  pub(super) fn check(signature: &Signature, launch: &Launch<'_>) -> Result<(Layout, Self)> {
+  pub(super) fn check(
+    signature: &Signature,
+    launch: &Launch<'_>,
+    check_cuda: bool,
+  ) -> Result<(Layout, Self)> {
     let mut c = Checker {
       threads: launch.threads.unwrap_or(128),
+      check_cuda,
       ..Checker::default()
     };
+    for (name, size) in launch.constants {
+      c.names.insert(name.clone(), Binding::Constant(*size));
+    }
     for (name, input) in &signature.parameters {
       let var = match input {
         Input::Tensor => Binding::Input(None),

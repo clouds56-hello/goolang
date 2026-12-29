@@ -45,6 +45,9 @@ pub(super) struct Inspect {
   /// Set a named physical dimension, for example --dim m=65 --dim n=128.
   #[arg(long, value_name = "NAME=SIZE")]
   dim: Vec<String>,
+  /// Fix a compile-time tile constant, for example --const BM=64.
+  #[arg(long = "const", value_name = "NAME=SIZE")]
+  constants: Vec<String>,
   /// Specialize a boolean kernel parameter to true. Other flags default to false.
   #[arg(long, value_name = "NAME")]
   flag: Vec<String>,
@@ -72,7 +75,7 @@ impl Inspect {
         .join(", ");
       return Err(format!("select a kernel with --kernel from {names}"));
     };
-    let mut plan = kernel.select(self.framework, self.device)?;
+    let mut plan = kernel.select_with_constants(self.framework, self.device, &self.constants)?;
     kernel.specialize_preview(&mut plan, self.rows, self.width, &self.dim, &self.flag)?;
     plan["dtype"] = self.dtype.into();
     if matches!(self.emit, Emit::Plan) {

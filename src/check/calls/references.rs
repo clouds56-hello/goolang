@@ -176,6 +176,10 @@ impl Targets<'_> {
       builder.resolved_method(receiver, choice, name.span)
     } else {
       let choice = self.reference(builder, name, Reference::Function, hint)?;
+      if !self.tile_sizes.is_empty() {
+        let id = builder.tile_specialization(choice.id, &self.tile_sizes, name.span)?;
+        return Ok(builder.value(choice.ty, Op::Closure(id, vec![])));
+      }
       builder.resolved_function(choice, name.span)
     }
   }

@@ -157,17 +157,22 @@ fn reject_unbound_axes_incompatible_products_and_conflicting_writes() {
       "let (bx, by, bz) = grid",
       "one index per grid",
     ),
-    (MATRIX, "let bn = 64", "let bn = 0", "positive tile size"),
     (
       MATRIX,
-      "tile::ceildiv(n, bn)",
-      "tile::ceildiv(k, bn)",
+      "const BN: i32 = 64",
+      "const BN: i32 = 0",
+      "positive `i32` tile size",
+    ),
+    (
+      MATRIX,
+      "tile::ceildiv(n, BN)",
+      "tile::ceildiv(k, BN)",
       "partition of",
     ),
     (
       MATRIX,
-      "a[by * bm, p * bk]",
-      "a[by * bm, p]",
+      "a[by * BM, p * BK]",
+      "a[by * BM, p]",
       "partition of",
     ),
     (MATRIX, "stages: 2", "stages: 0", "positive tile size"),
@@ -181,8 +186,8 @@ fn reject_unbound_axes_incompatible_products_and_conflicting_writes() {
     ),
     (
       MATRIX,
-      "tile::alloc_shared([bk, bn])",
-      "tile::alloc_fragment([bk, bn])",
+      "tile::alloc_shared([BK, BN])",
+      "tile::alloc_fragment([BK, BN])",
       "shared right operand",
     ),
     (
@@ -209,13 +214,13 @@ fn reject_unbound_axes_incompatible_products_and_conflicting_writes() {
     (
       MATRIX,
       "tile::gemm(lhs, rhs, acc);",
-      "tile::copy(acc, out[by * bm, bx * bn]);",
+      "tile::copy(acc, out[by * BM, bx * BN]);",
       "after the pipeline",
     ),
     (
       MATRIX,
-      "tile::copy(acc, out[by * bm, bx * bn]);",
-      "tile::copy(acc, out[by * bm, bx * bn]); tile::copy(acc, out[by * bm, bx * bn]);",
+      "tile::copy(acc, out[by * BM, bx * BN]);",
+      "tile::copy(acc, out[by * BM, bx * BN]); tile::copy(acc, out[by * BM, bx * BN]);",
       "exactly once",
     ),
     (
@@ -287,10 +292,7 @@ fn preview_checks_physical_dimensions_and_specialization_flags() {
 
 #[test]
 fn block_overrides_share_a_tensor_contract() {
-  let src = MATRIX
-    .split("\n#[kernel(tile)]\npub fn matmul")
-    .next()
-    .unwrap();
+  let src = MATRIX.split("\n#[kernel(tile, tune:").next().unwrap();
   let special = src
     .replace("#[kernel(tile)]", "#[kernel(tile, device: \"b200\")]")
     .replace("let size = 32", "let size = 64");
@@ -334,6 +336,19 @@ fn inspect_tiled_ir() {
   assert!(
     tir.contains("T.serial(4,") && tir.contains("goo_bk") && tir.contains("output1"),
     "{tir}"
+  );
+  let fixed = success(
+    tmp.path(),
+    &[
+      "tile", BLOCKS, "--kernel", "matmul", "--const", "BM=64", "--dim", "m=65", "--dim", "n=51",
+      "--dim", "k=39", "--dtype", "float16", "--emit", "tir",
+    ],
+  );
+  assert!(
+    fixed.contains("goo_by in T.thread_binding(2,")
+      && fixed.contains("goo_acc = T.sblock_alloc_buffer((64, 64)")
+      && fixed.contains("x0[goo_by * 64, goo_p * 32]"),
+    "{fixed}"
   );
   let src = success(
     tmp.path(),

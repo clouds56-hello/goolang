@@ -87,7 +87,9 @@ DeepSeek, TileLang and FlashAttention implementations.
   square matrices. The same dimension name on multiple inputs also
   requires equality. These declarations introduce dimension constraints
   only within the kernel. Bind positive integer constants here for
-  tile sizes, loop counts and pipeline depth.
+  tile sizes, loop counts and pipeline depth. To specialize those sizes
+  at a call or compare schedules on CUDA, declare
+  [tile parameters](0316-tile-parameters.md) on the function.
 - Ordinary inputs share their device and storage dtype, one of FP16,
   BF16 and FP32. `tile::shape::<f32>(stats)` requires an FP32 tensor
   on that device. At least one ordinary input supplies the storage

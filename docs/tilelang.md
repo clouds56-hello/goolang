@@ -153,26 +153,27 @@ accumulates their products. Try `goo run examples/transformer_kernels`
 to check the result for a 33×39 matrix and a 39×51 matrix.
 
 ```rust
-#[kernel(tile)]
-pub fn matmul(a: Tensor, b: Tensor) -> Tensor {
+#[kernel(tile, tune: [(64, 64, 32)])]
+pub fn matmul<
+  const BM: i32 = 32,
+  const BN: i32 = 64,
+  const BK: i32 = 32,
+>(a: Tensor, b: Tensor) -> Tensor {
   let (m, k) = a.shape;
   let (k, n) = b.shape;
-  let bm = 32;
-  let bn = 64;
-  let bk = 32;
   let out = tile::empty([m, n]);
-  with grid = tile::kernel(tile::ceildiv(n, bn), tile::ceildiv(m, bm), threads: 64) {
+  with grid = tile::kernel(tile::ceildiv(n, BN), tile::ceildiv(m, BM), threads: 64) {
     let (bx, by) = grid;
-    let lhs = tile::alloc_shared([bm, bk]);
-    let rhs = tile::alloc_shared([bk, bn]);
-    let acc = tile::alloc_fragment::<f32>([bm, bn]);
+    let lhs = tile::alloc_shared([BM, BK]);
+    let rhs = tile::alloc_shared([BK, BN]);
+    let acc = tile::alloc_fragment::<f32>([BM, BN]);
     tile::clear(acc);
-    for p in tile::pipelined(tile::ceildiv(k, bk), stages: 2) {
-      tile::copy(a[by * bm, p * bk], lhs);
-      tile::copy(b[p * bk, bx * bn], rhs);
+    for p in tile::pipelined(tile::ceildiv(k, BK), stages: 2) {
+      tile::copy(a[by * BM, p * BK], lhs);
+      tile::copy(b[p * BK, bx * BN], rhs);
       tile::gemm(lhs, rhs, acc);
     }
-    tile::copy(acc, out[by * bm, bx * bn]);
+    tile::copy(acc, out[by * BM, bx * BN]);
   }
   out
 }
@@ -189,7 +190,7 @@ shape bindings, other ranks, or explicit `tile::shape(a)`.
   log-sum-exp, and `tile::empty::<f32>([m])` for an FP32 output.
 2. Each grid axis is a dimension or a partition of one. Bind the
   indices in launch order. Here `bx` picks output columns and `by`
-  picks rows. `p` sweeps the inner dimension in steps of `bk`.
+  picks rows. `p` sweeps the inner dimension in steps of `BK`.
 3. `tile::copy` takes the origin in global memory and the whole
   scratch buffer. The last tile loads zeros past an edge and stores
   only valid elements. Use origin `0` to cover a full named axis.
@@ -208,6 +209,62 @@ shape bindings, other ranks, or explicit `tile::shape(a)`.
 `tile::reduce_sum(mix, rows, dim: 1)` and
 `tile::reduce_sum(mix, cols, dim: 0)` inside `tile::serial(9)`.
 A vector can broadcast on either axis of a parallel loop.
+
+### Choose tile sizes
+
+In `matmul`, `m`, `n` and `k` come from the input tensors. `BM`, `BN`
+and `BK` set the size of each block before TileLang builds the kernel.
+For example, an input with 33 rows needs two blocks of 32 rows or one
+block of 64 rows. Both schedules write exactly 33 rows.
+
+```rust
+let auto = matmul(a, b);
+let fixed = matmul::<64, 64, 32>(a, b);
+let same = matmul::<64>(a, b);
+```
+
+Declare each size as `const NAME: i32 = N`. Supply positive integer
+literals. A fixed call supplies sizes in declaration order and uses
+the remaining defaults. Even `matmul::<32>(a, b)` fixes the schedule.
+The tensor arguments and Python signature stay the same.
+
+- For a fixed default, use `#[kernel(tile)]`. Constants work in block
+  sizes, copy offsets, loop counts, pipeline stages and launch thread counts.
+  A row kernel can parameterize `threads` while its width comes from
+  the last axis of the input.
+- To compare schedules on CUDA, set `tune` to a list of additional
+  complete tuples. The defaults count as the first choice. The example
+  compares `(32, 64, 32)` with `(64, 64, 32)`. Supply at most 31 extra
+  choices. Each must implement the same computation for every input.
+- Goo selects the [target implementation](#override-a-target) first.
+  It may set its own defaults and choices using the same parameter
+  names in the same order. CPU and CANN use the selected defaults.
+
+On a CUDA cache miss, Goo compiles each choice, compares its outputs
+with the default on the first input using `torch.testing.assert_close`
+with matching NaNs, then times warmed calls with CUDA events on the
+current stream. The lowest median wins. A failed check or launch
+propagates to the caller. A single comparison cannot prove equivalence
+for all inputs.
+
+The first call can take seconds and synchronizes the stream. The module
+caches the winner for that device, shape, dtype, layout, alignment and
+flags. A new shape or an evicted entry can trigger another measurement.
+Warm up the same input shape and layout before CUDA graph capture. To skip
+profiling entirely, specify the constants on the call.
+
+Inspect the choices, then pin a block height without changing the
+matrix dimensions. Both commands run without Python or a GPU.
+
+```sh
+goo tile examples/transformer_kernels --kernel matmul --dim m=33
+goo tile examples/transformer_kernels --kernel matmul --dim m=33 --const BM=64
+```
+
+In the first plan, look for `implementation.constants` and
+`implementation.candidates`. The second shows a single schedule with
+`grid[1].step` set to 64. Inspection never measures candidates.
+Use `--emit tir` or `--emit source` to lower the selected schedule.
 
 ### Stream a sequence
 
@@ -366,6 +423,7 @@ hosts use the same dispatch. TileLang owns device compilation. No
   affect results. The backend checks resource and layout limits.
 - [RFC 0313](../rfcs/0313-tilelang-kernels.md) describes the row
   view. [RFC 0314](../rfcs/0314-block-kernels.md) describes physical
-  grids, copies and matrix operations. Run the
+  grids, copies and matrix operations. [RFC 0316](../rfcs/0316-tile-parameters.md)
+  describes constant parameters and tuning. Run the
   [compiler checks](compiler.md#check-the-tilelang-backend) to test
   both against real PyTorch tensors.

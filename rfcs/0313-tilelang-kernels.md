@@ -74,8 +74,10 @@ boolean flags, paired results and explicit backward programs.
 - `#[kernel(tile)]` introduces a restricted body on an ordinary package
   function. Each parameter has a single immutable name and the type
   `Tensor` or `float`. Require at least one tensor and a `Tensor` result.
-  Generics, defaults, implementation methods, overloads and tests are
-  excluded. The host sees `python::torch::Tensor` for tensor parameters
+  Type parameters, value defaults, implementation methods, overloads
+  and tests are excluded. [RFC 0316](0316-tile-parameters.md) adds
+  constant parameters and optional CUDA tuning for `threads`.
+  The host sees `python::torch::Tensor` for tensor parameters
   and results, including in generated stubs.
 - Bind the two logical dimensions once with `let (m, n) = x.shape;`.
   `n` is the physical last dimension and `m` is the product of the

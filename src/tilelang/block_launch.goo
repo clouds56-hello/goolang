@@ -154,9 +154,13 @@ fn block_run(
     let framework = tile_framework(x);
     let backend = tile_backend();
     let variant = tile_variant(plan, x, framework);
-    let func = block_ir(plan, variant, framework, dims, dtype, flags, aligned, strides);
     let outputs = if str(plan["result"]) == "pair" { py::list([-2, -1]) } else { py::list([-1]) };
-    let kernel = backend.compile(func, target: tile_target(framework), out_idx: outputs);
+    let kernels = py::list();
+    for schedule in tile_schedules(variant, framework) {
+      let func = block_ir(plan, schedule, framework, dims, dtype, flags, aligned, strides);
+      kernels.append(backend.compile(func, target: tile_target(framework), out_idx: outputs));
+    }
+    let kernel = tile_choose(kernels, args);
     let workspace = py::list();
     if block_workspace(variant, dims, framework) {
       for buf in variant["scratch"] {

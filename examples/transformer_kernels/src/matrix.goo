@@ -21,26 +21,27 @@ pub fn add(a: Tensor, b: Tensor) -> Tensor {
 
 // A [m, k] times B [k, n]. Stage the next inputs while the block
 // accumulates a single output tile.
-#[kernel(tile)]
-pub fn matmul(a: Tensor, b: Tensor) -> Tensor {
+#[kernel(tile, tune: [(64, 64, 32)])]
+pub fn matmul<
+  const BM: i32 = 32,
+  const BN: i32 = 64,
+  const BK: i32 = 32,
+>(a: Tensor, b: Tensor) -> Tensor {
   let (m, k) = a.shape;
   let (k, n) = b.shape;
-  let bm = 32;
-  let bn = 64;
-  let bk = 32;
   let out = tile::empty([m, n]);
-  with grid = tile::kernel(tile::ceildiv(n, bn), tile::ceildiv(m, bm), threads: 64) {
+  with grid = tile::kernel(tile::ceildiv(n, BN), tile::ceildiv(m, BM), threads: 64) {
     let (bx, by) = grid;
-    let lhs = tile::alloc_shared([bm, bk]);
-    let rhs = tile::alloc_shared([bk, bn]);
-    let acc = tile::alloc_fragment::<f32>([bm, bn]);
+    let lhs = tile::alloc_shared([BM, BK]);
+    let rhs = tile::alloc_shared([BK, BN]);
+    let acc = tile::alloc_fragment::<f32>([BM, BN]);
     tile::clear(acc);
-    for p in tile::pipelined(tile::ceildiv(k, bk), stages: 2) {
-      tile::copy(a[by * bm, p * bk], lhs);
-      tile::copy(b[p * bk, bx * bn], rhs);
+    for p in tile::pipelined(tile::ceildiv(k, BK), stages: 2) {
+      tile::copy(a[by * BM, p * BK], lhs);
+      tile::copy(b[p * BK, bx * BN], rhs);
       tile::gemm(lhs, rhs, acc);
     }
-    tile::copy(acc, out[by * bm, bx * bn]);
+    tile::copy(acc, out[by * BM, bx * BN]);
   }
   out
 }

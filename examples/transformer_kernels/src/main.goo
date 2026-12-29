@@ -29,6 +29,7 @@ fn main() {
   close(add(x, up), x + up);
   let product = x.float().matmul(w.float())$Tensor;
   close(matmul(x, w), product);
+  close(matmul::<64, 64, 32>(x, w), product);
   close(gemm_nt(x, w.t().contiguous()$Tensor), product);
 
   let grad = torch::randn_like(x)$Tensor;

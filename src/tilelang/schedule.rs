@@ -50,6 +50,7 @@ enum Index {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Local {
+  LaunchConstant,
   Index(Index),
   Buffer(Buffer),
   Scalar(usize),
@@ -136,6 +137,7 @@ struct Builder {
 impl Schedule {
   pub(super) fn check(signature: &Signature, launch: &Launch<'_>) -> Result<(Layout, Self)> {
     let Launch {
+      constants,
       setup,
       grid,
       row,
@@ -147,6 +149,9 @@ impl Schedule {
       return Err(row.span.error("expected one row axis"));
     };
     let mut b = Builder::new(signature, row.span)?;
+    for name in constants.keys() {
+      b.names.insert(name.clone(), Local::LaunchConstant);
+    }
     let (grid, width) = b.setup(setup, row.span)?;
     let output = b.output.ok_or_else(|| {
       row

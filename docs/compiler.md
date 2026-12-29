@@ -93,6 +93,14 @@ alongside host functions. `goo tile` selects a single implementation
 from the same data. Inspection and execution share the [row](../src/tilelang/runtime.goo)
 and [block](../src/tilelang/blocks.goo) builders.
 
+The [schedule checker](../src/tilelang/parameters.rs) instantiates each
+set of tile constants and checks the tensor layout. The
+[specialization tests](../tests/cli/tilelang_parameters.rs) cover
+lexical lookup, fixed calls and target selection. On CUDA the
+[execution checks](../tests/fixtures/check_tile_parameters.py) use real
+kernels with controlled event times to verify median selection, ties,
+failed comparisons and cache reuse.
+
 The [block tests](../tests/cli/tilelang_blocks.rs) inspect the checked
 plans, TIR, CUDA and AscendC. The [tensor checks](../tests/fixtures/check_transformer_kernels.py)
 compare the Goo forward and backward programs with independent PyTorch

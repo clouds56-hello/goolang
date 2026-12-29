@@ -143,6 +143,7 @@ impl Builder {
       E::Var(_) => match self.lookup(expr)? {
         Local::Value(value) => value,
         Local::Scalar(slot) => self.value(|id| Op::Scalar { id, slot }),
+        Local::LaunchConstant => return Err(expr.span.error("a row kernel uses tile constants for `threads`")),
         Local::Index(index) => self.value(|id| Op::Index { id, index }),
         Local::Buffer(_) => return Err(expr.span.error("index a buffer or pass it to a tile reduction")),
       },

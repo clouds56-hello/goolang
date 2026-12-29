@@ -131,12 +131,9 @@ pub struct Item {
 }
 
 impl Item {
-  pub(crate) fn tile(&self) -> Option<crate::tilelang::Options> {
+  pub(crate) fn tile(&self) -> Option<&crate::tilelang::Declaration> {
     match &self.kind {
-      ItemKind::Function {
-        kernel: Some(options),
-        ..
-      } => options.tile,
+      ItemKind::Function { tile, .. } => tile.as_deref(),
       _ => None,
     }
   }
@@ -206,9 +203,6 @@ pub struct KernelOptions {
   pub grad: bool,
   #[serde(rename = "kernel_sum", skip_serializing_if = "std::ops::Not::not")]
   pub sum: bool,
-  /// Tile bodies are checked and expanded before scalar kernel validation.
-  #[serde(skip)]
-  pub tile: Option<crate::tilelang::Options>,
 }
 
 /// A closed set of typed host calls. The source name never becomes a
@@ -276,6 +270,8 @@ pub enum ItemKind {
     python_method: bool,
     test: bool,
     kernel: Option<KernelOptions>,
+    /// Consumed by schedule checking before scalar kernel validation.
+    tile: Option<Box<crate::tilelang::Declaration>>,
     target: Option<FunctionTarget>,
     multi: bool,
     generics: Vec<Ident>,
@@ -328,6 +324,9 @@ pub enum Capture {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
+  /// A literal in an expression specialization such as `matmul::<64>`.
+  /// Only a resolved tile function can consume this argument.
+  Const(u32),
   /// A missing return annotation. Distinct from a written singleton type.
   OmittedResult,
   /// A parameter without a type, or the implicit result of such a function.

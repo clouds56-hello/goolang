@@ -4,12 +4,15 @@
 
 mod blocks;
 mod launch;
+mod parameters;
 mod preview;
 mod schedule;
 mod target;
 
 use crate::{Diagnostic, Source, Span, syntax::*};
 use launch::{Launch, intrinsic, plain};
+pub use parameters::Declaration;
+use parameters::{Constants, Variant};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 pub use target::{Device, Framework, Options};
@@ -60,6 +63,8 @@ enum Schedule {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct Signature {
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  const_parameters: Vec<String>,
   parameters: Vec<(String, Input)>,
   result: Output,
 }
@@ -72,14 +77,6 @@ pub struct Kernel {
   signature: Signature,
   layout: Layout,
   variants: BTreeMap<&'static str, Variant>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct Variant {
-  #[serde(skip)]
-  span: Span,
-  #[serde(flatten)]
-  schedule: Schedule,
 }
 
 impl Input {
@@ -129,10 +126,19 @@ fn signature(item: &Item) -> Result<Signature> {
       item
         .name
         .span
-        .error("tile kernels do not take generics, requirements or defaults"),
+        .error("tile kernels do not take generics, requirements or value defaults")
+        .help("Declare tile sizes with `const SIZE: i32 = 32`."),
     );
   }
   let mut names = Vec::with_capacity(params.len());
+  let mut const_parameters = Vec::new();
+  for (name, _) in &item.tile().unwrap().parameters {
+    if name.value == "_" {
+      return Err(name.span.error("a tile constant needs a name"));
+    }
+    names.push(name);
+    const_parameters.push(name.value.clone());
+  }
   let mut parameters = Vec::with_capacity(params.len());
   for (pattern, ty) in params {
     let name = binding(pattern)?;
@@ -161,6 +167,7 @@ fn signature(item: &Item) -> Result<Signature> {
     }
   };
   Ok(Signature {
+    const_parameters,
     parameters,
     result: output,
   })
@@ -193,7 +200,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
   for (name, items) in groups {
     let Some(base) = items
       .iter()
-      .position(|item| item.tile().unwrap().key() == "default")
+      .position(|item| item.tile().unwrap().options.key() == "default")
     else {
       return Err(
         items[0]
@@ -208,8 +215,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
     let mut layout = None;
     let mut variants = BTreeMap::<&str, Variant>::new();
     for item in &items {
-      let options = item.tile().unwrap();
-      let key = options.key();
+      let key = item.tile().unwrap().options.key();
       if let Some(first) = variants.get(key) {
         return Err(
           item
@@ -230,20 +236,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
             .previous(original.name.span),
         );
       }
-      let ItemKind::Function { body, .. } = &item.kind else {
-        unreachable!()
-      };
-      let launch = Launch::parse(body, options)?;
-      let (access, schedule) = if launch.tiled() {
-        let (layout, program) = blocks::Schedule::check(&signature, &launch)?;
-        (Layout::Blocks(layout), Schedule::Blocks(program))
-      } else {
-        if signature.result == Output::Pair {
-          return Err(body.span.error("a pair of outputs requires a tiled grid"));
-        }
-        let (layout, program) = schedule::Schedule::check(&signature, &launch)?;
-        (Layout::Rows(layout), Schedule::Rows(program))
-      };
+      let (access, variant) = Variant::check(item, &signature)?;
       if layout.get_or_insert(access.clone()) != &access {
         return Err(
           item
@@ -255,13 +248,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
             .previous(items[0].name.span),
         );
       }
-      variants.insert(
-        key,
-        Variant {
-          span: item.name.span,
-          schedule,
-        },
-      );
+      variants.insert(key, variant);
     }
     let symbol = format!("goo_tile_{}", crate::native::symbol(&name));
     let kernel = Kernel {
@@ -284,6 +271,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
 fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
   let ItemKind::Function {
     kernel,
+    tile,
     params,
     result,
     body,
@@ -293,26 +281,40 @@ fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
     unreachable!()
   };
   *kernel = None;
+  *tile = None;
   let tensor = runtime.at(TypeKind::Named("Tensor".into(), vec![]));
   *result = match plan.signature.result {
     Output::Tensor => tensor.clone(),
     Output::Pair => runtime.at(TypeKind::Tuple(vec![tensor.clone(), tensor.clone()])),
   };
+  for ((_, ty), (_, kind)) in params.iter_mut().zip(&plan.signature.parameters) {
+    if *kind == Input::Tensor {
+      *ty = tensor.clone();
+    }
+  }
+  *body = host_body(params, plan, runtime, body.span)?;
+  Ok(())
+}
+
+fn host_body(
+  params: &[(Pattern, Type)],
+  plan: &Kernel,
+  runtime: Span,
+  span: Span,
+) -> Result<Block> {
   let mut flags = Vec::new();
   let mut inputs = Vec::new();
   let mut scalars = Vec::new();
-  for ((pat, ty), (_, kind)) in params.iter_mut().zip(&plan.signature.parameters) {
+  for ((pat, _), (_, kind)) in params.iter().zip(&plan.signature.parameters) {
     let read = pat.span.at(ExprKind::Var(binding(pat)?.clone()));
     if *kind == Input::Bool {
       flags.push(read);
     } else if *kind == Input::Float {
       scalars.push(read);
     } else {
-      *ty = tensor.clone();
       inputs.push(read);
     }
   }
-  let span = body.span;
   // Qualify even inside the adapter's file. A parameter called
   // `tile_launch` must not capture the generated call.
   let adapter = match (&plan.layout, plan.signature.result) {
@@ -335,9 +337,11 @@ fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
     args.push(span.at(ExprKind::List(flags)));
   }
   let call = ExprKind::Call(Box::new(entry), args);
-  body.stmts.clear();
-  body.tail = Some(Box::new(span.at(call)));
-  Ok(())
+  Ok(Block {
+    span,
+    stmts: Vec::new(),
+    tail: Some(Box::new(span.at(call))),
+  })
 }
 
 impl Kernel {
@@ -347,23 +351,47 @@ impl Kernel {
     framework: Framework,
     device: Option<Device>,
   ) -> std::result::Result<serde_json::Value, String> {
+    self.preview(framework, device, &Constants::new())
+  }
+
+  fn preview(
+    &self,
+    target: Framework,
+    device: Option<Device>,
+    constants: &Constants,
+  ) -> std::result::Result<serde_json::Value, String> {
     Options {
-      framework: Some(framework),
+      framework: Some(target),
       device,
     }
     .validate()?;
-    let framework = framework.name();
+    let framework = target.name();
     let selected = device
       .map(Device::name)
       .filter(|name| self.variants.contains_key(name))
       .or_else(|| self.variants.contains_key(framework).then_some(framework))
       .unwrap_or("default");
+    let fixed;
+    let mut implementation = &self.variants[selected];
+    if !constants.is_empty() {
+      fixed = implementation
+        .fixed(
+          &self.signature,
+          &self.layout,
+          constants,
+          Span::default(),
+          Some(target),
+        )
+        .map_err(|e| e.message)?;
+      implementation = &fixed;
+    }
     Ok(serde_json::json!({
       "name": self.name, "symbol": self.symbol, "framework": framework,
       "device": device.map(Device::name), "arch": device.map(Device::arch),
       "selected": selected, "parameters": self.signature.parameters,
+      "const_parameters": self.signature.const_parameters,
       "result": self.signature.result, "layout": self.layout,
-      "implementation": self.variants[selected],
+      "implementation": implementation,
     }))
   }
 }

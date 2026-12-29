@@ -27,6 +27,16 @@ Matrix products, addition, SwiGLU and Sinkhorn passed on cpu
 FlashAttention forward and dQ, dK, dV matched PyTorch on cpu
 ```
 
+### Select a matrix schedule
+
+The [matrix product](src/matrix.goo) declares three constants. On CUDA
+`matmul(x, w)` measures 32×64×32 and 64×64×32 tiles on a new input
+shape and caches the faster schedule. On CPU it uses 32×64×32.
+`matmul::<64>(x, w)` fixes 64 rows with the default column and inner
+sizes on either device. The host checks both calls against PyTorch.
+See [tile sizes](../../docs/tilelang.md#choose-tile-sizes) for the
+first-call cost and the checks on candidates.
+
 ## What was ported
 
 These are independent Goo implementations of selected operations.
@@ -35,7 +45,7 @@ this example requires no checkout of those projects.
 
 | Upstream source | Goo implementation | Scope of the example |
 | --- | --- | --- |
-| TileLang [elementwise addition](https://github.com/tile-ai/tilelang/blob/main/examples/elementwise/example_elementwise_add.py) and [GEMM](https://github.com/tile-ai/tilelang/blob/main/examples/gemm/example_gemm.py) | [`add` and `matmul`](src/matrix.goo) | Two-dimensional grids. GEMM stages 32×32 and 32×64 input tiles through shared memory and accumulates in FP32. |
+| TileLang [elementwise addition](https://github.com/tile-ai/tilelang/blob/main/examples/elementwise/example_elementwise_add.py) and [GEMM](https://github.com/tile-ai/tilelang/blob/main/examples/gemm/example_gemm.py) | [`add` and `matmul`](src/matrix.goo) | Two-dimensional grids. GEMM stages 32×32 or 64×32 left tiles and 32×64 right tiles through shared memory and accumulates in FP32. |
 | DeepSeek [DeepGEMM dense NT interface](https://github.com/deepseek-ai/DeepGEMM/blob/main/csrc/apis/gemm.hpp) | [`gemm_nt`](src/deepseek.goo) | `x @ weight.T` with both inputs stored row-major. This covers the dense product without a separate transpose, grouped experts, quantization or an optional addend. |
 | DeepSeek TileKernels [SwiGLU forward](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/quant/swiglu_forward_cuda.py) and [backward](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/quant/swiglu_backward_cuda.py) | [`swiglu` and `swiglu_bwd`](src/deepseek.goo) | Unquantized `silu(gate) * up` with separate inputs. Backward returns both derivatives in one launch. No routing or clipping. |
 | DeepSeek TileKernels [mHC Sinkhorn](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/mhc/sinkhorn_cuda.py) | [`mhc_sinkhorn`](src/deepseek.goo) | One square matrix per token. Start with stable row softmax plus epsilon and column normalization. Repeat row and column normalization nine more times. |
@@ -116,9 +126,8 @@ Use FP32, FP16 or BF16 tensors. The Sinkhorn example targets small
 FP32 matrices. CUDA can use TF32 for FP32 matrix inputs. Storage
 rounding and reduction order also affect numerical agreement.
 Available shared memory and register space limit the head width.
-These are correctness examples with fixed schedules. They omit
-dropout, padding masks per batch, grouped-query attention, KV caching
-and automated tuning.
+Only `matmul` opts into tuning. The attention examples omit dropout,
+padding masks per batch, grouped-query attention and KV caching.
 
 The [integration tests](../../tests/fixtures/check_transformer_kernels.py)
 use independent tensor expressions, test a maximum change between

@@ -378,13 +378,77 @@ fn tile_cache(cache: PyObject, key: PyObject, item: PyObject) {
   cache[key] = item;
 }
 
-fn tile_compile(plan: PyObject, x: Tensor, rows: int, width: int, dtype: str, aligned: bool) -> PyObject {
+// Hardware selection precedes tuning. All CUDA scratch is device-local,
+// so every candidate has the same argument list, including pair outputs.
+fn tile_schedules(variant: PyObject, framework: str) -> PyObject {
+  let schedules = py::list([variant]);
+  if framework == "cuda" && "candidates" in variant {
+    tile_require(!bool(cuda::is_current_stream_capturing()),
+      "warm up the tuned tile kernel for this shape before CUDA graph capture");
+    schedules.extend(variant["candidates"]);
+  }
+  schedules
+}
+
+fn tile_validate(kernels: PyObject, args: PyObject) {
+  let first = kernels[0];
+  let expected = first(*args);
+  for i in 1..i32(py::len(kernels)) {
+    let candidate = kernels[i];
+    torch::testing.assert_close(candidate(*args), expected, equal_nan: true);
+  }
+}
+
+// Interleave samples to spread out changes in GPU clock speed. Record all
+// events on the caller's stream and wait only for the last event there.
+fn tile_choose(kernels: PyObject, args: PyObject) -> PyObject {
+  if int(py::len(kernels)) == 1 { return kernels[0]; }
+  tile_validate(kernels, args);
+  let events = py::list();
+  for kernel in kernels {
+    for _ in 0..3 { kernel(*args); }
+    events.append(py::list());
+  }
+  for _ in 0..5 {
+    for i in 0..i32(py::len(kernels)) {
+      let kernel = kernels[i];
+      let start = cuda::Event(enable_timing: true);
+      let end = cuda::Event(enable_timing: true);
+      start.record();
+      for _ in 0..8 { kernel(*args); }
+      end.record();
+      events[i].append(py::tuple((start, end)));
+    }
+  }
+  events[-1][-1][1].synchronize();
+  let mut best = 0;
+  let mut fastest = float("inf");
+  for i in 0..i32(py::len(kernels)) {
+    let times = py::list();
+    for sample in events[i] { times.append(sample[0].elapsed_time(sample[1])); }
+    times.sort();
+    let median = float(times[2]);
+    if median < fastest {
+      fastest = median;
+      best = i;
+    }
+  }
+  kernels[best]
+}
+
+fn tile_compile(
+  plan: PyObject, x: Tensor, rows: int, width: int, dtype: str, aligned: bool, args: PyObject,
+) -> PyObject {
   let framework = tile_framework(x);
   let backend = tile_backend();
   let variant = tile_variant(plan, x, framework);
-  let func = tile_ir(plan, variant, framework, rows, width, dtype, aligned);
   let target = tile_target(framework);
-  let kernel = backend.compile(func, target: target, out_idx: [-1]);
+  let kernels = py::list();
+  for schedule in tile_schedules(variant, framework) {
+    let func = tile_ir(plan, schedule, framework, rows, width, dtype, aligned);
+    kernels.append(backend.compile(func, target: target, out_idx: [-1]));
+  }
+  let kernel = tile_choose(kernels, args);
   py::tuple((kernel, tile_workspace(variant, framework, width)))
 }
 
@@ -395,7 +459,7 @@ fn tile_run(
   let key = py::tuple((spec, x.device, rows, width, dtype, aligned));
   let mut entry = cache.get(key);
   if entry is None {
-    entry = tile_compile(plan, x, rows, width, dtype, aligned);
+    entry = tile_compile(plan, x, rows, width, dtype, aligned, args);
     tile_cache(cache, key, entry);
   }
   for _ in 0..i32(entry[1]) {

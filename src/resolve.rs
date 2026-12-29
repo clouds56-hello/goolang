@@ -143,6 +143,7 @@ struct Associated {
 #[derive(Debug)]
 pub struct Environment<'a> {
   pub(crate) scopes: &'a Scopes,
+  pub(crate) tiles: &'a BTreeMap<String, crate::tilelang::Kernel>,
   pub types: BTreeMap<String, Ty>,
   /// Declared parameters of named templates, independent of the shape of
   /// their expansions. Omitted built-in scalars are nullary.
@@ -200,6 +201,7 @@ impl TypeResolver<'_> {
 
   fn part(&mut self, ty: &Type) -> Result<Ty> {
     Ok(match &ty.value {
+      TypeKind::Const(_) => return Err(ty.span.error("a tile size cannot be used as a type")),
       TypeKind::ImplicitPython => Ty::PythonDynamic,
       TypeKind::OmittedResult => Ty::NoneType,
       TypeKind::Capture(_) => return Err(ty.span.error("unexpanded macro type")),
@@ -454,6 +456,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
   }
   let mut env = Environment {
     scopes: &module.scopes,
+    tiles: &module.tiles,
     types,
     type_arity,
     data_requirements: BTreeMap::new(),
@@ -589,6 +592,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           implementation,
           binding,
           attributes: _,
+          tile: _,
           python_defaults,
           python_method,
           test,

@@ -387,6 +387,20 @@ impl Checker {
     if k != inner || m != rows || n != cols {
       return Err(span.error("incompatible matrix product or accumulator shape"));
     }
+    // FullRow assigns 16 rows to each warp. Dynamic axes are padded
+    // below, whereas a fixed tile determines the actual allocation.
+    let row_multiple = u32::from(self.threads) / 2;
+    if self.check_cuda {
+      for (axis, size, multiple) in [("row", m, row_multiple), ("column", n, 8), ("inner", k, 16)] {
+        if let Extent::Fixed(size) = size
+          && size % multiple != 0
+        {
+          return Err(span.error(format!(
+            "CUDA gemm requires {axis} tiles divisible by {multiple}, found {size}"
+          )));
+        }
+      }
+    }
     let op = Op::Gemm {
       a: lhs.name.clone(),
       b: rhs.name.clone(),
@@ -394,7 +408,7 @@ impl Checker {
       transpose_b,
     };
     let (m, n, k) = (m.clone(), n.clone(), k.clone());
-    self.align(m, u32::from(self.threads) / 2, false);
+    self.align(m, row_multiple, false);
     self.align(n, 8, false);
     self.align(k, 16, false);
     Ok(op)
