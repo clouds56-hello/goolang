@@ -19,6 +19,7 @@ fn supported_input(ty: &Ty) -> bool {
 
 pub fn check_extension(program: &Program) -> Result<(), String> {
   check_host()?;
+  program.check_standalone(crate::syntax::FunctionTarget::Native)?;
   for f in program.functions.iter().filter(|f| f.public) {
     for (i, ty) in f.params.iter().enumerate() {
       let callable = matches!(callables::payload(ty), Ty::Function(params, result)

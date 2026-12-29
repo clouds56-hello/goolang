@@ -50,7 +50,7 @@ enum Action {
     /// Write files under this directory.
     #[arg(long, conflicts_with = "output")]
     out_dir: Option<PathBuf>,
-    /// Set the output path for a single target.
+    /// Set the main output path. A mixed module also writes companion libraries alongside it.
     #[arg(short, long)]
     output: Option<PathBuf>,
     /// Embed NVIDIA kernels in a Python extension.
@@ -145,7 +145,8 @@ impl BuildTarget {
       Self::Ptx => native::check_ptx(program),
       Self::Extension => native::check_extension(program),
       Self::Native => native::check_target(program),
-      Self::Both | Self::Wasm => wasm::check_target(program),
+      Self::Both => wasm::check_target(program).and_then(|()| python::check_target(program)),
+      Self::Wasm => wasm::check_target(program),
       Self::Python => python::check_target(program),
     }
   }
@@ -165,14 +166,6 @@ impl Target {
       Self::Wasm => "wasm",
       Self::Python => "pyc",
       Self::Native => "native",
-    }
-  }
-
-  fn compile(self, program: &Program, version: python::Version) -> Result<Vec<u8>, String> {
-    match self {
-      Self::Wasm => wasm::emit(program),
-      Self::Python => python::emit_for(program, version),
-      Self::Native => native::emit(program),
     }
   }
 }
@@ -276,7 +269,17 @@ fn build(
       _ => dir.join(format!("{}.{}", pkg.name, target.extension())),
     });
     validate_output(&path)?;
-    let bytes = target.compile(program, version)?;
+    let bytes = match target {
+      Target::Wasm => wasm::emit(program)?,
+      Target::Native => native::emit(program)?,
+      Target::Python => {
+        let bundle = python::bundle_for(program, version)?;
+        for (suffix, bytes) in bundle.companions {
+          pending.push((companion_path(&path, suffix), bytes, false));
+        }
+        bundle.bytecode
+      }
+    };
     pending.push((
       path,
       bytes,
@@ -284,6 +287,12 @@ fn build(
     ));
   }
   install(pending)
+}
+
+fn companion_path(module: &Path, suffix: &str) -> PathBuf {
+  let mut path = module.as_os_str().to_owned();
+  path.push(suffix);
+  path.into()
 }
 
 fn validate_output(path: &Path) -> Result<(), String> {
@@ -366,7 +375,7 @@ fn make_executable(path: &Path) -> io::Result<()> {
 }
 
 fn launch<T>(
-  path: &Path,
+  binary: &Binary,
   target: Target,
   program: &Program,
   version: python::Version,
@@ -374,6 +383,10 @@ fn launch<T>(
   args: &[String],
   execute: impl Fn(&mut Command) -> io::Result<T>,
 ) -> Result<T, String> {
+  let path = match binary {
+    Binary::File(file) => file.to_path_buf(),
+    Binary::Python(dir) => dir.path().join("main.pyc"),
+  };
   match target {
     Target::Native => execute(Command::new(path).args(test).args(args))
       .map_err(|e| format!("cannot launch native program: {e}")),
@@ -394,7 +407,7 @@ fn launch<T>(
         execute(
           Command::new(js)
             .args(["-e", include_str!("wasm/run.js")])
-            .arg(path)
+            .arg(&path)
             .arg(test.unwrap_or("_start"))
             .args(args),
         )
@@ -421,25 +434,51 @@ fn run(
   if program.entry.is_none() {
     return Err("this package has no main function. Use `goo build` to compile a library.".into());
   }
-  let path = match target {
-    Target::Native => native::compile(program)?,
-    _ => temporary(target, target.compile(program, version)?)?,
+  let binary = match target {
+    Target::Native => Binary::File(native::compile(program)?),
+    Target::Wasm => Binary::wasm(wasm::emit(program)?)?,
+    Target::Python => Binary::python(python::bundle_for(program, version)?)?,
   };
-  let status = launch(&path, target, program, version, None, args, Command::status)?;
+  let status = launch(
+    &binary,
+    target,
+    program,
+    version,
+    None,
+    args,
+    Command::status,
+  )?;
   if !status.success() {
     return Err(format!("program failed ({status})"));
   }
   Ok(())
 }
 
-fn temporary(target: Target, bytes: Vec<u8>) -> Result<tempfile::TempPath, String> {
-  let file = tempfile::Builder::new()
-    .suffix(&format!(".{}", target.extension()))
-    .tempfile()
-    .map_err(|e| e.to_string())?
-    .into_temp_path();
-  fs::write(&file, bytes).map_err(|e| e.to_string())?;
-  Ok(file)
+enum Binary {
+  File(tempfile::TempPath),
+  Python(tempfile::TempDir),
+}
+
+impl Binary {
+  fn wasm(bytes: Vec<u8>) -> Result<Self, String> {
+    let file = tempfile::Builder::new()
+      .suffix(".wasm")
+      .tempfile()
+      .map_err(|e| e.to_string())?
+      .into_temp_path();
+    fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    Ok(Self::File(file))
+  }
+
+  fn python(bundle: python::Bundle) -> Result<Self, String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let module = dir.path().join("main.pyc");
+    fs::write(&module, bundle.bytecode).map_err(|e| e.to_string())?;
+    for (suffix, bytes) in bundle.companions {
+      fs::write(companion_path(&module, suffix), bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(Self::Python(dir))
+  }
 }
 
 fn test(
@@ -455,7 +494,7 @@ fn test(
     .test_suite(filter.as_deref().unwrap_or_default())
     .map_err(|e| package.render(&e))?;
   match target {
-    BuildTarget::Native => native::check_host()?,
+    BuildTarget::Native => native::check_tests(&suite.program)?,
     _ => target.check(&suite.program)?,
   }
   let count = suite.names().count();
@@ -473,21 +512,21 @@ fn test(
   let mut binaries = Vec::new();
   if count != 0 {
     for &target in targets {
-      let path = match target {
-        Target::Wasm => temporary(target, wasm::emit(&suite.program)?)?,
-        Target::Python => temporary(target, python::emit_tests(&suite, version)?)?,
-        Target::Native => native::compile_tests(&suite)?,
+      let binary = match target {
+        Target::Wasm => Binary::wasm(wasm::emit(&suite.program)?)?,
+        Target::Python => Binary::python(python::bundle_tests(&suite, version)?)?,
+        Target::Native => Binary::File(native::compile_tests(&suite)?),
       };
-      binaries.push((path, target));
+      binaries.push((binary, target));
     }
   }
   let mut failed = 0;
   for name in suite.names() {
     let mut ok = true;
     let mut stdout: Option<Vec<u8>> = None;
-    for (path, target) in &binaries {
+    for (binary, target) in &binaries {
       let output = launch(
-        path,
+        binary,
         *target,
         &suite.program,
         version,

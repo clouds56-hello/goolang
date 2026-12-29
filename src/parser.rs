@@ -648,6 +648,7 @@ impl<'s> Parser<'s> {
       let attributes::Attributes {
         test,
         kernel,
+        target,
         protocol,
         native_status,
         transparent,
@@ -657,6 +658,7 @@ impl<'s> Parser<'s> {
       } = self.attributes()?;
       if test
         || kernel.is_some()
+        || target.is_some()
         || native_status.is_some()
         || transparent.is_some()
         || python_defaults.is_some()
@@ -720,6 +722,7 @@ impl<'s> Parser<'s> {
     let attributes::Attributes {
       test,
       kernel,
+      target,
       protocol,
       native_status,
       transparent,
@@ -730,6 +733,16 @@ impl<'s> Parser<'s> {
     self.macro_calls |= !custom.is_empty();
     let public = self.eat("pub");
     let multi = self.eat("multi");
+    if target.is_some()
+      && (self.text() != "fn" || test || kernel.is_some() || multi || self.implementation.is_some())
+    {
+      return Err(
+        self
+          .span()
+          .error("`#[target(...)]` requires an ordinary package function")
+          .help("Select the target on a function called by the host or a test."),
+      );
+    }
     if let Some(span) = native_status
       && self.text() != "fn"
     {
@@ -903,6 +916,13 @@ impl<'s> Parser<'s> {
             .help("Omit a parameter type only on an ordinary Goo function or method with a body."),
         );
       }
+      if target.is_some() && (!generics.is_empty() || self.text() == "=") {
+        return Err(
+          name
+            .span
+            .error("`#[target(...)]` requires a non-generic function with a Goo body"),
+        );
+      }
       let (binding, body) = if self.eat("=") {
         let attributed = test
           || kernel.is_some()
@@ -1003,6 +1023,7 @@ impl<'s> Parser<'s> {
           python_method: python_method.is_some(),
           test,
           kernel,
+          target,
           multi,
           generics,
           bounds,

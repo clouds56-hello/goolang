@@ -15,6 +15,24 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo test --locked
 ```
 
+For [mixed Python modules](targets.md#choose-a-backend-for-one-function)
+the [linker](../src/link/placement.rs) computes the host's reachable
+functions with each marked body replaced by a call boundary. It follows
+the original bodies separately for each backend, including callbacks,
+then remaps function IDs and imports. The [Python emitter](../src/python/bundle.rs)
+assembles the call adapters. Its `python::bundle_for` and
+`python::bundle_tests` APIs return bytecode and filename suffixes with
+their file contents. The single-file APIs reject a module needing
+companion libraries.
+
+On little-endian Linux, `build.rs` also compiles the [Wasm host](../wasm_host/src/extension.rs)
+as a PyO3 extension using the stable CPython 3.12 ABI. The compiler
+embeds this binary. The compiler and the runtime share the same Rust
+definitions for the signatures. Wasmi caches the compiled Wasm module.
+The host copies out each result and resets the Goo heap before reusing
+the instance. A failed call drops the instance. A later call creates a
+fresh one from the same module.
+
 On supported Linux hosts the compiler also embeds a native static archive.
 The [native emitter](../src/native/emit.rs) lowers the linked IR to C11 and
 passes it to Clang with floating-point contraction disabled. The

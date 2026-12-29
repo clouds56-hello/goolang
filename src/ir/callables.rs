@@ -72,6 +72,7 @@ pub(crate) fn adapter(params: &[Ty], result: &Ty, span: Span) -> Function {
     name: ADAPTER.into(),
     span,
     public: false,
+    target: None,
     kernel: false,
     kernel_options: Default::default(),
     parameter_labels: Vec::new(),

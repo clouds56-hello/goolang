@@ -456,6 +456,7 @@ impl Builder<'_, '_> {
       name: "$python_callback".into(),
       span: expr.span,
       public: false,
+      target: None,
       kernel: false,
       kernel_options: Default::default(),
       parameter_labels,

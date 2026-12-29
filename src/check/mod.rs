@@ -164,6 +164,7 @@ fn declarations(
       name: sig.name.value.clone(),
       span: sig.name.span,
       public: sig.public,
+      target: sig.target,
       kernel: sig.kernel.is_some(),
       kernel_options: sig.kernel.unwrap_or_default(),
       params: sig.params.clone(),
@@ -241,6 +242,7 @@ fn lower(
     }
   }
   kernels::validate(&functions)?;
+  crate::link::placement::validate(&mut functions)?;
   let mut program = Program {
     functions,
     tiles: module.tiles.clone(),

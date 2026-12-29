@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Attributes {
   pub(super) test: bool,
   pub(super) kernel: Option<KernelOptions>,
+  pub(super) target: Option<FunctionTarget>,
   pub(super) protocol: Option<Ident>,
   pub(super) native_status: Option<Span>,
   pub(super) transparent: Option<Span>,
@@ -89,6 +90,23 @@ impl Parser<'_> {
         "test" if !attrs.test => attrs.test = true,
         "transparent" if attrs.transparent.is_none() => attrs.transparent = Some(name.span),
         "kernel" if attrs.kernel.is_none() => attrs.kernel = Some(self.kernel_options()?),
+        "target" if attrs.target.is_none() => {
+          self.expect("(")?;
+          attrs.target = Some(match self.text() {
+            "native" => FunctionTarget::Native,
+            "wasm" => FunctionTarget::Wasm,
+            _ => {
+              return Err(
+                self
+                  .span()
+                  .error("expected `native` or `wasm` in `#[target(...)]`")
+                  .help("Ordinary functions use the host. Use `#[kernel(tile)]` for TileLang."),
+              );
+            }
+          });
+          self.pos += 1;
+          self.expect(")")?;
+        }
         "native"
           if self
             .tokens
@@ -118,7 +136,7 @@ impl Parser<'_> {
           attrs.protocol = Some(self.ident()?);
           self.expect(")")?;
         }
-        "test" | "kernel" | "protocol" | "transparent" => {
+        "test" | "kernel" | "protocol" | "transparent" | "target" => {
           return Err(
             name
               .span

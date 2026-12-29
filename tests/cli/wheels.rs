@@ -34,15 +34,34 @@ fn contents(target: &str) {
     let dir = tempdir().unwrap();
     let root = dir.path();
     package(root);
+    if target == "mixed" {
+      write(
+        root,
+        "src/lib.goo",
+        r#"
+use math_helper::lib::twice;
+pub fn answer() -> i32 { inc(twice(20)) }
+#[target(wasm)]
+fn inc(x: i32) -> i32 { x + 2 }
+#[target(wasm)]
+pub fn square(value: float) -> float { value * value }
+"#,
+      );
+      write(
+        root,
+        "helper/src/lib.goo",
+        "#[target(native)] pub fn twice(n: i32) -> i32 { n * 2 }",
+      );
+    }
     let requirements = ["A.test==1.0", "lib-name>=2.4.1", "third"];
     let mut order = requirements;
     if reversed {
       order.reverse();
     }
-    let kind = if target == "cuda" {
-      "extension"
-    } else {
-      target
+    let kind = match target {
+      "cuda" => "extension",
+      "mixed" => "python",
+      _ => target,
     };
     let mut args = vec!["wheel", "src/lib.goo", "-t", kind, "--out-dir", "my wheels"];
     if target == "cuda" {
@@ -78,6 +97,16 @@ fn contents(target: &str) {
 #[test]
 fn bytecode_wheels_are_reproducible_and_self_contained() {
   contents("python");
+}
+
+#[cfg(all(
+  target_os = "linux",
+  target_endian = "little",
+  any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn mixed_wheels_include_native_dependencies_and_the_wasm_host() {
+  contents("mixed");
 }
 
 #[cfg(all(

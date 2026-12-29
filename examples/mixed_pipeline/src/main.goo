@@ -1,0 +1,74 @@
+use python::torch;
+use python::torch::cuda;
+use python::torch::Tensor;
+use std::env::var;
+
+// Look up a row of logits for each UTF-8 byte. Only the final, small
+// vector of mean probabilities needs to leave the tensor backend.
+pub fn predict(text: str, table: Tensor, threshold: float) -> i32 {
+  let tokens = tokenize(text);
+  if tokens.len() == 0 { return -1; }
+  let ids = torch::tensor(tokens, dtype: torch::long, device: table.device);
+  let logits = table.index_select(0, ids)$Tensor;
+  let scores = probabilities(logits).mean(0).tolist()$[float];
+  classify(scores, threshold)
+}
+
+#[target(native)]
+pub fn tokenize(text: str) -> list<int> {
+  [int(byte) for byte in text.encode()]
+}
+
+#[kernel(tile)]
+pub fn probabilities(logits: Tensor) -> Tensor {
+  let (tokens, classes) = logits.shape;
+  let out = tile::empty_like(logits);
+  with token = tile::kernel(tokens, threads: 32) {
+    let row = tile::alloc_fragment::<f32>([classes]);
+    tile::copy(logits[token, ..], row);
+    let peak = tile::reduce_max(row);
+    for i in tile::parallel(classes) {
+      row[i] = (row[i] - peak).exp();
+    }
+    let total = tile::reduce_sum(row);
+    for i in tile::parallel(classes) {
+      out[token, i] = row[i] / total;
+    }
+  }
+  out
+}
+
+// Pick the first maximum above the threshold, or abstain.
+#[target(wasm)]
+pub fn classify(scores: [float], threshold: float) -> i32 {
+  let mut best = threshold;
+  let mut label = -1;
+  for i in 0..scores.len() {
+    if scores[i] > best {
+      label = i;
+      best = scores[i];
+    }
+  }
+  label
+}
+
+fn main() {
+  let default_device = if bool(cuda::is_available()) { "cuda" } else { "cpu" };
+  let device = var("GOO_DEVICE").unwrap_or(default_device);
+  // Class 0 favors ASCII bytes. Class 1 favors bytes with the high bit set.
+  let table = torch::zeros([256, 2], dtype: torch::float32, device: device)$Tensor;
+  table.narrow(0, 0, 128).select(1, 0).fill_(4.0);
+  table.narrow(0, 128, 128).select(1, 1).fill_(4.0);
+  torch::testing.assert_close(probabilities(table), table.softmax(-1));
+  assert(predict("Goo", table, 0.7) == 0);
+  assert(predict("茶", table, 0.7) == 1);
+  assert(predict("Goo茶", table, 0.7) == -1);
+  println(f"Native tokenization, TileLang probabilities and Wasm classification matched on {device}");
+}
+
+#[test]
+fn boundaries() {
+  assert(tokenize("茶") == [232n, 140n, 182n]);
+  assert(classify([0.2, 0.8], 0.7) == 1);
+  assert(classify([0.5, 0.5], 0.5) == -1);
+}

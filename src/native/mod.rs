@@ -42,7 +42,7 @@ pub fn check_host() -> Result<(), String> {
 }
 
 pub fn check_target(program: &Program) -> Result<(), String> {
-  check_host()?;
+  check_tests(program)?;
   if program.python_imports.is_some() && program.entry.is_none() {
     if let Some(name) = &program.unannotated_function {
       return Err(format!(
@@ -54,6 +54,11 @@ pub fn check_target(program: &Program) -> Result<(), String> {
     );
   }
   Ok(())
+}
+
+pub fn check_tests(program: &Program) -> Result<(), String> {
+  check_host()?;
+  program.check_standalone(crate::syntax::FunctionTarget::Native)
 }
 
 pub fn emit(program: &Program) -> Result<Vec<u8>, String> {
@@ -116,7 +121,7 @@ pub fn compile_tests(suite: &crate::TestSuite) -> Result<tempfile::TempPath, Str
 
 fn link(program: &Program, mode: Mode<'_>) -> Result<tempfile::TempPath, String> {
   match mode {
-    Mode::Tests => check_host()?,
+    Mode::Tests => check_tests(program)?,
     Mode::Normal => check_target(program)?,
     Mode::Extension { .. } => (),
   }

@@ -8,6 +8,8 @@ use goolang::{Package, python};
 use serde_json::Value;
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/tile_ops");
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+const MIXED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/mixed_pipeline");
 
 // Keep selector tests small while exercising a complete launch.
 fn variant(selector: &str, threads: &str, add: usize) -> String {
@@ -460,6 +462,53 @@ fn example_builds_without_running_the_backend() {
   let pyi = fs::read_to_string(root.join("out/tile_ops.pyi")).unwrap();
   assert_eq!(pyi.matches("def rms_norm(").count(), 1);
   assert!(pyi.contains("eps: float) -> _torch.Tensor"));
+}
+
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[test]
+fn one_source_module_can_mix_four_backends() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  success(root, &["check", MIXED, "-t", "python"]);
+  let plan = success(root, &["tile", MIXED, "--kernel", "probabilities"]);
+  assert!(plan.contains("probabilities"));
+  let ir = success(root, &["ir", MIXED]);
+  for target in ["native", "wasm"] {
+    assert!(ir.contains(&format!("\"target\": \"{target}\"")));
+  }
+  success(root, &["build", MIXED, "-t", "python", "-o", "model.pyc"]);
+  for file in ["model.pyc", "model.pyc.native.so", "model.pyc.wasm.so"] {
+    assert!(root.join(file).is_file());
+  }
+  let result = success(root, &["test", MIXED, "-t", "python"]);
+  assert!(result.contains("1 passed, 0 failed"));
+}
+
+#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[test]
+#[ignore = "requires TileLang, PyTorch and matching CPython headers, GOO_DEVICE=cuda for GPU"]
+fn mixed_pipeline_matches_pytorch() {
+  let dir = tempdir().unwrap();
+  let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".into());
+  let result = Command::new(GOO)
+    .current_dir(dir.path())
+    .env("GOO_DEVICE", &device)
+    .args([
+      "--python-version",
+      support::python_version(),
+      "run",
+      MIXED,
+      "-t",
+      "python",
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    result.status.success(),
+    "{}",
+    String::from_utf8_lossy(&result.stderr)
+  );
+  assert!(String::from_utf8_lossy(&result.stdout).contains(&format!("matched on {device}")));
 }
 
 #[test]

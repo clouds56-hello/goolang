@@ -46,6 +46,7 @@ pub struct Signature<'a> {
   pub(crate) python_method: bool,
   pub test: bool,
   pub kernel: Option<KernelOptions>,
+  pub target: Option<FunctionTarget>,
   pub(crate) binding: Option<&'a FunctionBinding>,
   pub(crate) protocol: Option<&'a Ident>,
   pub generics: &'a [Ident],
@@ -592,6 +593,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
           python_method,
           test,
           kernel,
+          target,
           multi,
           generics,
           bounds,
@@ -640,6 +642,7 @@ fn resolve_items(module: &Module) -> Result<Environment<'_>> {
             python_method: *python_method,
             test: root && *test,
             kernel: *kernel,
+            target: *target,
             binding: binding.as_ref(),
             protocol: implementation
               .as_ref()

@@ -1,4 +1,4 @@
-//! Single-module Python distributions (RFCs 0176 and 0179).
+//! Single-module Python distributions (RFCs 0176, 0179 and 0315).
 mod requirements;
 
 use super::{Input, install};
@@ -62,36 +62,51 @@ impl Options {
     let dependencies = requirements::collect(&pkg, &self.requires)?;
     let metadata = metadata(name, release, version, dependencies);
     let py = format!("cp3{}", version.minor());
-    let (file, tag, bytes) = match self.target {
-      Target::Python => (
-        format!("{module}.pyc"),
-        format!("{py}-none-any"),
-        goolang::python::emit_for(&program, version)?,
-      ),
-      Target::Extension => {
-        native::check_host()?;
-        if !matches!(ARCH, "x86_64" | "aarch64") {
-          return Err(format!("no local Python wheel platform tag for {ARCH}"));
+    let mut files = Vec::new();
+    match self.target {
+      Target::Python => {
+        let bundle = goolang::python::bundle_for(&program, version)?;
+        files.push((format!("{module}.pyc"), bundle.bytecode));
+        for (suffix, bytes) in bundle.companions {
+          files.push((format!("{module}.pyc{suffix}"), bytes));
         }
-        (
-          format!("{module}.so"),
-          format!("{py}-{py}-linux_{ARCH}"),
-          native::emit_extension_for(&program, &module, version, self.cuda)?,
-        )
       }
+      Target::Extension => {
+        files.push((
+          format!("{module}.so"),
+          native::emit_extension_for(&program, &module, version, self.cuda)?,
+        ));
+      }
+    }
+    let mixed = files.len() > 1;
+    let pure = self.target == Target::Python && !mixed;
+    let tag = if pure {
+      format!("{py}-none-any")
+    } else {
+      if !matches!(ARCH, "x86_64" | "aarch64") {
+        return Err(format!("no local Python wheel platform tag for {ARCH}"));
+      }
+      format!("{py}-{py}-linux_{ARCH}")
     };
-    let build = if self.cuda { "1cuda-" } else { "" };
+    let build = if self.cuda {
+      Some("1cuda")
+    } else if mixed {
+      Some("1mixed")
+    } else {
+      None
+    };
     let directory = self.out_dir.unwrap_or_else(|| pkg.root.join("build"));
-    let path = directory.join(format!("{dist}-{build}{tag}.whl"));
+    let prefix = build.map_or_else(String::new, |b| format!("{b}-"));
+    let path = directory.join(format!("{dist}-{prefix}{tag}.whl"));
     let mut wheel = format!(
       "Wheel-Version: 1.0\nGenerator: goo {}\nRoot-Is-Purelib: {}\nTag: {tag}\n",
       env!("CARGO_PKG_VERSION"),
-      self.target == Target::Python,
+      pure,
     );
-    if self.cuda {
-      wheel.push_str("Build: 1cuda\n");
+    if let Some(build) = build {
+      wheel.push_str(&format!("Build: {build}\n"));
     }
-    let archive = archive(&dist, &file, &bytes, &metadata, &wheel)
+    let archive = archive(&dist, &files, &metadata, &wheel)
       .map_err(|err| format!("cannot create {}: {err}", path.display()))?;
     install(vec![(path, archive, false)])
   }
@@ -161,8 +176,7 @@ fn metadata<'a>(
 
 fn archive(
   dist: &str,
-  module: &str,
-  bytes: &[u8],
+  files: &[(String, Vec<u8>)],
   metadata: &str,
   wheel: &str,
 ) -> ZipResult<Vec<u8>> {
@@ -174,11 +188,13 @@ fn archive(
   let info = format!("{dist}.dist-info");
   let mut record = String::new();
   // Validated paths contain no commas, quotes or newlines in the RECORD CSV.
-  for (path, data) in [
-    (module.to_owned(), bytes),
+  let modules = files
+    .iter()
+    .map(|(path, bytes)| (path.clone(), bytes.as_slice()));
+  for (path, data) in modules.chain([
     (format!("{info}/METADATA"), metadata.as_bytes()),
     (format!("{info}/WHEEL"), wheel.as_bytes()),
-  ] {
+  ]) {
     zip.start_file(&path, options)?;
     zip.write_all(data)?;
     let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(data));

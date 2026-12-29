@@ -30,7 +30,7 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | --- | --- | --- |
 | [0001](0001-package-compilation.md) | Package compilation and declaration order | Implemented, shared scope superseded by [0082](0082-file-modules.md) |
 | [0002](0002-language-core.md) | Expressions, data and dispatch | Implemented, pipe syntax superseded by [0083](0083-uniform-calls.md) |
-| [0003](0003-targets.md) | One program on two targets | Implemented |
+| [0003](0003-targets.md) | One program on two targets | Implemented, extended by [0315](0315-function-targets.md) |
 | [0004](0004-generic-data.md) | Generic data and recoverable errors | Implemented, extended by [0139](0139-type-parameter-defaults.md) |
 | [0005](0005-package-tests.md) | Tests as package members | Implemented |
 | [0006](0006-public-constants.md) | Public scalar constants | Implemented |
@@ -342,3 +342,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0312](0312-standalone-scientific-packages.md) | Standalone array and data frame packages | Implemented |
 | [0313](0313-tilelang-kernels.md) | Explicit kernel schedules through TileLang | Implemented |
 | [0314](0314-block-kernels.md) | Multidimensional TileLang kernels | Implemented |
+| [0315](0315-function-targets.md) | Function targets in a Python module | Implemented |

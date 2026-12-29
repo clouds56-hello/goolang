@@ -16,6 +16,8 @@ mod dependencies;
 mod exceptions;
 #[path = "cli/files.rs"]
 mod files;
+#[path = "cli/function_targets.rs"]
+mod function_targets;
 #[path = "cli/hir.rs"]
 mod hir;
 #[path = "cli/interfaces.rs"]

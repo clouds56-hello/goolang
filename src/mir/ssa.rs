@@ -138,7 +138,7 @@ impl Names {
 }
 
 pub(super) fn construct(
-  name: &str,
+  source: &ir::Function,
   signature: &types::Signature,
   mut blocks: Vec<Block>,
   types: Vec<Type>,
@@ -179,7 +179,8 @@ pub(super) fn construct(
     }
   }
   let graph = Function {
-    name: name.to_owned(),
+    name: source.name.clone(),
+    target: source.target,
     result: signature.result.clone(),
     values: names.values,
     blocks,

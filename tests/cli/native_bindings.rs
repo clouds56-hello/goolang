@@ -56,6 +56,20 @@ fn guide_checks_without_loading_the_library_and_links_on_demand() {
     &root,
     "src/main.goo",
     r#"
+fn total(values: [i32]) -> float = native::stats::total_i32;
+#[target(native)]
+fn sum_rows(values: [i32]) -> float { total(values) }
+fn main() { println(sum_rows([3, 4, 5])); }
+"#,
+  );
+  assert_eq!(
+    success(&root, &["run", "-t", "python"]),
+    rfc_sample(GUIDE, "text")
+  );
+  write(
+    &root,
+    "src/main.goo",
+    r#"
 fn dead() -> i32 = native::stats::unavailable;
 fn main() { println(8); }
 "#,

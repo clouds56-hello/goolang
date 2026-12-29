@@ -41,12 +41,18 @@ impl Program {
         .join(", ")
     };
     let entry = &func.blocks[0].params;
-    let mut text = format!(
-      "fn {}({}) -> {} {{\n",
+    let mut text = String::new();
+    if let Some(target) = func.target {
+      writeln!(text, "#[target({})]", target.name()).unwrap();
+    }
+    writeln!(
+      text,
+      "fn {}({}) -> {} {{",
       func.name,
       params(&entry[1..]),
       func.result
-    );
+    )
+    .unwrap();
     for (id, block) in func.blocks.iter().enumerate() {
       write!(text, "  bb{id}").unwrap();
       if let Some(value) = block.input {

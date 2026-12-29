@@ -1,0 +1,90 @@
+use python::{PyObject, operator};
+use python::pathlib::Path;
+
+pub fn pipeline(text: str) -> i32 {
+  let read = tokenize;
+  let decide = classify;
+  decide(read(text))
+}
+
+#[target(native)]
+pub fn tokenize(text: str) -> list<int> {
+  [int(ord(ch)) for ch in text]
+}
+
+#[target(wasm)]
+pub fn classify(ids: list<int>) -> i32 {
+  let mut score = 0;
+  for id in ids {
+    if id >= 128n { score += 1; }
+  }
+  score
+}
+
+type Values = (i32, bool, int, float, complex, str, bytes);
+
+#[target(wasm)]
+pub fn echo(values: [Values]) -> [Values] { values }
+
+#[target(wasm)]
+pub fn twice(value: float) -> float { value * 2.0 }
+
+#[target(native)]
+pub fn identity(value: PyObject) -> PyObject { value }
+
+#[target(native)]
+pub fn path(value: Path) -> Path { value }
+
+#[target(native)]
+pub fn plus(a: i32, b: i32) -> i32 { a + b }
+
+#[target(native)]
+pub fn execute(value: PyObject) -> PyObject { operator::call(value) }
+
+#[target(wasm)]
+pub fn get(xs: [i32], i: i32) -> i32 { xs[i] }
+
+pub fn caught(xs: [i32], i: i32) -> bool { #try(get(xs, i)).is_err() }
+
+#[target(wasm)]
+#[python(defaults)]
+pub fn add(x: i32, y: i32 = increment(x)) -> i32 { x + y }
+
+#[target(native)]
+#[python(defaults)]
+pub fn scale(x: i32, y: i32 = 2) -> i32 { x * y }
+
+#[target(wasm)]
+pub fn positive(n: i32) -> bool { n > 0 }
+
+#[target(wasm)]
+pub fn check(n: i32) { assert(positive(n)); }
+
+#[target(wasm)]
+fn second(n: i32) -> i32 { increment(n) }
+
+#[target(wasm)]
+pub fn apply_portable(n: i32) -> i32 { second(increment(n)) }
+
+#[target(native)]
+pub fn apply_native(n: i32) -> i32 { increment(n) }
+
+fn increment(n: i32) -> i32 { n + 1 }
+
+pub fn callback() -> PyObject { PyObject::callback(apply_portable) }
+
+pub fn ordered(visit: PyObject) -> i32 {
+  scale(y: i32(visit(3)), x: i32(visit(2)))
+}
+
+#[test]
+fn mixed() {
+  assert(pipeline("Goo🐍") == 1);
+  assert(add(3) == 7);
+  assert(scale(2) == 4);
+}
+
+#[test]
+fn portable() { assert(apply_portable(40) == 42); }
+
+fn main() { println(pipeline("Goo🐍")); }

@@ -1,6 +1,6 @@
 //! Compile only the bundled inspection driver. User code, including the
 //! package entry point, must never execute during backend inspection.
-use super::{Input, Target, launch, temporary};
+use super::{Binary, Input, Target, launch};
 use clap::{Args, ValueEnum};
 use goolang::{
   Package, python,
@@ -86,15 +86,21 @@ impl Inspect {
       include_str!("tilelang/inspect.goo"),
     ));
     let driver = helper.check().map_err(|e| helper.render(&e))?;
-    let path = temporary(Target::Python, python::emit_for(&driver, version)?)?;
+    let binary = Binary::python(python::bundle_for(&driver, version)?)?;
     let mut data = tempfile::tempfile().map_err(|e| e.to_string())?;
     data
       .write_all(plan.to_string().as_bytes())
       .and_then(|_| data.rewind())
       .map_err(|e| e.to_string())?;
-    let status = launch(&path, Target::Python, &driver, version, None, &[], |cmd| {
-      cmd.stdin(Stdio::from(data.try_clone()?)).status()
-    })?;
+    let status = launch(
+      &binary,
+      Target::Python,
+      &driver,
+      version,
+      None,
+      &[],
+      |cmd| cmd.stdin(Stdio::from(data.try_clone()?)).status(),
+    )?;
     if !status.success() {
       return Err(format!("TileLang inspection failed ({status})"));
     }

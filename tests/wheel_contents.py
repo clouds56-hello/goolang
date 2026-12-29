@@ -16,9 +16,9 @@ assert version == "1.2.0" and name == "wheel_demo"
 python = "cp%d%d" % sys.version_info[:2]
 native = target != "python"
 build = None
-if target == "cuda":
+if target in ("cuda", "mixed"):
   build = tags.pop(0)
-  assert build == "1cuda"
+  assert build == f"1{target}"
 assert tags[0] == python
 if native:
   import platform
@@ -26,10 +26,13 @@ if native:
 else:
   assert tags[1:] == ["none", "any"]
 info = f"{name}-{version}.dist-info"
-payload = module + (".so" if native else ".pyc")
+payload = module + (".so" if target in ("extension", "cuda") else ".pyc")
+files = [payload]
+if target == "mixed":
+  files.extend([payload + ".native.so", payload + ".wasm.so"])
 with zipfile.ZipFile(path) as archive:
   assert archive.namelist() == [
-    payload, f"{info}/METADATA", f"{info}/WHEEL", f"{info}/RECORD",
+    *files, f"{info}/METADATA", f"{info}/WHEEL", f"{info}/RECORD",
   ]
   assert archive.testzip() is None
   for entry in archive.infolist():
@@ -54,9 +57,10 @@ with zipfile.ZipFile(path) as archive:
     check = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip("=")
     assert digest == "sha256=" + check and size == str(len(data))
   assert lines[-1] == [f"{info}/RECORD", "", ""]
-  if build:
+  if target == "cuda":
     assert b".visible .entry" in archive.read(payload)
-  archive.extract(payload, "installed")
+  for file in files:
+    archive.extract(file, "installed")
 
 sys.path.insert(0, "installed")
 import Wheel__Demo

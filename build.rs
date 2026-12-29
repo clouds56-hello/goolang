@@ -11,6 +11,8 @@ fn main() {
     "runtime/build.rs",
     "runtime/data",
     "runtime/src",
+    "wasm_host/Cargo.toml",
+    "wasm_host/src",
   ] {
     println!("cargo:rerun-if-changed={input}");
   }
@@ -63,6 +65,38 @@ fn main() {
       "staticlib",
       "libgoo_runtime.a",
     ));
+    // Keep the Wasm engine out of portable compiler builds. The ABI3
+    // extension needs no Python installation on the build machine. Its
+    // optional dependencies are resolved against the same workspace lock.
+    let status = Command::new(&cargo)
+      .args([
+        "rustc",
+        "--locked",
+        "--release",
+        "--package",
+        "goo-wasm-host",
+        "--features",
+        "extension",
+        "--lib",
+        "--crate-type",
+        "cdylib",
+        "--target",
+        &native,
+        "--target-dir",
+      ])
+      .arg(&output)
+      .args(["--", "-Cstrip=symbols"])
+      .env("PYO3_NO_PYTHON", "1")
+      .env("PYO3_BUILD_EXTENSION_MODULE", "1")
+      .env("CARGO_ENCODED_RUSTFLAGS", &flags)
+      .status()
+      .expect("failed to start the Wasm host build");
+    assert!(status.success(), "could not build the Wasm host ({status})");
+    std::fs::copy(
+      output.join(&native).join("release/libgoo_wasm_host.so"),
+      output.join("wasm_host.so"),
+    )
+    .expect("failed to embed the Wasm host");
   }
   for (file, features, target, kind, artifact) in builds {
     // Keep the portable modules small. Optimize the native static archive

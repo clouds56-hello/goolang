@@ -6,6 +6,8 @@
 /std/build/
 __pycache__/
 *.pyc
+*.pyc.native.so
+*.pyc.wasm.so
 *.wasm
 /site/dist/
 /site/node_modules/

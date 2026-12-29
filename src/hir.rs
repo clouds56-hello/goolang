@@ -22,6 +22,8 @@ pub struct Program {
 pub struct Function {
   pub name: String,
   pub signature: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub target: Option<crate::syntax::FunctionTarget>,
   pub span: Span,
   pub params: Vec<Parameter>,
   pub result: String,

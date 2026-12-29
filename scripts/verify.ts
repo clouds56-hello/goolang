@@ -67,10 +67,14 @@ function verifySources() {
 
 verifySources();
 const flags = ["--locked"];
-if (values.offline) flags.push("--offline");
+if (values.offline) {
+  flags.push("--offline");
+  process.env.CARGO_NET_OFFLINE = "true";
+}
 if (values.release) flags.push("--release");
 run(["cargo", "fmt", "--all", "--check"]);
 run(["cargo", "clippy", ...flags, "--all-targets", "--", "-D", "warnings"]);
+run(["cargo", "clippy", ...flags, "-p", "goo-wasm-host", "--features", "extension", "--", "-D", "warnings"]);
 run(["cargo", "clippy", ...flags, "-p", "goo-runtime", "--all-features", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]);
 run(["cargo", "doc", ...flags, "--no-deps"], {
   RUSTDOCFLAGS: [process.env.RUSTDOCFLAGS, "-D warnings"].filter(Boolean).join(" "),

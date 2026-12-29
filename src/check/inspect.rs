@@ -296,6 +296,7 @@ impl Facts {
         .collect();
       functions.push(hir::Function {
         name: sig.name.value.clone(),
+        target: sig.target,
         signature,
         span: sig.name.span,
         params,

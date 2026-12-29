@@ -35,6 +35,8 @@ pub struct Program {
 #[derive(Clone, Debug, Serialize)]
 pub struct Function {
   pub name: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub target: Option<crate::syntax::FunctionTarget>,
   pub result: Ty,
   pub values: Vec<Value>,
   /// Block zero takes the closure environment followed by the arguments.
@@ -318,7 +320,7 @@ pub(crate) fn lower(
         .span
         .error(format!("invalid MIR for `{}`: {message}", source.name))
     };
-    let mut graph = ssa::construct(&source.name, signature, blocks, types).map_err(error)?;
+    let mut graph = ssa::construct(source, signature, blocks, types).map_err(error)?;
     graph.check_targets(&arities).map_err(error)?;
     optimize::run(&mut graph, &signatures);
     graph.verify().map_err(error)?;

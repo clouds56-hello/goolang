@@ -111,6 +111,7 @@ impl Generated {
             name: "$default".into(),
             span: expr.span,
             public: false,
+            target: None,
             kernel: false,
             kernel_options: Default::default(),
             parameter_labels: vec![],
@@ -146,6 +147,17 @@ impl Generated {
         }
       }
       if share_fields {
+        // The combined entry receives absent values as placeholders,
+        // which cannot cross a typed function boundary.
+        if sig.target.is_some() {
+          return Err(
+            sig
+              .name
+              .span
+              .error("a target function default cannot reuse a destructured Python input")
+              .help("Destructure the input in a host wrapper and pass the fields explicitly."),
+          );
+        }
         // The private entry accepts one presence bit per default.
         // Full-arity calls still have the source function's usual ABI.
         let mut params = sig.params.clone();
@@ -157,6 +169,7 @@ impl Generated {
           name: "$bindings".into(),
           span: sig.name.span,
           public: false,
+          target: None,
           kernel: false,
           kernel_options: Default::default(),
           parameter_labels: vec![],

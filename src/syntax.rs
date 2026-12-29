@@ -181,6 +181,23 @@ pub struct TypeParameters {
   pub defaults: Vec<Type>,
 }
 
+/// Explicit execution backend of a Goo function in a Python module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FunctionTarget {
+  Native,
+  Wasm,
+}
+
+impl FunctionTarget {
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Native => "native",
+      Self::Wasm => "wasm",
+    }
+  }
+}
+
 /// Tensor operations requested at a host boundary. Scalar Goo calls
 /// always evaluate the original function body.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
@@ -259,6 +276,7 @@ pub enum ItemKind {
     python_method: bool,
     test: bool,
     kernel: Option<KernelOptions>,
+    target: Option<FunctionTarget>,
     multi: bool,
     generics: Vec<Ident>,
     /// Indices include the enclosing impl's parameters.

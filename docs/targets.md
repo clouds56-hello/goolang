@@ -26,6 +26,83 @@ goo tile examples/tile_ops --kernel rms_norm --framework cann --emit source
 goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 --flag causal --emit tir
 ```
 
+## Choose a backend for one function
+
+Use `-t python` to build a Python module. Write ordinary Goo functions for
+the Python host and select a backend on the functions that need one.
+All the functions can live in [one file](../examples/mixed_pipeline/src/main.goo).
+The package is still checked together.
+
+```goo
+fn main() {
+  println(classify(score("goo")));
+}
+
+#[target(native)]
+fn score(text: str) -> i32 {
+  len(text) * 14
+}
+
+#[target(wasm)]
+fn classify(score: i32) -> i32 {
+  if score > 0 { score } else { 0 }
+}
+```
+
+Save this as `pipeline.goo`. On little-endian Linux with Clang and
+[matching CPython headers](python.md#compile-a-python-extension),
+`goo run pipeline.goo -t python` prints `42`. `goo mir pipeline.goo`
+shows the selected backend on each function.
+
+| Declaration | Implementation in a Python build | Data at a call |
+| --- | --- | --- |
+| `fn` | CPython bytecode | Ordinary Goo and Python values |
+| `#[target(native)]` | Private native extension built by Clang | Scalars, lists and tuples by value. Python references keep their identity |
+| `#[target(wasm)]` | Wasm module executed by the bundled Wasmi interpreter | Scalars, lists and tuples by value |
+| `#[kernel(tile)]` | [TileLang](tilelang.md) compiles for the selected device | Tensors and the kernel's scalar parameters |
+
+The scalar types are `i32`, `bool`, `int`, `float`, `complex`, `str`,
+`bytes` and `NoneType`. A function returning `()` returns `None` to
+Python. Every list element and tuple field must also be supported.
+Use `PyObject` or an imported Python class such as `Tensor` in a native
+signature to share a live object. Wasm copies values to and from
+[linear memory](#call-a-library). It never gets a Python pointer.
+A tensor-to-list conversion can synchronize with a GPU. Keep the data
+transferred per call small relative to the work inside the function.
+
+Apply one target to an ordinary, non-generic package function with a
+Goo body. The function can be private. Normal lookup, callbacks and
+named arguments still work. If a default uses fields destructured
+from a Python input, move that destructuring into a host wrapper.
+A helper with no attribute is compiled
+alongside each caller that needs it. Within a backend, functions call
+each other directly. For a native step followed by a Wasm step, call
+both from the host, as `main` does above. A Wasm helper chain cannot
+use Python operations, native imports, host I/O or exception handlers.
+A Wasm trap raises a Python `RuntimeError`. Use `#try(...)` in the host
+to handle it. A native helper can call a [linked archive](native.md).
+
+Both private libraries currently require little-endian Linux.
+`goo build pipeline.goo -t python -o model.pyc` writes the following
+files. Only the libraries used by reachable functions are written.
+
+| File | Contents |
+| --- | --- |
+| `model.pyc` | Python code, call adapters and the Wasm module |
+| `model.pyc.native.so` | Compiled native functions |
+| `model.pyc.wasm.so` | Wasmi and its PyO3 adapter for CPython 3.12 through 3.14 |
+
+Keep these files together. The loader looks beside the bytecode,
+independently of the working directory. A missing library is an import
+error. No Wasm command, JavaScript runtime or separate Python Wasm
+package is needed. For distribution use [`goo wheel`](python.md#install-a-compiled-module).
+Ordinary Python and TileLang builds with no native or Wasm functions
+still produce a single `.pyc`.
+
+`-t wasm` accepts `#[target(wasm)]` and `-t native` and `-t extension`
+accept `#[target(native)]`. Each reports a reachable function selected
+for the other backend. Use `-t python` to combine them.
+
 ## Process inputs
 
 Use `goo run program.goo -t native -- --limit 12 "book one"` to pass

@@ -510,6 +510,7 @@ impl Builder<'_, '_> {
       name: "$lambda".into(),
       span,
       public: false,
+      target: None,
       kernel: false,
       kernel_options: Default::default(),
       parameter_labels: vec![],

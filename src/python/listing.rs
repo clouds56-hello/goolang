@@ -11,11 +11,12 @@ pub struct FunctionListing {
   pub body: String,
 }
 
-/// Produce one listing per lowered function and the corresponding complete
-/// importable .pyc. Instruction addresses include prefixes and inline caches.
+/// Produce the .pyc and a listing for each host function. Mixed modules
+/// require the companion libraries from [bundle_for] to run.
 pub fn inspect(program: &Program, version: Version) -> Result<(Vec<u8>, Vec<FunctionListing>)> {
   let mut functions = Vec::new();
-  let bytes = emit_module(program, version, None, Some(&mut functions))?;
+  let parts = crate::link::placement::Parts::new(program);
+  let bytes = emit_module(&parts, version, None, Some(&mut functions))?;
   Ok((bytes, functions))
 }
 

@@ -133,6 +133,7 @@ impl Builder<'_, '_> {
       name: format!("$multi_{}_", name.value),
       span,
       public: false,
+      target: None,
       kernel: false,
       kernel_options: Default::default(),
       parameter_labels: vec![],

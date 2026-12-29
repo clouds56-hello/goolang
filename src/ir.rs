@@ -140,6 +140,25 @@ impl Program {
     Ok(())
   }
 
+  pub(crate) fn check_standalone(
+    &self,
+    backend: crate::syntax::FunctionTarget,
+  ) -> Result<(), String> {
+    for f in &self.functions {
+      if let Some(target) = f.target
+        && target != backend
+      {
+        return Err(format!(
+          "the {} backend cannot run `#[target({})]` function `{}`. Use --target python to combine backends.",
+          backend.name(),
+          target.name(),
+          f.name
+        ));
+      }
+    }
+    Ok(())
+  }
+
   pub(crate) fn visit_ops<'a>(&'a self, mut visit: impl FnMut(&'a Op)) {
     fn collect<'a>(code: &'a [Inst], visit: &mut impl FnMut(&'a Op)) {
       for inst in code {
@@ -391,6 +410,8 @@ pub struct Function {
   pub name: String,
   pub span: Span,
   pub public: bool,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub target: Option<crate::syntax::FunctionTarget>,
   /// Emit additional contiguous-buffer entry points on supported targets.
   #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub kernel: bool,

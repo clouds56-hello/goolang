@@ -23,7 +23,10 @@ pub(super) fn lower(program: &mut Program) {
     targets.retain(|id| {
       let g = &program.functions[*id];
       let (a, b) = (f.params.len(), g.params.len());
-      f.result == g.result && (a == b || a.max(b) <= super::MAX_EXPANDED_ARGS)
+      // A shared dispatcher must never absorb a call across a target boundary.
+      f.target == g.target
+        && f.result == g.result
+        && (a == b || a.max(b) <= super::MAX_EXPANDED_ARGS)
     });
   }
   for group in components(&edges) {
@@ -219,6 +222,7 @@ fn dispatch(program: &mut Program, members: &[usize], captured: bool) {
     name: format!("$tail_group{worker_id}"),
     span,
     public: false,
+    target: None,
     kernel: false,
     kernel_options: Default::default(),
     parameter_labels: vec![],

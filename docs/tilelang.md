@@ -11,6 +11,8 @@ Start with [one row per block](#write-the-parallel-loops) for RMSNorm
 or [a grid of matrix tiles](#tile-a-matrix-product) for a pipelined
 product. The [transformer examples](../examples/transformer_kernels)
 include explicit FlashAttention forward and backward passes.
+The [mixed classifier](../examples/mixed_pipeline) places a TileLang
+kernel beside native and Wasm functions in a single Python module.
 
 ## Try it
 

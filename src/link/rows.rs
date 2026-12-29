@@ -83,7 +83,8 @@ impl Sites {
         Inst::Set(_, Op::Invoke(closure, args))
           if self.mentions[*closure as usize] == 2
             && let Some(&id) = self.closures.get(closure)
-            && !functions[id].public =>
+            && !functions[id].public
+            && functions[id].target.is_none() =>
         {
           self.forward(&mut out, args, &mut functions[id]);
         }

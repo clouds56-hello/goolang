@@ -1263,5 +1263,13 @@ example](../examples/transformer_kernels/autograd_example.py) runs the Goo
 attention forward and backward programs through `loss.backward()`.
 The kernels read views of a packed QKV projection directly.
 
+### 128. Choose a backend for one function
+
+The [mixed classifier](../examples/mixed_pipeline) keeps PyTorch
+orchestration in Python bytecode. In the same file, Goo compiles the
+tokenizer to native code, the probability kernel through TileLang and
+the decision function to Wasm. The [target guide](targets.md#choose-a-backend-for-one-function)
+describes the data transfers and the files in a mixed wheel.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

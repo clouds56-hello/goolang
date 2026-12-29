@@ -1,0 +1,111 @@
+# RFC 0315 · Function targets in a Python module
+
+**Status** Implemented
+**Opened** 2026-12-29
+**Related work** [Targets](0003-targets.md), [native bindings](0310-native-bindings.md), [TileLang](0313-tilelang-kernels.md)
+
+## Problem
+
+A Python application can use a TileLang kernel, a CPU loop and a portable
+Wasm routine in one operation. A package-wide switch cannot say which
+function should run where. Moving each function into a different project
+also splits type checking and makes the caller manage three interfaces.
+
+## Guide
+
+On little-endian Linux with Clang and matching CPython headers, run this
+file with `goo run pipeline.goo -t python`. It prints `42`.
+
+```goo
+fn main() {
+  println(classify(score("goo")));
+}
+
+#[target(native)]
+fn score(text: str) -> i32 {
+  len(text) * 14
+}
+
+#[target(wasm)]
+fn classify(score: i32) -> i32 {
+  if score > 0 { score } else { 0 }
+}
+```
+
+Keep Python orchestration in ordinary functions. Put `#[kernel(tile)]` on
+the device calculation. Use `goo tile` to inspect its schedule separately.
+
+## Rules
+
+* `#[target(native)]` and `#[target(wasm)]` apply to concrete package
+  functions with Goo bodies. A function has at most one target. Tests,
+  methods, multi declarations, bindings and kernels cannot carry it.
+* Check the package once, including private declarations. Keep ordinary
+  name resolution, argument evaluation, defaults and return inference.
+  A target selects an implementation, with no change to overload lookup.
+  Reject a default that reuses fields consumed by destructuring a Python
+  input. Destructure it in the host and pass the fields explicitly.
+* A Python build links one native extension and one Wasm module when
+  needed. An ordinary call or a call through a stored function uses the
+  selected backend. A backend takes along each unmarked helper it calls.
+  Shared helpers can have more than one compiled copy. Within a backend
+  calls stay local. A helper cannot cross into another explicit target.
+  For example `#[target(wasm)] fn f(x: i32) -> i32 { native_step(x) }`
+  fails if `native_step` selects native. Move the two calls to a host
+  function, or share an unmarked portable helper.
+* Boundaries accept `i32`, `bool`, `int`, `float`, `complex`, `str`, `bytes`,
+  `NoneType`, lists and tuples of supported values. Pass them by value.
+  Native code can also take and return Python
+  references, preserving the original object. Wasm receives independent
+  data in linear memory. Keep Python references, imports, files, process
+  arguments, stdout, native libraries and exception handlers outside a
+  Wasm function. A trap raises a Python `RuntimeError`. The next call
+  runs in a fresh instance.
+* A standalone Wasm or native build can use its own explicit target.
+  Reject a reachable incompatible target with a diagnostic that points
+  to the Python host. Python stubs report the source API.
+* Bytecode contains the Wasm binary. Append `.native.so` and `.wasm.so`
+  to the bytecode path for the native extension and the Wasmi host,
+  respectively. Use only the companions that the host reaches. Resolve
+  these paths relative to the module on import. A mixed wheel carries
+  all required libraries, a local platform tag and a `1mixed` build tag.
+
+## Alternatives and costs
+
+Selecting TileLang as the package target duplicated Python code generation
+and could not express this example. Requiring a handwritten Python binding
+would expose ABI details at every call. The compiler can build the adapters
+once and validate them together with the package. Calls still pay for
+conversion, so place a loop or a batch operation behind the boundary.
+
+## Compatibility
+
+Remove `-t tilelang`. Use `-t python` for the module, preserving
+`#[kernel(tile)]` and `goo tile`. Ordinary Python modules keep their
+single-file output. A mixed Python build must travel with its private
+libraries and uses a local platform wheel.
+
+## Verification
+
+Exercise direct calls, callbacks, private helpers, mixed module imports,
+test discovery, wheels, rejected signatures, real device execution and
+traps followed by successful calls. Verify that an unavailable backend
+cannot silently fall back to Python.
+
+## Open questions
+
+Additional data types, direct calls between two different backends and
+other host platforms can follow independently.
+
+## Decision and evidence
+
+The original TileLang switch only required a kernel to exist before
+running the Python emitter. The local design discussion favored one
+host with an explicit backend for each critical function. The
+[mixed example](../examples/mixed_pipeline) exercises all four paths
+in one module. The [compiler and CLI tests](../tests/cli/function_targets.rs)
+check placement, diagnostics, inspection and missing libraries. The
+[Python client](../tests/fixtures/function_targets.py) observes actual
+calls through the native extension and Wasmi. [Wheel tests](../tests/cli/wheels.rs)
+cover a native dependency used alongside Wasm, and [TileLang tests](../tests/cli/tilelang.rs)
+run the classifier against PyTorch on CPU and CUDA.

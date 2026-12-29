@@ -2,6 +2,8 @@
 //! serializer run entirely in Rust. The interpreter is only a runtime.
 
 mod assembler;
+mod bundle;
+pub use bundle::{Bundle, bundle_for, bundle_tests};
 pub(crate) mod dictionaries;
 mod emit;
 mod inputs;
@@ -39,26 +41,27 @@ pub fn emit(program: &Program) -> Result<Vec<u8>> {
 }
 
 pub fn check_target(program: &Program) -> Result<()> {
-  program.reject_native("CPython bytecode")
+  crate::link::placement::Parts::new(program).check()
 }
 
 pub fn emit_for(program: &Program, version: Version) -> Result<Vec<u8>> {
-  emit_module(program, version, None, None)
+  bundle::single(program, version, None)
 }
 
 /// Assemble all selected tests once. Each invocation supplies a test name
 /// in `argv[1]` so an exception cannot stop later tests from being run.
 pub fn emit_tests(suite: &crate::TestSuite, version: Version) -> Result<Vec<u8>> {
-  emit_module(&suite.program, version, Some(suite), None)
+  bundle::single(&suite.program, version, Some(suite))
 }
 
 fn emit_module(
-  program: &Program,
+  parts: &crate::link::placement::Parts<'_>,
   version: Version,
   tests: Option<&crate::TestSuite>,
   mut listing: Option<&mut Vec<FunctionListing>>,
 ) -> Result<Vec<u8>> {
-  check_target(program)?;
+  parts.check()?;
+  let program = parts.host.as_ref();
   let python_source = program.python_imports.is_some();
   let (prepared, callables) = crate::ir::callables::prepare(program);
   let program = prepared.as_ref();
@@ -124,6 +127,7 @@ fn emit_module(
   let sys = module.name("sys");
   module.asm.op(ImportName, sys);
   module.store_name("$sys");
+  module.link_targets(parts)?;
   module.link_runtime(program)?;
   let arguments = program.uses_host(Host::Argument);
   if arguments {
@@ -205,7 +209,11 @@ fn emit_module(
       }
       flow.callback = Some(function);
     }
-    f.block(&function.body, &mut flow);
+    if let Some(target) = function.target {
+      f.call_target(target, id, function.params.len() as u32);
+    } else {
+      f.block(&function.body, &mut flow);
+    }
     // A public Goo declaration can shadow a builtin in the module.
     for path in [
       "builtins.min",

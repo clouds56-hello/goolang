@@ -3257,11 +3257,18 @@ target/wheel_env/bin/python -m pip install --no-index target/wheels/goo_numbers-
 target/wheel_env/bin/python -I -c 'import goo_numbers, numbers; print(goo_numbers.describe(97))'
 ```
 
-The last command prints `97 is prime`. The default wheel contains one
+The last command prints `97 is prime`. This wheel contains one
 sourceless `.pyc`. The compiler can produce it without an interpreter.
 If pip reports an unsupported wheel, match `--python-version` to the
 installing interpreter. For example, `--python-version 3.13` produces
 `cp313-none-any` bytecode for CPython 3.13.
+
+When a [function selects native or Wasm](targets.md#choose-a-backend-for-one-function),
+`goo wheel` includes the private libraries beside the bytecode. The
+`1mixed` build tag distinguishes this platform wheel from a whole-module
+extension. Install it on a compatible Linux system with the matching
+CPython version. The [classifier example](../examples/mixed_pipeline)
+shows a Python caller.
 
 Use `-t extension` for a [compiled extension](#compile-a-python-extension)
 on little-endian Linux x86-64 or AArch64. Build with Clang and headers

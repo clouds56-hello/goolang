@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 mod locals;
 pub(crate) use locals::{inputs, visit_inputs};
 mod names;
+pub(crate) mod placement;
 mod results;
 mod rows;
 mod tail;
@@ -66,7 +67,11 @@ fn targets(function: &mut Function, visit: &mut impl FnMut(&mut usize)) {
     }
     PythonDefaults::Bound { entry, .. } => visit(entry),
   }
-  walk(&mut function.body, &mut |inst| match inst {
+  body_targets(&mut function.body, visit);
+}
+
+fn body_targets(body: &mut Code, mut visit: impl FnMut(&mut usize)) {
+  walk(body, &mut |inst| match inst {
     Inst::Set(_, Op::Call(id, _) | Op::Closure(id, _)) => visit(id),
     Inst::Set(_, Op::Python(op)) => {
       if let PythonOp::Callback { adapter, .. } = &mut **op {

@@ -368,6 +368,7 @@ impl ModuleBuilder {
 }
 
 pub fn check_target(program: &Program) -> Result<(), String> {
+  program.check_standalone(crate::syntax::FunctionTarget::Wasm)?;
   program.reject_native("WebAssembly")?;
   if !program.tiles.is_empty() {
     return Err(

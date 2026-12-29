@@ -8,7 +8,7 @@ description = "Goolang compiler for WebAssembly, CPython bytecode and native cod
 unsafe_code = "forbid"
 
 [workspace]
-members = ["runtime", "python_runtime", "site/compiler"]
+members = ["runtime", "python_runtime", "wasm_host", "site/compiler"]
 default-members = [".", "runtime"]
 resolver = "3"
 
@@ -36,6 +36,7 @@ panic = "abort"
 
 [dependencies]
 goo-runtime = { path = "runtime", features = ["compiler"] }
+goo-wasm-host = { path = "wasm_host" }
 clap = { version = "4.6", features = ["derive"] }
 tempfile = "3"
 base64 = "0.22"
