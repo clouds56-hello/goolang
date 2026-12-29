@@ -61,7 +61,8 @@ impl Input {
     mark: impl Fn(u32) -> u32,
   ) -> impl DoubleEndedIterator<Item = (usize, u32)> {
     (range.start & !3..range.end).step_by(4).map(move |pos| {
-      let mut marks = mark(word(pos));
+      // Bit scans and range masks number bytes from the low end.
+      let mut marks = mark(word(pos)).to_le();
       if pos < range.start {
         marks &= u32::MAX << (8 * (range.start - pos));
       }

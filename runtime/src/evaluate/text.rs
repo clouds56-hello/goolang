@@ -213,7 +213,7 @@ fn append_buffer(out: &mut Vec<u8>, part: u32) -> Option<()> {
     return None;
   }
   for j in (0..len).step_by(4) {
-    let chunk = load(part + 4 + j as u32).to_le_bytes();
+    let chunk = load(part + 4 + j as u32).to_ne_bytes();
     out.extend_from_slice(&chunk[..4.min(len - j)]);
   }
   Some(())

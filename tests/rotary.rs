@@ -8,8 +8,7 @@ mod support;
 mod training;
 
 fn native_enabled() -> bool {
-  cfg!(all(target_os = "linux", target_endian = "little"))
-    && env::var_os("GOO_TEST_NATIVE").is_some()
+  cfg!(bundled_native_runtime) && env::var_os("GOO_TEST_NATIVE").is_some()
 }
 
 fn client(script: &str, modules: &Path) -> Command {

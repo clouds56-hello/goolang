@@ -9,6 +9,33 @@ fn eval(a: S, op: Op, b: S) -> S {
 }
 
 #[test]
+fn wasm_and_native_scalar_layouts_follow_their_memory_models() {
+  for (value, payload) in [
+    (int(-257), &[0xff, 0xfe][..]),
+    (S::Str("茶".into()), "茶".as_bytes()),
+    (S::Bytes(vec![0, 1, 2, 255]), &[0, 1, 2, 255]),
+  ] {
+    let len = payload.len() as u32;
+    let wasm = [len.to_le_bytes().as_slice(), payload].concat();
+    let native = [len.to_ne_bytes().as_slice(), payload].concat();
+    assert_eq!(value.wasm_storage().unwrap(), wasm);
+    assert_eq!(value.native_storage().unwrap(), native);
+  }
+  let (a, b) = (1.25_f64, -0.125_f64);
+  let pair = S::Complex(a.to_bits(), b.to_bits());
+  assert_eq!(S::float(a).wasm_storage().unwrap(), a.to_le_bytes());
+  assert_eq!(S::float(a).native_storage().unwrap(), a.to_ne_bytes());
+  assert_eq!(
+    pair.wasm_storage().unwrap(),
+    [a.to_le_bytes(), b.to_le_bytes()].concat()
+  );
+  assert_eq!(
+    pair.native_storage().unwrap(),
+    [a.to_ne_bytes(), b.to_ne_bytes()].concat()
+  );
+}
+
+#[test]
 fn integer_operations_and_real_comparisons() {
   let big = eval(int(2), Pow, int(2000));
   assert_eq!(eval(big.clone(), Div, big), S::float(1.0));

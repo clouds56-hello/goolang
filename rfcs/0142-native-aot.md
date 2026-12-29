@@ -38,7 +38,7 @@ Save as `runs.goo`. Use `goo run runs.goo -t native` or
 - Expose `native` as a single target for check, run, build and test.
   The default target is Python. `both` means Wasm and Python.
   Native compilation selects the host architecture. The first implementation
-  targets little-endian Linux with Clang and the system linker.
+  targets Linux with Clang and the system linker.
 - Use the shared linked Goo IR. Lower to C11 for the LLVM toolchain, including
   structured control flow, explicit evaluation order, closure environments,
   checked indexing and defined integer behavior. Use a compiler-selected
@@ -54,6 +54,10 @@ Save as `runs.goo`. Use `goo run runs.goo -t native` or
   evaluator and GC. Native pointers can exceed the size of Goo words.
   Use 32-bit logical addresses in managed values and keep machine pointers
   private to the host boundary. Retain the existing sharing rules.
+- Store words and binary64 components in host byte order. Keep the byte
+  payloads of blobs unchanged, including the signed little-endian integer
+  encoding. Use the same representation for literals and computed values.
+  Wasm data segments and linear memory retain their own little-endian layout.
 - A native library exports public functions with a `goo_fn_` prefix and
   public constants through `goo_const_` accessors. `i32`, `bool` and
   `float` have direct C representations. Other values use the documented

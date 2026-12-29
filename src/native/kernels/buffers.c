@@ -37,11 +37,12 @@ static Py_buffer *kernel_view(BufferExports *exports, PyObject *value, bool writ
   return view;
 }
 
-// The native target is little-endian. Match the storage table used by
-// DLPack. There is no simple bfloat16 code in the buffer protocol.
+// Match DLPack storage and require native byte order for direct access.
+// There is no simple bfloat16 code in the buffer protocol.
 static int buffer_storage(const Py_buffer *view) {
   const char *p = view->format;
-  if (p && (*p == '@' || *p == '=' || *p == '<')) p++;
+  const char order = __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ ? '<' : '>';
+  if (p && (*p == '@' || *p == '=' || *p == order)) p++;
   int format = -1;
   if (p && *p && !p[1]) {
     if (*p == 'e' && view->itemsize == 2) format = 0;

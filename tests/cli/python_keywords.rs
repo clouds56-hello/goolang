@@ -23,7 +23,7 @@ fn bytecode() {
   check("python");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn extension() {
   check("extension");
@@ -72,7 +72,7 @@ fn labels_travel_with_public_declarations_only() {
     assert!(emit(&a) != emit(&c));
   }
   assert!(goolang::wasm::emit(&a).unwrap() == goolang::wasm::emit(&c).unwrap());
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   {
     let emit = |p| goolang::native::emit_extension(p, "sample").unwrap();
     assert!(emit(&a) == emit(&b));

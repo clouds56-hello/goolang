@@ -57,7 +57,7 @@ writable array or view for `out`.
   with format, shape and C-contiguous storage. Require aligned elements
   and a matching item size. Allow simple native-endian `e`, `f` and `d`
   for binary16, binary32 and binary64. Accept a single native `@` or
-  `=` prefix, or `<` on the supported little-endian Linux target.
+  `=` prefix. Accept `<` on little-endian hosts and `>` on big-endian hosts.
   Reject indirect storage, structured formats, integer elements and
   opposite-endian data. Existing DLPack tensors keep their own rules.
 - An elementwise operation writes the input shape and format. A sum

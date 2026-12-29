@@ -1,6 +1,7 @@
 """Exercise the CPU buffer interface without a tensor library."""
 
 from array import array
+import ctypes
 import gc
 import importlib.util
 import math
@@ -23,6 +24,19 @@ def fails(kind, fn, *args, **kwargs):
 
 def shaped(values, *shape):
   return memoryview(values).cast("B").cast(values.typecode, list(shape))
+
+
+# ctypes supplies an explicit byte-order prefix for both layouts.
+for kind in (ctypes.c_float, ctypes.c_double):
+  swapped = kind.__ctype_be__ if sys.byteorder == "little" else kind.__ctype_le__
+  values = (kind * 3)(-2, 0.5, 3)
+  out = (kind * 3)()
+  assert ops.clip_gradient(values, out=out) is out
+  assert list(out) == [-1, 0.5, 1]
+  foreign = (swapped * 3)(4, 5, 6)
+  fails(TypeError, ops.clip_gradient, foreign, out=out)
+  fails(TypeError, ops.clip_gradient, values, out=foreign)
+  assert list(foreign) == [4, 5, 6]
 
 
 for kind in ("f", "d"):

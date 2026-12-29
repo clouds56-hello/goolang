@@ -38,7 +38,7 @@ static W host_read_file(W path, W position, W count) {
   if (limit < -1 || limit > GOO_FILE_LIMIT ||
       width > 7 || (width && (value[width - 1] & 128))) return file_failure(EINVAL);
   uint64_t offset = 0;
-  memcpy(&offset, value, width);
+  for (size_t i = width; i > 0; --i) offset = (offset << 8) | value[i - 1];
   if (offset > 9007199254740991ull) return file_failure(EINVAL);
 
   int fd;

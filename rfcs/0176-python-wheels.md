@@ -28,7 +28,7 @@ target/wheel_env/bin/python -I -c 'import goo_numbers, numbers; print(goo_number
 ```
 
 The last command prints `97 is prime`. For a locally compiled extension
-on little-endian Linux with CPython development headers and Clang,
+on Linux with CPython development headers and Clang,
 build with `-t extension`. A standard x86-64 CPython 3.14 build yields
 `goo_numbers-0.1.0-cp314-cp314-linux_x86_64.whl`. Both wheels expose
 the same imports. Use separate environments or explicitly reinstall
@@ -81,8 +81,8 @@ with `--python-version 3.13` for CPython 3.13.
   build `1mixed`. Include every file in `RECORD`.
 - With `-t extension`, use the native extension compiler. Match the
   selected CPython minor to the native development configuration.
-  Support ordinary release ABIs on little-endian Linux x86-64 and
-  AArch64. Use matching CPython and ABI tags and a matching Linux
+  Support ordinary release ABIs on Linux x86-64, AArch64 and s390x.
+  Use matching CPython and ABI tags and a matching Linux
   [platform tag](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/).
   The wheel is for a compatible local system. No manylinux portability
   claim is made. Reject incompatible configurations. `--cuda` applies

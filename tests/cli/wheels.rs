@@ -99,32 +99,20 @@ fn bytecode_wheels_are_reproducible_and_self_contained() {
   contents("python");
 }
 
-#[cfg(all(
-  target_os = "linux",
-  target_endian = "little",
-  any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(local_native_wheel)]
 #[test]
 fn mixed_wheels_include_native_dependencies_and_the_wasm_host() {
   contents("mixed");
 }
 
-#[cfg(all(
-  target_os = "linux",
-  target_endian = "little",
-  any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(local_native_wheel)]
 #[test]
 #[ignore = "requires Clang with NVPTX support and matching CPython headers"]
 fn cuda_build_tag_and_cpu_import() {
   contents("cuda");
 }
 
-#[cfg(all(
-  target_os = "linux",
-  target_endian = "little",
-  any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(local_native_wheel)]
 #[test]
 fn extension_wheels_use_the_selected_release_headers() {
   contents("extension");
@@ -254,11 +242,7 @@ fn invalid_wheel_options_and_errors_cannot_replace_a_working_wheel() {
   assert_eq!(fs::read_dir(root.join("build")).unwrap().count(), 1);
 }
 
-#[cfg(all(
-  target_os = "linux",
-  target_endian = "little",
-  any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(local_native_wheel)]
 fn install_test(suite: &str) {
   let result = Command::new(goolang::python::interpreter())
     .args(["-I", "tests/wheel_install.py", GOO, suite])
@@ -268,22 +252,14 @@ fn install_test(suite: &str) {
   assert!(result.success());
 }
 
-#[cfg(all(
-  target_os = "linux",
-  target_endian = "little",
-  any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(local_native_wheel)]
 #[test]
 #[ignore = "requires venv with pip, Clang and matching CPython headers"]
 fn install_in_fresh_environments() {
   install_test("basic");
 }
 
-#[cfg(all(
-  target_os = "linux",
-  target_endian = "little",
-  any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(local_native_wheel)]
 #[test]
 #[ignore = "requires venv with pip, CPU PyTorch, Clang and matching CPython headers"]
 fn install_training_modules() {

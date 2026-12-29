@@ -23,11 +23,14 @@ unsafe extern "C" {
 use heap::native::goo_read_word;
 
 fn words(ptr: u32) -> u64 {
-  u64::from(goo_read_word(ptr)) | (u64::from(goo_read_word(ptr + 4)) << 32)
+  let mut bytes = [0; 8];
+  bytes[..4].copy_from_slice(&goo_read_word(ptr).to_ne_bytes());
+  bytes[4..].copy_from_slice(&goo_read_word(ptr + 4).to_ne_bytes());
+  u64::from_ne_bytes(bytes)
 }
 
 fn byte(address: u32) -> u8 {
-  (goo_read_word(address & !3) >> ((address & 3) * 8)) as u8
+  goo_read_word(address & !3).to_ne_bytes()[(address & 3) as usize]
 }
 
 fn byte_len(ptr: u32) -> Option<usize> {
@@ -49,7 +52,7 @@ fn copy_words(address: u32, len: usize, data: &mut Vec<u8>) {
   heap::native::with_words(address, len.div_ceil(4), |words| {
     data.resize(words.len() * 4, 0);
     for (chunk, word) in data.as_chunks_mut::<4>().0.iter_mut().zip(words) {
-      *chunk = word.to_le_bytes();
+      *chunk = word.to_ne_bytes();
     }
   });
 }
@@ -208,14 +211,14 @@ fn store(value: S) -> Option<u32> {
     S::Str(s) => heap::buffer(s.as_bytes()),
     S::Bytes(bytes) => heap::buffer(&bytes),
     value => {
-      let mut bytes = value.storage()?;
+      let mut bytes = value.native_storage()?;
       bytes.resize(bytes.len().next_multiple_of(4), 0);
       let data = bytes
         .as_chunks::<4>()
         .0
         .iter()
         .copied()
-        .map(u32::from_le_bytes)
+        .map(u32::from_ne_bytes)
         .collect();
       heap::atomic(data)
     }

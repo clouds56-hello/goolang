@@ -1,5 +1,5 @@
 //! Native extension modules are loaded by the matching Python host.
-#![cfg(all(target_os = "linux", target_endian = "little"))]
+#![cfg(bundled_native_runtime)]
 
 use goolang::{Package, native, python};
 use std::{fs, path::Path, process::Command};

@@ -22,7 +22,7 @@ fn bytecode() {
   check("python");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn extension() {
   check("extension");
@@ -122,7 +122,7 @@ fn rest_bytecode() {
   check_rest("python");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn rest_extension() {
   check_rest("extension");

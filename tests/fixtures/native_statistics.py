@@ -54,7 +54,7 @@ for a in [np.empty((2, 0)), np.arange(48.0).reshape(6, 8)[::-1, ::2]]:
 
 x = np.ones(4)
 fails(TypeError, "a must be a 1D", products.dot, x.reshape(2, 2), x)
-for dtype in ["float32", "int64", ">f8"]:
+for dtype in ["float32", "int64", np.dtype("f8").newbyteorder("S")]:
   fails(TypeError, "b must be a 1D", products.dot, x, x.astype(dtype))
 fails(TypeError, "a must be a 2D", products.matmul, x, x)
 fails(ValueError, "", products.dot, x, x[:2])

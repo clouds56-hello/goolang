@@ -88,7 +88,7 @@ impl Options {
     let tag = if pure {
       format!("{py}-none-any")
     } else {
-      if !matches!(ARCH, "x86_64" | "aarch64") {
+      if !cfg!(local_native_wheel) {
         return Err(format!("no local Python wheel platform tag for {ARCH}"));
       }
       format!("{py}-{py}-linux_{ARCH}")

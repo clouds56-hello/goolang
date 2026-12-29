@@ -125,7 +125,7 @@ impl Layout {
 
   fn intern(&mut self, value: &Constant) {
     if !self.literals.contains_key(value)
-      && let Some(bytes) = value.storage()
+      && let Some(bytes) = value.wasm_storage()
     {
       self.literals.insert(value.clone(), self.data.len() as i32);
       self.data.extend(bytes);

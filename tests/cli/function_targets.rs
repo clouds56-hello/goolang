@@ -5,7 +5,7 @@ use goolang::{Package, python};
 use serde_json::Value;
 
 const GUIDE: &str = include_str!("../../rfcs/0315-function-targets.md");
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 const FIXTURE: &str = include_str!("../fixtures/function_targets.goo");
 
 #[test]
@@ -162,7 +162,7 @@ fn standalone_backends_accept_their_own_functions_and_drop_unreachable_ones() {
   );
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn mixed_tests_callbacks_default_arguments_and_python_imports() {
   let dir = tempdir().unwrap();
@@ -223,7 +223,7 @@ fn mixed_tests_callbacks_default_arguments_and_python_imports() {
   );
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn libraries_are_required_siblings_of_the_requested_output() {
   let dir = tempdir().unwrap();
@@ -262,7 +262,7 @@ fn libraries_are_required_siblings_of_the_requested_output() {
   }
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn modules_and_packages_can_have_the_same_guest_export_names() {
   let tmp = tempdir().unwrap();

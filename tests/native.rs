@@ -1,6 +1,6 @@
 //! Cross-check native executables, shared libraries and the CLI without
 //! running the applications through a Python or WebAssembly launcher.
-#![cfg(all(target_os = "linux", target_endian = "little"))]
+#![cfg(bundled_native_runtime)]
 
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 use tempfile::tempdir;

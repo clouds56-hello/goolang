@@ -25,7 +25,7 @@ fn bytecode() {
   check("python");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn extension() {
   check("extension");

@@ -34,7 +34,7 @@ fn run(source: &str) -> [Output; 2] {
       .output()
       .unwrap(),
   ];
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   if std::env::var_os("GOO_TEST_NATIVE").is_some() {
     let native = goolang::native::compile(&program).unwrap();
     let output = Command::new(&native).output().unwrap();

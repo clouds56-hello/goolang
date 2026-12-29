@@ -3885,8 +3885,7 @@ else:
 #[ignore = "requires CPU PyTorch in the selected CPython environment"]
 fn causal_epoch_client() {
   let temp = tempdir().unwrap();
-  let native = cfg!(all(target_os = "linux", target_endian = "little"))
-    && std::env::var_os("GOO_TEST_NATIVE").is_some();
+  let native = cfg!(bundled_native_runtime) && std::env::var_os("GOO_TEST_NATIVE").is_some();
   training::module(temp.path(), "causal_epoch", native);
   training::module(temp.path(), "byte_predictor", native);
   let check = |root: &std::path::Path| {
@@ -3911,8 +3910,7 @@ fn causal_epoch_client() {
 fn causal_epoch_data_parallel() {
   let temp = tempdir().unwrap();
   let root = temp.path();
-  let native = cfg!(all(target_os = "linux", target_endian = "little"))
-    && std::env::var_os("GOO_TEST_NATIVE").is_some();
+  let native = cfg!(bundled_native_runtime) && std::env::var_os("GOO_TEST_NATIVE").is_some();
   training::module(root, "rotary_lm", native);
   training::module(root, "causal_epoch", native);
   let mut cmd = Command::new(python::interpreter());
@@ -4118,7 +4116,7 @@ fn run_data_pipeline(suite: &str) {
     .arg("-I")
     .arg(format!("tests/{suite}.py"))
     .arg(&path);
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   let executable = if std::env::var_os("GOO_TEST_NATIVE").is_some() {
     let extension_client = matches!(
       suite,
@@ -4160,7 +4158,7 @@ fn run_data_pipeline(suite: &str) {
   } else {
     None
   };
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   if let Some(path) = &executable {
     reference.arg(path);
   }
@@ -4168,7 +4166,7 @@ fn run_data_pipeline(suite: &str) {
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[ignore = "requires PyTorch, CPython development files and Clang"]
 fn byte_lm_training_with_kernels() {
   run_byte_lm(true);
@@ -4254,7 +4252,7 @@ fn run_byte_lm(kernels: bool) {
     last.parse::<f64>().unwrap() < first.parse::<f64>().unwrap(),
     "{report}"
   );
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   if std::env::var_os("GOO_TEST_NATIVE").is_some() {
     let executable = goolang::native::compile(&program).unwrap();
     let native_checkpoint = temp.path().join("native.pt");
@@ -4275,7 +4273,7 @@ fn run_byte_lm(kernels: bool) {
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[ignore = "requires Clang with NVPTX, CPython development files and PyTorch with CUDA"]
 fn cuda_graph_training() {
   let temp = tempdir().unwrap();

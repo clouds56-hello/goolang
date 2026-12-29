@@ -34,7 +34,7 @@ fn sum_is_a_contextual_kernel_option() {
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 fn host_sums_widen_results_and_seeds_and_skip_empty_inputs() {
   c_host(
     &Package::load(FIXTURE).unwrap(),

@@ -419,20 +419,33 @@ impl Scalar {
     BigInt::parse_bytes(digits.as_bytes(), radix).map(Self::Int)
   }
 
-  /// Static storage in Wasm linear memory, also used for computed values.
-  /// Variable-sized data has a four-byte length prefix. Binary64 components
-  /// use the IEEE little-endian representation without a length prefix.
-  pub fn storage(&self) -> Option<Vec<u8>> {
-    fn prefixed(bytes: &[u8]) -> Vec<u8> {
+  /// Static data must match Wasm linear memory on every compiler host.
+  pub fn wasm_storage(&self) -> Option<Vec<u8>> {
+    self.storage(u32::to_le_bytes, u64::to_le_bytes)
+  }
+
+  /// Match the executing runtime's word and binary64 loads. On wasm32
+  /// these are little-endian. Native code uses the host's memory layout.
+  pub fn native_storage(&self) -> Option<Vec<u8>> {
+    self.storage(u32::to_ne_bytes, u64::to_ne_bytes)
+  }
+
+  fn storage(
+    &self,
+    word: impl Fn(u32) -> [u8; 4],
+    wide: impl Fn(u64) -> [u8; 8],
+  ) -> Option<Vec<u8>> {
+    let prefixed = |bytes: &[u8]| {
       let mut data = Vec::with_capacity(4 + bytes.len());
-      data.extend((bytes.len() as u32).to_le_bytes());
+      data.extend(word(bytes.len() as u32));
       data.extend(bytes);
       data
-    }
+    };
     Some(match self {
+      // The arbitrary-precision payload has its own signed byte encoding.
       S::Int(n) => prefixed(&n.to_signed_bytes_le()),
-      S::Float(bits) => bits.to_le_bytes().to_vec(),
-      S::Complex(a, b) => [a.to_le_bytes(), b.to_le_bytes()].concat(),
+      S::Float(bits) => wide(*bits).to_vec(),
+      S::Complex(a, b) => [wide(*a), wide(*b)].concat(),
       S::Str(text) => prefixed(text.as_bytes()),
       S::Bytes(bytes) => prefixed(bytes),
       _ => return None,

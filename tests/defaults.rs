@@ -274,7 +274,7 @@ fn only_python_exports_link_omitted_initializers() {
   }
   // Even the fd_write import needed by effect() disappears on Wasm.
   assert!(goolang::wasm::emit(&opt).unwrap() == goolang::wasm::emit(&plain).unwrap());
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   {
     let emit = |p| goolang::native::emit_extension(p, "schedule").unwrap();
     assert!(emit(&opt) == emit(&reordered));

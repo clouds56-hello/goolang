@@ -6,7 +6,7 @@ pub(super) fn file_hosts(source: &str, args: &[&str], setup: impl Fn(&Path), exp
     ("wasm", "node"),
     ("wasm", "bun"),
     ("python", ""),
-    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    #[cfg(bundled_native_runtime)]
     ("native", ""),
   ] {
     let dir = tempdir().unwrap();

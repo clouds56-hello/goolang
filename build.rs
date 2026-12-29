@@ -111,7 +111,20 @@ fn main() {
   ];
   let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
   build_wasm_host(&cargo, &output, &flags, &native, &os);
-  if os == "linux" && env::var("CARGO_CFG_TARGET_ENDIAN").unwrap() == "little" {
+  println!("cargo:rustc-check-cfg=cfg(bundled_native_runtime)");
+  println!("cargo:rustc-check-cfg=cfg(local_native_wheel)");
+  if os == "linux" {
+    println!("cargo:rustc-cfg=bundled_native_runtime");
+    // Only use a wheel tag when Rust's architecture name matches the
+    // destination's Python platform spelling, including its byte order.
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let endian = env::var("CARGO_CFG_TARGET_ENDIAN").unwrap();
+    if matches!(
+      (arch.as_str(), endian.as_str()),
+      ("x86_64" | "aarch64", "little") | ("s390x", "big")
+    ) {
+      println!("cargo:rustc-cfg=local_native_wheel");
+    }
     builds.push((
       "native.a",
       "native",

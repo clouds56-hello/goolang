@@ -20,7 +20,7 @@ fn bytecode() {
   check("python");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn extension() {
   check("extension");
@@ -225,7 +225,7 @@ fn string_errors_keep_the_standalone_abi_and_file_order() {
     assert!(emit(&forward) == emit(&reversed));
   }
   assert!(goolang::wasm::emit(&forward).unwrap() == goolang::wasm::emit(&reversed).unwrap());
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   {
     let emit = |p| goolang::native::emit_extension(p, "tokens");
     assert!(emit(&forward).unwrap() == emit(&reversed).unwrap());

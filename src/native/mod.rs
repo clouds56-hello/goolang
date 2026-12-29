@@ -29,14 +29,14 @@ enum Mode<'a> {
   },
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime/native.a"));
-#[cfg(not(all(target_os = "linux", target_endian = "little")))]
+#[cfg(not(bundled_native_runtime))]
 static RUNTIME: &[u8] = &[];
 
 pub fn check_host() -> Result<(), String> {
-  if !cfg!(all(target_os = "linux", target_endian = "little")) {
-    return Err("the native target currently requires a little-endian Linux host".into());
+  if !cfg!(bundled_native_runtime) {
+    return Err("the native target currently requires a Linux host".into());
   }
   Ok(())
 }

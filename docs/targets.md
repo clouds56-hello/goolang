@@ -56,7 +56,7 @@ fn classify(score: i32) -> i32 {
 }
 ```
 
-Save this as `pipeline.goo`. On little-endian Linux with Clang and
+Save this as `pipeline.goo`. On Linux with Clang and
 [matching CPython headers](python.md#compile-a-python-extension),
 `goo run pipeline.goo` prints `42`. `goo mir pipeline.goo`
 shows the selected backend on each function.
@@ -117,6 +117,11 @@ list entries and floating-point fields. The adapter explicitly encodes
 and decodes these bytes. CPython values keep the host's representation,
 so the same guest can run on a big-endian processor.
 
+For example, the 32-bit length `3` is `03 00 00 00` in Wasm memory.
+In a [native Goo buffer](native.md) on a big-endian host the length
+is `00 00 00 03`. The three bytes of `b"abc"` that follow it have the
+same order in both buffers.
+
 `-t wasm` accepts `#[target(wasm)]` and `-t native` and `-t extension`
 accept `#[target(native)]`. Each reports a reachable function selected
 for the other backend. The default Python host can combine them.
@@ -161,7 +166,7 @@ provide and checking each request. See [RFC 0159](../rfcs/0159-file-io.md).
 
 ## Native code
 
-Use `goo build -t native` on little-endian Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Choose `goo build -t extension` for an [importable native CPython module](python.md#compile-a-python-extension). Native compilation uses the same package rules and checked IR.
+Use `goo build -t native` on Linux with Clang. The [native guide](native.md) covers standalone executables, shared libraries, the C calling convention, GC handles and benchmarking. Choose `goo build -t extension` for an [importable native CPython module](python.md#compile-a-python-extension). Native compilation uses the same package rules and checked IR.
 
 ## NVIDIA PTX
 

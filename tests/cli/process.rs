@@ -30,7 +30,7 @@ fn process_inputs_separate_compiler_options_and_test_selection() {
     ("wasm", "bun"),
     ("wasm", "node"),
     ("python", ""),
-    #[cfg(all(target_os = "linux", target_endian = "little"))]
+    #[cfg(bundled_native_runtime)]
     ("native", ""),
   ] {
     let run = Command::new(GOO)

@@ -3274,7 +3274,7 @@ CPython version. The [classifier example](../examples/mixed_pipeline)
 shows a Python caller.
 
 Use `-t extension` for a [compiled extension](#compile-a-python-extension)
-on little-endian Linux x86-64 or AArch64. Build with Clang and headers
+on Linux x86-64, AArch64 or s390x. Build with Clang and headers
 for the selected CPython release, with the GIL enabled. If the compiler
 reports a header mismatch, set `GOO_PYTHON_CONFIG` to that release's
 configuration tool. A native wheel needs a compatible system and
@@ -3386,7 +3386,7 @@ Only the application wheel changes when the Goo code changes. A reachable
 ## Compile a Python extension
 
 To migrate an existing Python project one function at a time, compile
-a Goo package to an importable native extension. On little-endian Linux,
+a Goo package to an importable native extension. On Linux,
 install Clang and the matching CPython 3.12, 3.13 or 3.14 development
 files. Use `GOO_PYTHON_CONFIG` to select the installation. The compiler
 also looks for a configuration tool next to an absolute `GOO_PYTHON`

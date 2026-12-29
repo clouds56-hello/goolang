@@ -26,6 +26,12 @@ type Values = (i32, bool, int, float, complex, str, bytes);
 #[target(wasm)]
 pub fn echo(values: [Values]) -> [Values] { values }
 
+#[target(native)]
+pub fn adjust(row: Values) -> Values {
+  let (id, flag, total, weight, phase, label, data) = row;
+  (id + 1, !flag, total + 123456n, weight * 2.5, phase + phase, label + "茶", data + b"!")
+}
+
 #[target(wasm)]
 pub fn twice(value: float) -> float { value * 2.0 }
 

@@ -241,6 +241,11 @@ pub(crate) fn with_words<R>(address: u32, count: usize, visit: impl FnOnce(&[u32
   })
 }
 
+// Shift in address order, then restore the native word representation.
+fn unaligned_word(first: u32, second: u32, shift: u32) -> u32 {
+  u32::from_le((first.to_le() >> shift) | (second.to_le() << (32 - shift)))
+}
+
 // Return a length-prefixed copy of the visible bytes. A view can begin
 // or end in the middle of a word. Never read beyond its owner's padding.
 pub(crate) fn copy_buffer(start: u32, len: u32) -> Vec<u32> {
@@ -258,16 +263,16 @@ pub(crate) fn copy_buffer(start: u32, len: u32) -> Vec<u32> {
     } else {
       let shift = skip * 8;
       for pair in words.windows(2) {
-        result.push((pair[0] >> shift) | (pair[1] << (32 - shift)));
+        result.push(unaligned_word(pair[0], pair[1], shift));
       }
       if span == count {
-        result.push(words[span - 1] >> shift);
+        result.push(unaligned_word(words[span - 1], 0, shift));
       }
     }
   });
   // Mask out any bytes from the owner beyond the end of the slice.
   if !len.is_multiple_of(4) {
-    result[count] &= (1 << (8 * (len % 4))) - 1;
+    result[count] &= u32::from_le((1 << (8 * (len % 4))) - 1);
   }
   result
 }
@@ -279,7 +284,7 @@ pub(crate) fn goo_read_word(address: u32) -> u32 {
   }
   // An unaligned text pattern may span exactly two adjacent words.
   with_words(address & !3, 2, |words| {
-    (words[0] >> shift) | (words[1] << (32 - shift))
+    unaligned_word(words[0], words[1], shift)
   })
 }
 
@@ -443,7 +448,7 @@ mod tests {
     let data = b"abcdefgh";
     let ptr = crate::heap::buffer(data);
     for (i, expected) in data.windows(4).enumerate() {
-      assert_eq!(goo_read_word(ptr + 4 + i as u32).to_le_bytes(), expected);
+      assert_eq!(goo_read_word(ptr + 4 + i as u32).to_ne_bytes(), expected);
     }
     goo_reset();
   }

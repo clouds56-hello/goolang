@@ -1,5 +1,5 @@
 //! Hardware-only checks for model training and cross-target recovery.
-#![cfg(all(target_os = "linux", target_endian = "little"))]
+#![cfg(bundled_native_runtime)]
 
 use goolang::{native, python};
 use std::{fs, process::Command};

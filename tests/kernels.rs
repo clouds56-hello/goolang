@@ -8,7 +8,7 @@ use tempfile::tempdir;
 
 const GOO: &str = env!("CARGO_BIN_EXE_goo");
 const GUIDE: &str = include_str!("../rfcs/0145-numerical-kernels.md");
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[path = "kernels/buffers.rs"]
 mod buffers;
 #[path = "kernels/gradients.rs"]
@@ -174,13 +174,13 @@ fn kernels_follow_package_scope_and_ordinary_scalar_rules() {
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 fn contiguous_buffers_and_scalar_broadcasts_through_c() {
   let pkg = Package::load("workloads/train_ops").unwrap();
   c_host(&pkg, "tests/fixtures/kernel_host.c");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 fn c_host(pkg: &Package, source: &str) {
   let temp = tempdir().unwrap();
   let path = temp.path().join("libtrain.so");

@@ -313,11 +313,11 @@ fn buffer_words(bytes: &[u8]) -> Vec<u32> {
   let mut words = Vec::with_capacity(1 + bytes.len().div_ceil(4));
   words.push(bytes.len() as u32);
   let (full, tail) = bytes.as_chunks::<4>();
-  words.extend(full.iter().copied().map(u32::from_le_bytes));
+  words.extend(full.iter().copied().map(u32::from_ne_bytes));
   if !tail.is_empty() {
     let mut last = [0; 4];
     last[..tail.len()].copy_from_slice(tail);
-    words.push(u32::from_le_bytes(last));
+    words.push(u32::from_ne_bytes(last));
   }
   words
 }
@@ -345,9 +345,16 @@ fn buffer_fields(parts: &[&[u8]], list: bool) -> u32 {
 
 #[cfg(feature = "primitives")]
 pub(crate) fn float_pair(a: u64, b: u64) -> u32 {
-  let fields = [a, b]
-    .into_iter()
-    .map(|bits| vec![bits as u32, (bits >> 32) as u32]);
+  let fields = [a, b].into_iter().map(|bits| {
+    bits
+      .to_ne_bytes()
+      .as_chunks::<4>()
+      .0
+      .iter()
+      .copied()
+      .map(u32::from_ne_bytes)
+      .collect()
+  });
   atomic_fields(fields, 4, false)
 }
 

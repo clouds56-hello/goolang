@@ -20,7 +20,7 @@ data transfers. Each call and copy has a cost.
 
 ## Run it
 
-Use little-endian Linux, Clang, matching CPython development headers and
+Use Linux, Clang, matching CPython development headers and
 the [TileLang environment](../../docs/tilelang.md#try-it). From the
 repository root, run these commands with the default Python host.
 

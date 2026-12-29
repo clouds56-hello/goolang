@@ -62,7 +62,7 @@ fn bytecode_matches_reference() {
   verify_module("python", "pyc");
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn extension_matches_reference() {
   verify_module("extension", "so");
@@ -92,7 +92,7 @@ fn portable_binary_data_and_failures() {
   fs::write(root.join("content"), b"ababababa\xff\x00\xe6\xb5\xb7").unwrap();
   fs::write(root.join("held_out"), b"\xffaba\x00").unwrap();
   let mut targets = vec![("wasm", "node"), ("wasm", "bun"), ("python", "")];
-  if cfg!(all(target_os = "linux", target_endian = "little")) {
+  if cfg!(bundled_native_runtime) {
     targets.push(("native", ""));
   }
   for (target, engine) in targets {
@@ -195,7 +195,7 @@ fn portable_binary_data_and_failures() {
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[ignore = "requires PyTorch, Node, Clang and matching CPython headers"]
 fn large_file_and_restart() {
   let result = Command::new(goolang::python::interpreter())

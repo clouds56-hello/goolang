@@ -38,14 +38,14 @@ fn gradients_are_opt_in_and_preserve_the_scalar_program() {
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 fn backward_buffers_grouping_and_selective_outputs() {
   let pkg = Package::single(section(GRAD, "```rust\n"));
   c_host(&pkg, "tests/fixtures/grad_host.c");
 }
 
 #[test]
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 fn scalar_extension_does_not_import_torch() {
   let temp = tempdir().unwrap();
   extension(temp.path(), FIXTURE, "gradients", false);

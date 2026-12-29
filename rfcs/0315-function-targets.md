@@ -13,7 +13,7 @@ also splits type checking and makes the caller manage three interfaces.
 
 ## Guide
 
-On little-endian Linux with Clang and matching CPython headers, run this
+On Linux with Clang and matching CPython headers, run this
 file with `goo run pipeline.goo`. It prints `42`.
 
 ```goo

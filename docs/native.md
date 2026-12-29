@@ -1,6 +1,6 @@
 # Compile to native machine code
 
-Use `-t native` on little-endian Linux with Clang and a system linker.
+Use `-t native` on Linux with Clang and a system linker.
 The compiler ships the Goo runtime. A portable Goo executable can run on a
 compatible host with its usual system libraries and no Goo installation,
 Python interpreter or WebAssembly engine.
@@ -157,7 +157,7 @@ on success and return a signed status code. See the
 
 Use `goo check -t native` before building the archive. Build it with
 the library's own tools, then use `goo run -t native` or
-`goo build -t extension`. On little-endian Linux this needs Clang,
+`goo build -t extension`. On Linux this needs Clang,
 libstdc++ and GNU binutils with `ld --require-defined`, `objcopy`
 and `nm`. Compile position independent code for shared libraries.
 Only link trusted archives. Goo checks the declared types and symbol
@@ -255,8 +255,12 @@ The ABI is experimental.
 | `()` | `void` result or a zero word in a parameter slot |
 | Other managed values | `uint32_t` handle |
 
-The managed [value layouts](targets.md#value-representation) follow
-the Wasm column. Inside a record, floats use handles to binary64 values.
+The managed [value layouts](targets.md#value-representation) use the
+field order and widths in the Wasm column. In native memory, 32-bit
+words, length prefixes and binary64 values use the host's byte order.
+The bytes after a length prefix retain their own encoding, including
+UTF-8 for `str` and signed little-endian bytes for `int`.
+Inside a record, floats use handles to binary64 values.
 References in fields and local variables are logical 32-bit addresses.
 A host uses `goo_data` to access a live block. Casting a handle to a
 machine pointer is invalid.

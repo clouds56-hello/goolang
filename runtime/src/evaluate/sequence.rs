@@ -12,7 +12,7 @@ fn packed(len: u32, read: impl Fn(u32) -> u8) -> Vec<u32> {
     for j in 0..4.min(len - i) {
       octets[j as usize] = read(i + j);
     }
-    words.push(u32::from_le_bytes(octets));
+    words.push(u32::from_ne_bytes(octets));
   }
   words
 }
@@ -43,9 +43,10 @@ use heap::native::copy_buffer;
 fn buffer(start: u32, len: u32, update: Option<(u32, u8)>) -> u32 {
   let mut words = copy_buffer(start, len);
   if let Some((i, value)) = update {
-    let shift = (i % 4) * 8;
     let element = &mut words[1 + (i / 4) as usize];
-    *element = (*element & !(255 << shift)) | (u32::from(value) << shift);
+    let mut bytes = element.to_ne_bytes();
+    bytes[(i % 4) as usize] = value;
+    *element = u32::from_ne_bytes(bytes);
   }
   heap::atomic(words)
 }

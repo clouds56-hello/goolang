@@ -14,7 +14,7 @@ fn bytecode() {
   check("python", include_str!("../fixtures/python_membership.py"));
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn extension() {
   check(

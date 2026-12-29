@@ -22,6 +22,12 @@ values = [
 ]
 copied = m.echo(values)
 assert copied == values and copied is not values
+for row in copied:
+  key, flag, total, weight, phase, label, data = row
+  adjusted = m.adjust(row)
+  expected = (-(2**31), not flag, total + 123456, weight * 2.5, phase * 2, label + "茶", data + b"!")
+  assert adjusted == expected
+  assert m.echo([adjusted]) == [expected]
 assert m.echo([]) == []
 assert m.twice(1.25) == 2.5
 assert m.positive(0) is False

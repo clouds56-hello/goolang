@@ -2877,7 +2877,7 @@ the default model and five on the kernel model. They check logits,
 losses, gradients and parameters. They also check the hook after garbage
 collection on two backward passes, compare the unchanged bias gradient
 and confirm that removal restores both gradients. The kernel model test builds the
-extension in a temporary directory on little-endian Linux.
+extension in a temporary directory on Linux.
 
 ```sh
 cargo test --locked --test python byte_lm_training -- --ignored --nocapture

@@ -20,7 +20,7 @@ pub(super) fn constant(value: &Scalar) -> String {
     Scalar::I32(n) => format!("{}u", *n as u32),
     Scalar::None => "0".into(),
     _ => {
-      let bytes = value.storage().unwrap();
+      let bytes = value.native_storage().unwrap();
       format!("literal({}, {}u)", escape(&bytes), bytes.len())
     }
   }

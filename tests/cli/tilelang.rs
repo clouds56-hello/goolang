@@ -8,7 +8,7 @@ use goolang::{Package, python};
 use serde_json::Value;
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/tile_ops");
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 const MIXED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/mixed_pipeline");
 
 // Keep selector tests small while exercising a complete launch.
@@ -464,7 +464,7 @@ fn example_builds_without_running_the_backend() {
   assert!(pyi.contains("eps: float) -> _torch.Tensor"));
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 fn one_source_module_can_mix_four_backends() {
   let dir = tempdir().unwrap();
@@ -484,7 +484,7 @@ fn one_source_module_can_mix_four_backends() {
   assert!(result.contains("1 passed, 0 failed"));
 }
 
-#[cfg(all(target_os = "linux", target_endian = "little"))]
+#[cfg(bundled_native_runtime)]
 #[test]
 #[ignore = "requires TileLang, PyTorch and matching CPython headers, GOO_DEVICE=cuda for GPU"]
 fn mixed_pipeline_matches_pytorch() {

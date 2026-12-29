@@ -1,6 +1,6 @@
 //! Explicit imports opt a program into CPython embedding. Checking and
 //! portable compilation must still work without any Python toolchain.
-#![cfg(all(target_os = "linux", target_endian = "little"))]
+#![cfg(bundled_native_runtime)]
 
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;

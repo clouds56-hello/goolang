@@ -4,7 +4,7 @@ const HOSTS: &[(&str, &str)] = &[
   ("wasm", "node"),
   ("wasm", "bun"),
   ("python", ""),
-  #[cfg(all(target_os = "linux", target_endian = "little"))]
+  #[cfg(bundled_native_runtime)]
   ("native", ""),
 ];
 
