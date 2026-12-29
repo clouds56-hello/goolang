@@ -5,13 +5,87 @@ use crate::Spanned;
 use std::{collections::BTreeSet, sync::Arc};
 
 pub(super) type Constants = BTreeMap<String, u32>;
+// Absence uses the declaration. A present None is an explicit `_`.
+pub(super) type Overrides = BTreeMap<String, Option<u32>>;
 const MAX_SCHEDULES: usize = 32;
 
 #[derive(Clone, Debug, Default)]
 pub struct Declaration {
   pub(crate) options: Options,
-  pub(crate) parameters: Vec<(Ident, u32)>,
+  pub(crate) parameters: Vec<(Ident, Option<u32>)>,
   pub(crate) candidates: Vec<Spanned<Vec<u32>>>,
+}
+
+impl Declaration {
+  // A complete default tuple comes first. Otherwise every choice must
+  // be listed, including the one used on backends without profiling.
+  fn validate_choices(&self) -> Result<Option<Vec<u32>>> {
+    if self.candidates.is_empty()
+      && let Some((missing, _)) = self.parameters.iter().find(|(_, size)| size.is_none())
+    {
+      return Err(
+        missing
+          .span
+          .error(format!(
+            "tile constant `{}` needs a default or a `tune` list",
+            missing.value
+          ))
+          .help(
+            "Give the size a default or list complete schedules in `#[kernel(tile, tune: [...])]`.",
+          ),
+      );
+    }
+    let default: Option<Vec<_>> = self.parameters.iter().map(|(_, size)| *size).collect();
+    let mut seen = BTreeSet::new();
+    if let Some(values) = default.as_deref() {
+      seen.insert(values);
+    }
+    for args in &self.candidates {
+      if self.parameters.is_empty() {
+        return Err(args.span.error("`tune` requires tile constant parameters"));
+      }
+      if args.value.len() != self.parameters.len() {
+        return Err(args.span.error(format!(
+          "expected {} tile sizes in declaration order, found {}",
+          self.parameters.len(),
+          args.value.len()
+        )));
+      }
+      if !seen.insert(args.value.as_slice()) {
+        let error = args.span.error("duplicate tuning schedule");
+        return Err(if default.as_ref() == Some(&args.value) {
+          error.help("The default schedule is already included.")
+        } else {
+          error
+        });
+      }
+      if seen.len() > MAX_SCHEDULES {
+        return Err(args.span.error(format!(
+          "tuning allows at most {MAX_SCHEDULES} schedules including any default"
+        )));
+      }
+    }
+    Ok(default)
+  }
+
+  fn bindings(&self, overrides: &Overrides) -> Constants {
+    self
+      .parameters
+      .iter()
+      .filter_map(|(name, default)| {
+        let size = overrides.get(&name.value).unwrap_or(default);
+        size.map(|n| (name.value.clone(), n))
+      })
+      .collect()
+  }
+}
+
+// Only the selected schedules are emitted. Keep every checked choice
+// available to the compiler for callers that reopen a default with `_`.
+#[derive(Debug)]
+struct Template {
+  item: Item,
+  choices: Vec<Configuration>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -19,7 +93,7 @@ pub(super) struct Variant {
   #[serde(skip)]
   pub span: Span,
   #[serde(skip)]
-  template: Option<Arc<Item>>,
+  template: Option<Arc<Template>>,
   #[serde(flatten)]
   base: Configuration,
   #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -93,39 +167,30 @@ impl Variant {
   pub fn check(item: &Item, signature: &Signature) -> Result<(Layout, Self)> {
     let declaration = item.tile().unwrap();
     let names = &signature.const_parameters;
-    let defaults: Vec<_> = declaration.parameters.iter().map(|(_, n)| *n).collect();
-    let bind = |values: &[u32]| names.iter().cloned().zip(values.iter().copied()).collect();
-    // The CUDA comparison includes the base schedule. A fixed generic
-    // fallback can still be used exclusively on a CPU or NPU.
+    let default = declaration.validate_choices()?;
+    let mut tuples = declaration.candidates.iter();
+    let first = default
+      .as_deref()
+      .unwrap_or_else(|| &tuples.next().expect("validated tuning choices").value);
+    // Check all choices, including those reached only through an explicit `_`.
     let target = (!declaration.candidates.is_empty()).then_some(Framework::Cuda);
-    let (layout, base) = Configuration::check(item, signature, bind(&defaults), target)?;
-    let mut candidates = Vec::new();
-    let mut seen = BTreeSet::from([defaults.as_slice()]);
-    for args in &declaration.candidates {
-      if names.is_empty() {
-        return Err(args.span.error("`tune` requires tile constant parameters"));
-      }
-      if args.value.len() != names.len() {
-        return Err(args.span.error(format!(
-          "expected {} tile sizes in declaration order, found {}",
-          names.len(),
-          args.value.len()
-        )));
-      }
-      if !seen.insert(&args.value) {
-        return Err(
-          args
-            .span
-            .error("duplicate tuning schedule")
-            .help("The default schedule is already included."),
-        );
-      }
-      if seen.len() > MAX_SCHEDULES {
-        return Err(args.span.error(format!(
-          "tuning allows at most {MAX_SCHEDULES} schedules including the default"
-        )));
-      }
-      candidates.push(Configuration::alternative(
+    let bind = |values: &[u32]| names.iter().cloned().zip(values.iter().copied()).collect();
+    let (layout, base) = Configuration::check(item, signature, bind(first), target)?;
+    let span = item.name.span;
+    if names.is_empty() {
+      return Ok((
+        layout,
+        Self {
+          span,
+          template: None,
+          base,
+          candidates: vec![],
+        },
+      ));
+    }
+    let mut choices = vec![base];
+    for args in tuples {
+      choices.push(Configuration::alternative(
         item,
         signature,
         &layout,
@@ -134,40 +199,84 @@ impl Variant {
         target,
       )?);
     }
-    Ok((
-      layout,
-      Self {
-        span: item.name.span,
-        template: (!names.is_empty()).then(|| Arc::new(item.clone())),
-        base,
-        candidates,
-      },
-    ))
+    let defaults = declaration.bindings(&Overrides::new());
+    let template = Arc::new(Template {
+      item: item.clone(),
+      choices,
+    });
+    let mut ordinary = Self::matching(&template, &defaults, span)?;
+    ordinary.template = Some(template);
+    Ok((layout, ordinary))
   }
 
-  pub(super) fn fixed(
+  fn matching(template: &Template, bindings: &Constants, span: Span) -> Result<Self> {
+    let mut matches = template.choices.iter().filter(|config| {
+      bindings
+        .iter()
+        .all(|(name, n)| config.constants[name] == *n)
+    });
+    let Some(base) = matches.next() else {
+      let name = &template.item.name.value;
+      let pinned = bindings
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+      return Err(
+        span
+          .error(format!("no tuning schedule for `{name}` matches {pinned}"))
+          .help("Provide a matching tuple or specify all remaining tile sizes."),
+      );
+    };
+    Ok(Self {
+      span: template.item.name.span,
+      template: None,
+      base: base.clone(),
+      candidates: matches.cloned().collect(),
+    })
+  }
+
+  pub(super) fn defaults(&self) -> BTreeMap<&str, Option<u32>> {
+    self
+      .template
+      .iter()
+      .flat_map(|template| &template.item.tile().unwrap().parameters)
+      .map(|(name, default)| (name.value.as_str(), *default))
+      .collect()
+  }
+
+  fn declaration(&self) -> &Declaration {
+    self
+      .template
+      .as_ref()
+      .expect("parameterized kernel")
+      .item
+      .tile()
+      .unwrap()
+  }
+
+  pub(super) fn specialize(
     &self,
     signature: &Signature,
     layout: &Layout,
-    values: &Constants,
+    values: &Overrides,
     span: Span,
     target: Option<Framework>,
   ) -> Result<Self> {
-    let mut constants = self.base.constants.clone();
-    constants.extend(values.clone());
-    let base = match std::iter::once(&self.base)
-      .chain(&self.candidates)
+    let template = self.template.as_ref().expect("parameterized kernel");
+    let constants = self.declaration().bindings(values);
+    if constants.len() < signature.const_parameters.len() {
+      return Self::matching(template, &constants, span);
+    }
+    let base = match template
+      .choices
+      .iter()
       .find(|config| target.is_none() && config.constants == constants)
     {
       Some(config) => config.clone(),
-      None => Configuration::alternative(
-        self.template.as_ref().expect("parameterized kernel"),
-        signature,
-        layout,
-        constants,
-        span,
-        target,
-      )?,
+      None => {
+        Configuration::alternative(&template.item, signature, layout, constants, span, target)?
+      }
     };
     Ok(Self {
       span: self.span,
@@ -179,12 +288,12 @@ impl Variant {
 }
 
 impl Kernel {
-  fn fixed(&self, values: &Constants, span: Span) -> Result<Self> {
+  fn with_arguments(&self, values: &Overrides, span: Span) -> Result<Self> {
     let mut variants = BTreeMap::new();
     for (key, variant) in &self.variants {
       variants.insert(
         *key,
-        variant.fixed(&self.signature, &self.layout, values, span, None)?,
+        variant.specialize(&self.signature, &self.layout, values, span, None)?,
       );
     }
     Ok(Self {
@@ -196,7 +305,7 @@ impl Kernel {
     })
   }
 
-  pub(crate) fn arguments(&self, args: &[Type]) -> Result<Box<[u32]>> {
+  pub(crate) fn arguments(&self, args: &[Type]) -> Result<Box<[Option<u32>]>> {
     let names = &self.signature.const_parameters;
     if names.is_empty() {
       return Err(args[0].span.error(format!(
@@ -214,21 +323,24 @@ impl Kernel {
     }
     let mut sizes = Vec::with_capacity(args.len());
     for (arg, name) in args.iter().zip(names) {
-      let TypeKind::Const(size) = arg.value else {
-        return Err(arg.span.error(format!(
-          "expected a positive `i32` tile size literal for `{name}`"
-        )));
-      };
-      sizes.push(size);
+      sizes.push(match &arg.value {
+        TypeKind::Const(size) => Some(*size),
+        TypeKind::Named(name, args) if name == "_" && args.is_empty() => None,
+        _ => {
+          return Err(arg.span.error(format!(
+            "expected a positive `i32` tile size literal or `_` for `{name}`"
+          )));
+        }
+      });
     }
-    // Share the adapter for equivalent prefixes. Keep one argument even
-    // when all sizes are defaults, since an explicit call disables tuning.
-    while sizes.len() > 1 {
+    // A size equal to the declared default (or `_` with no default)
+    // binds exactly as omission does, provided every target agrees.
+    while let Some(&size) = sizes.last() {
       let last = sizes.len() - 1;
       if self
         .variants
         .values()
-        .any(|v| v.base.constants[&names[last]] != sizes[last])
+        .any(|v| v.declaration().parameters[last].1 != size)
       {
         break;
       }
@@ -241,7 +353,7 @@ impl Kernel {
     &self,
     source: &Item,
     runtime: Span,
-    values: &[u32],
+    values: &[Option<u32>],
     span: Span,
   ) -> Result<Block> {
     let constants = self
@@ -251,7 +363,7 @@ impl Kernel {
       .cloned()
       .zip(values.iter().copied())
       .collect();
-    let plan = self.fixed(&constants, span)?;
+    let plan = self.with_arguments(&constants, span)?;
     let ItemKind::Function { params, body, .. } = &source.kind else {
       unreachable!()
     };
@@ -269,18 +381,25 @@ impl Kernel {
     if constants.is_empty() {
       return self.select(framework, device);
     }
-    let mut values = Constants::new();
+    let mut values = Overrides::new();
     for arg in constants {
       let (name, size) = arg.split_once('=').ok_or("expected --const NAME=SIZE")?;
       if !self.signature.const_parameters.iter().any(|n| n == name) {
         return Err(format!("unknown tile constant `{name}`"));
       }
-      let n = size
-        .parse::<i32>()
-        .ok()
-        .filter(|n| *n > 0)
-        .ok_or_else(|| format!("expected a positive `i32` size for `{name}`"))?;
-      if values.insert(name.to_owned(), n as u32).is_some() {
+      let n = if size == "_" {
+        None
+      } else {
+        Some(
+          size
+            .parse::<i32>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("expected a positive `i32` size for `{name}` or `_`"))?
+            as u32,
+        )
+      };
+      if values.insert(name.to_owned(), n).is_some() {
         return Err(format!("duplicate tile constant `{name}`"));
       }
     }

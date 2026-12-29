@@ -218,53 +218,77 @@ For example, an input with 33 rows needs two blocks of 32 rows or one
 block of 64 rows. Both schedules write exactly 33 rows.
 
 ```rust
-let auto = matmul(a, b);
-let fixed = matmul::<64, 64, 32>(a, b);
-let same = matmul::<64>(a, b);
+let standard = matmul(a, b);            // 32 × 64 × 32
+let fixed = matmul::<64>(a, b);         // 64 × 64 × 32
+let same = matmul::<64, 64, 32>(a, b); // Same fixed schedule
+let tuned = matmul::<_>(a, b);          // Compare 32 and 64 rows on CUDA
 ```
 
-Declare each size as `const NAME: i32 = N`. Supply positive integer
-literals. A fixed call supplies sizes in declaration order and uses
-the remaining defaults. Even `matmul::<32>(a, b)` fixes the schedule.
-The tensor arguments and Python signature stay the same.
+**Omitting a size uses its declared default.** An ordinary call to this
+matrix product always uses 32 rows, including when called from Python.
+The `tune` list describes available choices. A fully specified schedule
+never starts a timer.
 
-- For a fixed default, use `#[kernel(tile)]`. Constants work in block
-  sizes, copy offsets, loop counts, pipeline stages and launch thread counts.
-  A row kernel can parameterize `threads` while its width comes from
-  the last axis of the input.
-- To compare schedules on CUDA, set `tune` to a list of additional
-  complete tuples. The defaults count as the first choice. The example
-  compares `(32, 64, 32)` with `(64, 64, 32)`. Supply at most 31 extra
-  choices. Each must implement the same computation for every input.
+Write positive integer literals in declaration order to fix sizes. An
+explicit `_` asks Goo to choose that position. For example, `matmul::<_>`
+leaves the row count open and keeps the column and inner sizes at 64
+and 32. Constants can control block sizes, copy offsets, loop counts,
+pipeline stages and launch thread counts. A row kernel can parameterize
+`threads` while its width comes from the last axis of the input.
+
+#### Automatic sizes
+
+To let `matmul(a, b)` choose a row size, omit the default for `BM` and
+list both complete tuples. Keep the same body.
+
+```rust
+#[kernel(tile, tune: [(32, 64, 32), (64, 64, 32)])]
+pub fn matmul<
+  const BM: i32,
+  const BN: i32 = 64,
+  const BK: i32 = 32,
+>(a: Tensor, b: Tensor) -> Tensor {
+```
+
 - Goo selects the [target implementation](#override-a-target) first.
-  It may set its own defaults and choices using the same parameter
-  names in the same order. CPU and CANN use the selected defaults.
+  Each implementation declares the same constant names in the same
+  order and can supply its own defaults and choices.
+- Each omitted size with no default is automatic. A complete set of
+  defaults supplies the first choice implicitly. Include at most 32
+  distinct choices in total. Each must compute the same result.
+- Goo keeps tuples matching every fixed size. Zero matches give a
+  compile-time error. One match runs directly. CPU and CANN use the
+  first match. A fully fixed call can also specify a schedule outside
+  the list.
 
-On a CUDA cache miss, Goo compiles each choice, compares its outputs
-with the default on the first input using `torch.testing.assert_close`
-with matching NaNs, then times warmed calls with CUDA events on the
-current stream. The lowest median wins. A failed check or launch
-propagates to the caller. A single comparison cannot prove equivalence
-for all inputs.
+For multiple matches on CUDA, Goo compiles each choice and compares
+its outputs with the first match using `torch.testing.assert_close` with
+matching NaNs. It times warmed calls with CUDA events on the current
+stream. The lowest median wins. A failed check or launch propagates to
+the caller. Checking the first input cannot prove equivalence for all
+inputs.
 
-The first call can take seconds and synchronizes the stream. The module
-caches the winner for that device, shape, dtype, layout, alignment and
-flags. A new shape or an evicted entry can trigger another measurement.
-Warm up the same input shape and layout before CUDA graph capture. To skip
-profiling entirely, specify the constants on the call.
+Profiling can take seconds including compilation and synchronizes the
+stream. The module caches the winner for that device, shape, dtype,
+layout, alignment and flags. A new shape or an evicted entry can trigger
+another measurement. Warm up the same input shape and layout before CUDA
+graph capture.
 
-Inspect the choices, then pin a block height without changing the
-matrix dimensions. Both commands run without Python or a GPU.
+Inspect the [example](../examples/transformer_kernels/src/matrix.goo)
+with its declared defaults, an automatic block height and a fixed
+override. These commands run without Python or a GPU.
 
 ```sh
 goo tile examples/transformer_kernels --kernel matmul --dim m=33
+goo tile examples/transformer_kernels --kernel matmul --dim m=33 --const BM=_
 goo tile examples/transformer_kernels --kernel matmul --dim m=33 --const BM=64
 ```
 
-In the first plan, look for `implementation.constants` and
-`implementation.candidates`. The second shows a single schedule with
-`grid[1].step` set to 64. Inspection never measures candidates.
-Use `--emit tir` or `--emit source` to lower the selected schedule.
+`const_defaults` shows the declared sizes, with `null` for any missing
+default. `implementation.constants` shows the first selected tuple.
+Only the second command includes `implementation.candidates`. Inspection
+never profiles. Use `--emit tir` or `--emit source` to lower the first
+selected schedule.
 
 ### Stream a sequence
 

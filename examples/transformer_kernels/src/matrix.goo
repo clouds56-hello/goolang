@@ -20,7 +20,8 @@ pub fn add(a: Tensor, b: Tensor) -> Tensor {
 }
 
 // A [m, k] times B [k, n]. Stage the next inputs while the block
-// accumulates a single output tile.
+// accumulates a single output tile. Plain calls use 32 rows.
+// Use matmul::<_>(a, b) to compare 32 and 64 rows on CUDA.
 #[kernel(tile, tune: [(64, 64, 32)])]
 pub fn matmul<
   const BM: i32 = 32,

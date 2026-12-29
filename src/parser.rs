@@ -519,31 +519,32 @@ impl<'s> Parser<'s> {
 
   // In expression position `::<` is unambiguous even when the name
   // resolves to a declaration in a different file.
-  fn type_arguments(&mut self) -> Result<Vec<Type>> {
+  fn explicit_arguments(
+    &mut self,
+    parse: impl FnMut(&mut Self) -> Result<Type>,
+  ) -> Result<Vec<Type>> {
     if self.text() == "::" && self.tokens[self.pos + 1].value.text() == "<" {
       self.pos += 1;
       if self.tokens[self.pos + 1].value.text().starts_with('>') {
         return Err(self.span().error("expected at least one type argument"));
       }
-      self.angle_list(Self::ty)
+      self.angle_list(parse)
     } else {
       Ok(Vec::new())
     }
   }
 
+  fn type_arguments(&mut self) -> Result<Vec<Type>> {
+    self.explicit_arguments(Self::ty)
+  }
+
   fn specialization_arguments(&mut self) -> Result<Vec<Type>> {
-    if self.text() == "::"
-      && self.tokens[self.pos + 1].value.text() == "<"
-      && matches!(
-        self.tokens[self.pos + 2].value,
-        Token::Int(_) | Token::Text("-")
-      )
-    {
-      self.pos += 1;
-      self.angle_list(|p| Ok(p.span().at(TypeKind::Const(p.tile_size()?))))
-    } else {
-      self.type_arguments()
-    }
+    // Parse each slot separately so `::<_, 64>` and `::<64, _>` both
+    // reach lexical resolution. Only a tile kernel consumes sizes.
+    self.explicit_arguments(|p| match p.token() {
+      Token::Int(_) | Token::Text("-") => Ok(p.span().at(TypeKind::Const(p.tile_size()?))),
+      _ => p.ty(),
+    })
   }
 
   fn parameter_name(&mut self) -> Result<Ident> {

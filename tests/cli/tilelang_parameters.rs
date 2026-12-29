@@ -18,6 +18,7 @@ fn inspection_distinguishes_schedule_constants_from_tensor_extents() {
   write(root, "ops.goo", MATRIX);
   let plan = preview(root, &["--kernel", "matmul", "--dim", "m=73"]);
   assert_eq!(plan["const_parameters"], json!(["BM", "BN", "BK"]));
+  assert_eq!(plan["const_defaults"], json!({"BM":32, "BN":64, "BK":32}));
   assert_eq!(
     plan["parameters"],
     json!([["a", "tensor"], ["b", "tensor"]])
@@ -26,7 +27,13 @@ fn inspection_distinguishes_schedule_constants_from_tensor_extents() {
   assert_eq!(base["constants"], json!({"BM":32,"BN":64,"BK":32}));
   assert_eq!(base["grid"][1]["step"], 32);
   assert_eq!(base["scratch"][2]["shape"], json!([32, 64]));
-  let candidate = &base["candidates"][0];
+  assert!(base.get("candidates").is_none());
+  let auto = preview(
+    root,
+    &["--kernel", "matmul", "--dim", "m=73", "--const", "BM=_"],
+  );
+  assert_eq!(auto["implementation"]["constants"], base["constants"]);
+  let candidate = &auto["implementation"]["candidates"][0];
   assert_eq!(candidate["constants"], json!({"BM":64,"BN":64,"BK":32}));
   assert_eq!(candidate["grid"][1]["step"], 64);
   assert_eq!(candidate["scratch"][2]["shape"], json!([64, 64]));
@@ -78,11 +85,105 @@ fn inspection_distinguishes_schedule_constants_from_tensor_extents() {
 }
 
 #[test]
+fn only_automatic_positions_vary_across_complete_tuples() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let matrix = MATRIX
+    .replace("const BM: i32 = 32", "const BM: i32")
+    .replace(
+      "[(64, 64, 32)]",
+      "[(64, 128, 32), (32, 64, 32), (64, 64, 32), (32, 128, 16)]",
+    );
+  let host = r#"
+use python::torch::Tensor;
+pub fn by_rows(a: Tensor, b: Tensor) -> Tensor { matmul::<_, 128, 32>(a, b) }
+pub fn by_cols(a: Tensor, b: Tensor) -> Tensor { matmul::<64, _>(a, b) }
+pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<96>(a, b) }
+"#;
+  write(root, "ops.goo", &format!("{host}\n{matrix}"));
+  let ordinary = preview(root, &["--kernel", "matmul"]);
+  assert_eq!(
+    ordinary["const_defaults"],
+    json!({"BM":null, "BN":64, "BK":32})
+  );
+  let imp = &ordinary["implementation"];
+  // BM has no default, BN and BK do. Skip the first listed tuple
+  // because it would change BN, even on a backend without timing.
+  assert_eq!(imp["constants"], json!({"BM":32,"BN":64,"BK":32}));
+  assert_eq!(imp["candidates"].as_array().unwrap().len(), 1);
+  assert_eq!(
+    imp["candidates"][0]["constants"],
+    json!({"BM":64,"BN":64,"BK":32})
+  );
+  let by_rows = preview(root, &["--kernel", "matmul", "--const", "BN=128"]);
+  let by_cols = preview(
+    root,
+    &["--kernel", "matmul", "--const", "BM=64", "--const", "BN=_"],
+  );
+  assert_eq!(
+    by_rows["implementation"]["constants"],
+    json!({"BM":64,"BN":128,"BK":32})
+  );
+  assert!(by_rows["implementation"].get("candidates").is_none());
+  assert_eq!(
+    by_cols["implementation"]["constants"],
+    json!({"BM":64,"BN":128,"BK":32})
+  );
+  assert_eq!(
+    by_cols["implementation"]["candidates"][0]["constants"],
+    json!({"BM":64,"BN":64,"BK":32})
+  );
+  let fixed = preview(root, &["--kernel", "matmul", "--const", "BM=96"]);
+  assert_eq!(
+    fixed["implementation"]["constants"],
+    json!({"BM":96,"BN":64,"BK":32})
+  );
+  assert!(fixed["implementation"].get("candidates").is_none());
+
+  // The exact same schedules must reach the Goo adapter, with no
+  // fallback to the default if an automatic selection has no match.
+  let ir: Value = serde_json::from_str(&success(root, &["ir", "ops.goo"])).unwrap();
+  let plans = ir["functions"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .filter(|f| f["name"].as_str().unwrap().starts_with("matmul$tile_"))
+    .map(|f| {
+      let spec = f["body"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|op| op["Set"][1]["Str"].as_str())
+        .unwrap();
+      serde_json::from_str::<Value>(spec).unwrap()["variants"]["default"].take()
+    })
+    .collect::<Vec<_>>();
+  assert_eq!(plans.len(), 3);
+  for plan in [by_rows, by_cols, fixed] {
+    assert!(plans.contains(&plan["implementation"]));
+  }
+  fails(
+    root,
+    &["tile", "ops.goo", "--kernel", "matmul", "--const", "BN=256"],
+    "no tuning schedule",
+  );
+  rejected(
+    &format!("{}\n{matrix}", host.replace("_, 128, 32", "_, 256, 32")),
+    "no tuning schedule",
+  );
+  rejected(
+    &matrix.replace("const BN: i32 = 64", "const BN: i32 = 256"),
+    "no tuning schedule",
+  );
+}
+
+#[test]
 fn device_then_framework_then_default_selects_the_candidates() {
   let dir = tempdir().unwrap();
   let root = dir.path();
   let cuda = row(r#", framework: "cuda", tune: [(128,), (512,)]"#, 256);
-  let device = row(r#", tune: [(256,)], device: "b200""#, 512);
+  let device = row(r#", tune: [(512,), (256,)], device: "b200""#, 512)
+    .replace("THREADS: i32 = 512", "THREADS: i32");
   let default = row("", 64);
   write(root, "ops.goo", &[cuda, device, default].join("\n"));
   let plan = preview(root, &["--device", "b200"]);
@@ -91,6 +192,10 @@ fn device_then_framework_then_default_selects_the_candidates() {
   assert_eq!(imp["candidates"].as_array().unwrap().len(), 1);
   assert_eq!(imp["candidates"][0]["threads"], 256);
   let plan = preview(root, &["--device", "b100"]);
+  let imp = &plan["implementation"];
+  assert_eq!(imp["threads"], 256);
+  assert!(imp.get("candidates").is_none());
+  let plan = preview(root, &["--device", "b100", "--const", "THREADS=_"]);
   let imp = &plan["implementation"];
   assert_eq!(imp["threads"], 256);
   assert_eq!(imp["candidates"].as_array().unwrap().len(), 2);
@@ -148,7 +253,8 @@ pub fn another(a: Tensor, b: Tensor) -> Tensor { a.products::matmul::<32, 128, 1
     .iter()
     .filter(|f| f["name"].as_str().unwrap().contains("$tile_"))
     .collect();
-  assert_eq!(fixed.len(), 3);
+  // Explicitly spelling a declared default reuses the ordinary adapter.
+  assert_eq!(fixed.len(), 2);
   let mut shapes = Vec::new();
   for host in fixed {
     assert_eq!(host["public"], false);
@@ -165,11 +271,7 @@ pub fn another(a: Tensor, b: Tensor) -> Tensor { a.products::matmul::<32, 128, 1
     let buffers = &schedule["scratch"];
     shapes.push(json!([buffers[0]["shape"], buffers[1]["shape"]]));
   }
-  for shape in [
-    json!([[32, 32], [32, 64]]),
-    json!([[64, 32], [32, 64]]),
-    json!([[32, 16], [16, 128]]),
-  ] {
+  for shape in [json!([[64, 32], [32, 64]]), json!([[32, 16], [16, 128]])] {
     assert!(shapes.contains(&shape), "{shapes:?}");
   }
   // A device override can give BN a different default. The full
@@ -188,7 +290,7 @@ pub fn another(a: Tensor, b: Tensor) -> Tensor { a.products::matmul::<32, 128, 1
     .iter()
     .filter(|f| f["name"].as_str().unwrap().contains("$tile_"))
     .count();
-  assert_eq!(fixed, 4);
+  assert_eq!(fixed, 3);
   write(
     root,
     "src/host.goo",
@@ -311,15 +413,18 @@ fn checked_tuning_reuses_the_winner_and_fixed_calls_bypass_it() {
   let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".into());
   let source = [
     "use python::torch::Tensor;",
-    &row(", tune: [(256,)]", 128),
+    &row(", tune: [(128,), (256,)]", 128).replace("THREADS: i32 = 128", "THREADS: i32"),
     MATRIX,
     r#"
 pub fn fixed(x: Tensor) -> Tensor { step::<128>(x) }
+pub fn automatic(x: Tensor) -> Tensor { step::<_>(x) }
 pub fn reference(x: Tensor) -> Tensor {
   let f = step::<128>;
   f(x)
 }
 pub fn explicit(a: Tensor, b: Tensor) -> Tensor { a.::matmul::<64>(b) }
+pub fn default_sizes(a: Tensor, b: Tensor) -> Tensor { matmul::<32, 64, 32>(a, b) }
+pub fn measured(a: Tensor, b: Tensor) -> Tensor { a.::matmul::<_>(b) }
 "#,
   ]
   .join("\n");

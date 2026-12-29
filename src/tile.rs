@@ -45,7 +45,7 @@ pub(super) struct Inspect {
   /// Set a named physical dimension, for example --dim m=65 --dim n=128.
   #[arg(long, value_name = "NAME=SIZE")]
   dim: Vec<String>,
-  /// Fix a compile-time tile constant, for example --const BM=64.
+  /// Choose a tile size with --const BM=64 or inspect automatic choices with --const BM=_.
   #[arg(long = "const", value_name = "NAME=SIZE")]
   constants: Vec<String>,
   /// Specialize a boolean kernel parameter to true. Other flags default to false.

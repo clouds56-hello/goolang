@@ -39,18 +39,25 @@ fn main() {
 }
 ```
 
-Expect `True`. On CPU this compares blocks of 64 and 128 elements.
-With `torch::randn(513, device: "cuda")` the first call measures both
-and caches the winner. Write `#[kernel(tile)]`
-to keep every ordinary call on the declared default. A call such as
-`duplicate::<0>(x)` fails during checking. Use a positive literal even
-when a particular input has fewer elements than a whole block.
+Expect `True`. The ordinary call uses 64 elements per block on every
+device. The second call fixes 128. To compare the two schedules on CUDA,
+use `duplicate::<_>(x)`. A call such as `duplicate::<0>(x)` fails during
+checking.
+
+To request automatic selection on every ordinary call, replace the
+attribute and signature above with these lines. Both sizes are written
+out because there is no longer a default.
+
+```rust
+#[kernel(tile, tune: [(64,), (128,)])]
+fn duplicate<const SIZE: i32>(x: Tensor) -> Tensor {
+```
 
 ## Rules
 
-- A tile function can declare an ordered list of `const NAME: i32 = N`
-  parameters. Names must be distinct from each other and value parameters.
-  Defaults, explicit arguments and candidates are positive integer literals
+- A tile function can declare an ordered list of `const NAME: i32`
+  parameters, each with an optional `= N`. Names must be distinct from
+  each other and value parameters. Sizes are positive integer literals
   through 2147483647. Keep ordinary type parameters, value defaults and
   `where` clauses out of tile kernels.
 - Constants are in scope throughout the schedule. They can set the launch
@@ -62,22 +69,28 @@ when a particular input has fewer elements than a whole block.
   ordered constant names. They may choose different defaults and tuning
   lists. Select the exact device before the framework and then the
   fallback. Only that implementation contributes candidates.
-- Explicit `::<N, ...>` arguments bind a prefix in declaration order and
-  fill the rest from each implementation's defaults. This fixes the
-  schedule even when all arguments equal the defaults. Use the ordinary
-  lexical lookup and call rules. The specialized function takes the same
-  value arguments. Constants add no host or device arguments.
-- `tune` lists additional complete tuples in declaration order. Check the
-  default and every candidate even on machines without a GPU. Require
-  distinct configurations and at most 32 including the default. Report
+- Explicit `::<N, ...>` arguments bind a prefix in declaration order.
+  A literal fixes that size. An explicit `_` requests automatic selection
+  for that position. Each omitted position takes its declared default,
+  or requests automatic selection if it has none. A completely bound
+  call always uses a single schedule, including a choice outside the
+  tuning list. Ordinary lexical lookup and call rules apply. Constants
+  add no host or device arguments.
+- `tune` lists complete tuples in declaration order. A complete set of
+  defaults contributes the first tuple implicitly. If any position is
+  automatic, retain only tuples matching all fixed sizes. Require a
+  matching tuple for the ordinary call and for every specialization
+  requesting automatic selection. One match requires no measurement.
+  Check every tuple even on machines without a GPU. Require distinct
+  configurations and at most 32 including any implicit tuple. Report
   invalid schedules at compile time. When checking CUDA tuning choices,
   a CUDA-specific implementation or a pinned CUDA preview, check fixed
   GEMM sizes against the warp count and axis alignment. A generic fixed
   call can run on CPU, so the actual backend checks any remaining
   hardware requirements. No Cartesian product is implicit.
 - A tuning declaration promises equivalent results for every valid input.
-  On a CUDA cache miss outside graph capture, compile the schedules and
-  compare every candidate's outputs with the default on that input using
+  With multiple matches on a CUDA cache miss outside graph capture,
+  compile them and compare each output with the first schedule's using
   PyTorch's dtype tolerances and matching NaNs. This check can detect a
   mistake, though it cannot prove equivalence on later inputs. Time warmed
   calls with CUDA events on the current stream. Choose the lowest median
@@ -86,11 +99,12 @@ when a particular input has fewer elements than a whole block.
 - Reuse the module's bounded specialization cache including the plan,
   device, dtype, extents, alignment and, for physical grids, flags and
   strides. Eviction may lead to new measurements. CPU and CANN use the
-  selected defaults. Explicit choices bypass timing everywhere. Standalone
+  first matching tuple. Fully fixed calls bypass timing everywhere. Standalone
   Wasm and native functions retain the existing tensor boundary rules.
-- `goo tile` shows the selected defaults and candidate schedules without
-  profiling. `--const NAME=SIZE` fixes a value for inspection, separately
-  from runtime input dimensions supplied with `--dim`.
+- `goo tile` reports declared defaults, the first matching configuration
+  and any additional matches without profiling. `--const NAME=SIZE` fixes
+  a size and `--const NAME=_` requests automatic selection. Set runtime
+  dimensions separately with `--dim`.
 
 ## Alternatives and costs
 
@@ -103,8 +117,10 @@ graph warmup and short jobs.
 
 ## Compatibility
 
-Existing tile declarations, calls and Python signatures keep their meaning.
-This extends expression specialization only for tile functions. General
+Fully defaulted kernels with a `tune` list now use those defaults on
+ordinary calls. Use `_` on a Goo call to request selection, or omit a
+declaration default and list the complete choices to make ordinary
+calls automatic. Python signatures stay unchanged. General
 constant generics and dynamic tensor dimensions in type signatures remain
 separate designs.
 
@@ -122,12 +138,13 @@ on additional accelerators. Neither is required for per-module selection.
 
 ## Decision and evidence
 
-The local discussion favored explicit constants for experiments and
-shape-dependent selection for repeated calls. Retain fixed execution by
-default and make the extra first-call work opt-in.
+An earlier implementation started profiling whenever a kernel declared
+`tune`. In review the maintainer pointed out that this made ordinary
+calls ignore their declared defaults. The revised rule makes defaults
+predictable and lets authors reserve automatic selection for open sizes.
 
 The [matrix example](../examples/transformer_kernels/src/matrix.goo)
-uses the same body for both schedules. On an RTX 3080 Ti, a local FP16
+uses the same body for both schedules. When tuning on an RTX 3080 Ti, a local FP16
 run chose 32 rows for a 32×4096 by 4096×4096 product and 64 rows for
 square products of order 2048 and 4096. These choices describe one
 measurement. The implementation contains no device-specific size table.

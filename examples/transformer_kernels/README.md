@@ -29,13 +29,15 @@ FlashAttention forward and dQ, dK, dV matched PyTorch on cpu
 
 ### Select a matrix schedule
 
-The [matrix product](src/matrix.goo) declares three constants. On CUDA
-`matmul(x, w)` measures 32×64×32 and 64×64×32 tiles on a new input
-shape and caches the faster schedule. On CPU it uses 32×64×32.
-`matmul::<64>(x, w)` fixes 64 rows with the default column and inner
-sizes on either device. The host checks both calls against PyTorch.
-See [tile sizes](../../docs/tilelang.md#choose-tile-sizes) for the
-first-call cost and the checks on candidates.
+The [matrix product](src/matrix.goo) declares three defaults.
+`matmul(x, w)` uses 32×64×32 tiles. `matmul::<64>(x, w)` fixes
+64 rows and keeps the remaining defaults. Neither call profiles.
+The host checks both results against PyTorch.
+
+Use `matmul::<_>(x, w)` to compare both row sizes on CUDA and cache
+the faster schedule. To make that choice automatic for ordinary calls,
+declare `BM` without a default and list both tuples as shown in the
+[tile size guide](../../docs/tilelang.md#automatic-sizes).
 
 ## What was ported
 
@@ -126,7 +128,7 @@ Use FP32, FP16 or BF16 tensors. The Sinkhorn example targets small
 FP32 matrices. CUDA can use TF32 for FP32 matrix inputs. Storage
 rounding and reduction order also affect numerical agreement.
 Available shared memory and register space limit the head width.
-Only `matmul` opts into tuning. The attention examples omit dropout,
+Only `matmul` lists tuning choices. The attention examples omit dropout,
 padding masks per batch, grouped-query attention and KV caching.
 
 The [integration tests](../../tests/fixtures/check_transformer_kernels.py)

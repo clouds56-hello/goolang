@@ -12,7 +12,7 @@ mod target;
 use crate::{Diagnostic, Source, Span, syntax::*};
 use launch::{Launch, intrinsic, plain};
 pub use parameters::Declaration;
-use parameters::{Constants, Variant};
+use parameters::{Constants, Overrides, Variant};
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 pub use target::{Device, Framework, Options};
@@ -351,14 +351,14 @@ impl Kernel {
     framework: Framework,
     device: Option<Device>,
   ) -> std::result::Result<serde_json::Value, String> {
-    self.preview(framework, device, &Constants::new())
+    self.preview(framework, device, &Overrides::new())
   }
 
   fn preview(
     &self,
     target: Framework,
     device: Option<Device>,
-    constants: &Constants,
+    constants: &Overrides,
   ) -> std::result::Result<serde_json::Value, String> {
     Options {
       framework: Some(target),
@@ -371,11 +371,11 @@ impl Kernel {
       .filter(|name| self.variants.contains_key(name))
       .or_else(|| self.variants.contains_key(framework).then_some(framework))
       .unwrap_or("default");
-    let fixed;
+    let specialized;
     let mut implementation = &self.variants[selected];
     if !constants.is_empty() {
-      fixed = implementation
-        .fixed(
+      specialized = implementation
+        .specialize(
           &self.signature,
           &self.layout,
           constants,
@@ -383,13 +383,14 @@ impl Kernel {
           Some(target),
         )
         .map_err(|e| e.message)?;
-      implementation = &fixed;
+      implementation = &specialized;
     }
     Ok(serde_json::json!({
       "name": self.name, "symbol": self.symbol, "framework": framework,
       "device": device.map(Device::name), "arch": device.map(Device::arch),
       "selected": selected, "parameters": self.signature.parameters,
       "const_parameters": self.signature.const_parameters,
+      "const_defaults": self.variants[selected].defaults(),
       "result": self.signature.result, "layout": self.layout,
       "implementation": implementation,
     }))

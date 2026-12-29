@@ -73,15 +73,16 @@ def check():
     timer.side_effect = AssertionError("unexpected timing")
     launched.clear()
     torch.testing.assert_close(ops.step(x + 1), x + 1)
-    assert len(compiled) == count and launched == [expected]
-    # Pinning the declared default bypasses tuning. A reference to
-    # the same fixed kernel must reuse its compiled function.
+    torch.testing.assert_close(ops.automatic(x), x)
+    assert len(compiled) == count and launched == [expected, expected]
+    # No default was declared. Pinning the first tuple bypasses tuning
+    # and a reference must reuse the same fixed function.
     torch.testing.assert_close(ops.fixed(x), x)
     torch.testing.assert_close(ops.reference(x), x)
     assert len(compiled) == count + 1 and launched[-2:] == [count, count]
     timer.assert_not_called()
 
-    # A different width has a separate key. On ties prefer the default.
+    # A different width has a separate key. On ties prefer the first tuple.
     timer.side_effect = [1] * 10
     y = torch.randn([3, 78], device=device)
     torch.testing.assert_close(ops.step(y), y)
@@ -89,21 +90,32 @@ def check():
     assert timer.call_count == (10 if device == "cuda" else 0)
     assert len(compiled) == count + (3 if device == "cuda" else 2)
 
-    # Block kernels share the selection logic. Changing storage
-    # alignment or pitch must not reuse a launch for another layout.
+    # All three matrix sizes have defaults. A tuning list alone must
+    # never compile extra choices or start timers on an ordinary call.
     a = torch.ones([17, 39], device=device, dtype=torch.float16)
     b = torch.ones([39, 53], device=device, dtype=torch.float16)
     for data in [a, torch.ones([17, 41], device=device, dtype=a.dtype)[:, :39]]:
       count = len(compiled)
       timer.reset_mock()
-      timer.side_effect = [1] * 10
+      timer.side_effect = AssertionError("timing a defaulted call")
+      launched.clear()
       expected = torch.full((17, 53), 39, device=device, dtype=a.dtype)
       torch.testing.assert_close(ops.matmul(data, b), expected)
+      torch.testing.assert_close(ops.default_sizes(data, b), expected)
+      assert len(compiled) == count + 1 and launched == [count, count]
+      timer.assert_not_called()
+
+      # An explicit placeholder measures both options. A changed pitch
+      # needs its own winner. The fixed call must keep using its kernel.
+      timer.side_effect = [1] * 10
+      torch.testing.assert_close(ops.measured(data, b), expected)
       assert timer.call_count == (10 if device == "cuda" else 0)
-      assert len(compiled) == count + (2 if device == "cuda" else 1)
+      assert len(compiled) == count + (3 if device == "cuda" else 2)
       launched.clear()
+      timer.side_effect = AssertionError("timing a cache hit")
+      torch.testing.assert_close(ops.measured(data, b), expected)
       torch.testing.assert_close(ops.matmul(data, b), expected)
-      assert launched == [count]
+      assert launched == [count + 1, count]
     timer.side_effect = AssertionError("unexpected timing")
     torch.testing.assert_close(ops.explicit(a, b), expected)
 

@@ -16,7 +16,7 @@ pub(in crate::check) struct Target<'a> {
 
 pub(in crate::check) struct Targets<'a> {
   pub choices: Vec<Target<'a>>,
-  pub(super) tile_sizes: Box<[u32]>,
+  pub(super) tile_sizes: Box<[Option<u32>]>,
   pub initial: Substitution,
   pub owner: Option<Owner<'a>>,
   pub infer: bool,

@@ -28,15 +28,13 @@ impl Parser<'_> {
     )
   }
 
-  pub(super) fn tile_parameter(&mut self) -> Result<(Ident, u32)> {
+  pub(super) fn tile_parameter(&mut self) -> Result<(Ident, Option<u32>)> {
     self.expect("const")?;
     let name = self.ident()?;
     self.expect(":")?;
     self.expect("i32")?;
-    if !self.eat("=") {
-      return Err(self.span().error("a tile constant needs a default size"));
-    }
-    Ok((name, self.tile_size()?))
+    let default = self.eat("=").then(|| self.tile_size()).transpose()?;
+    Ok((name, default))
   }
 
   pub(super) fn tile_options(&mut self) -> Result<crate::tilelang::Declaration> {
@@ -68,7 +66,7 @@ impl Parser<'_> {
             Ok(p.since(start).at(values))
           })?;
           if tile.candidates.is_empty() {
-            return Err(at.error("`tune` needs at least one additional schedule"));
+            return Err(at.error("`tune` needs at least one schedule"));
           }
           continue;
         }

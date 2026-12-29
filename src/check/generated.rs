@@ -34,7 +34,7 @@ pub(super) struct Generated {
   defaults: BTreeMap<(usize, usize), defaults::Initializer>,
   bound_entries: BTreeMap<usize, usize>,
   methods: BTreeMap<usize, usize>,
-  tile_functions: BTreeMap<(usize, Vec<u32>), usize>,
+  tile_functions: BTreeMap<(usize, Vec<Option<u32>>), usize>,
   // Recover a method signature when exposing its bound value to Python.
   pub(super) method_sources: BTreeMap<usize, usize>,
   prelude: BTreeMap<Adapter, usize>,
@@ -43,12 +43,12 @@ pub(super) struct Generated {
 }
 
 impl Builder<'_, '_> {
-  /// Check a fixed adapter once per declaration and explicit argument list.
+  /// Check a tile adapter once per declaration and explicit argument list.
   /// Direct calls and function references share its private function ID.
   pub(super) fn tile_specialization(
     &mut self,
     id: usize,
-    sizes: &[u32],
+    sizes: &[Option<u32>],
     span: Span,
   ) -> Result<usize> {
     if sizes.is_empty() {
@@ -69,7 +69,7 @@ impl Builder<'_, '_> {
     let fixed = b.env.functions.len() + b.generated.functions.len();
     let suffix = sizes
       .iter()
-      .map(u32::to_string)
+      .map(|size| size.map_or_else(|| "auto".to_owned(), |n| n.to_string()))
       .collect::<Vec<_>>()
       .join("_");
     b.generated.functions.push(Function {
