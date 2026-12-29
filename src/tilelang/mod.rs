@@ -340,13 +340,6 @@ fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
   Ok(())
 }
 
-pub fn check_target(program: &crate::ir::Program) -> std::result::Result<(), String> {
-  if program.tiles.is_empty() {
-    return Err("TileLang requires at least one `#[kernel(tile)]` function".into());
-  }
-  crate::python::check_target(program)
-}
-
 impl Kernel {
   /// A cross-target preview never changes the dispatch of the live module.
   pub fn select(

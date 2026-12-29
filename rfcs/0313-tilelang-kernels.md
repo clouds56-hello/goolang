@@ -49,9 +49,9 @@ fn main() {
 }
 ```
 
-`goo build energy.goo -t tilelang` creates an importable `.pyc`.
+`goo build energy.goo -t python` creates an importable `.pyc`.
 With the [runtime dependencies](../docs/tilelang.md#try-it),
-`goo run energy.goo -t tilelang` prints `two rows, 37 each`.
+`goo run energy.goo -t python` prints `two rows, 37 each`.
 
 The launch assigns one row to each block. The parallel loop writes
 all squared values to a fragment. The reduction produces one float32
@@ -168,8 +168,9 @@ results across implementations.
   Preserve each parallel loop with its index and body. Use the same
   checked program for target inspection and execution.
 2. Compile the host as ordinary Goo with a private adapter. The linked
-  IR records the checked variants. `goo build -t tilelang` requires a
-  tile declaration and emits CPython bytecode without invoking Python.
+  IR records the checked variants. `#[kernel(tile)]` selects TileLang for that
+  function. The host build uses `goo build -t python` to emit CPython
+  bytecode without invoking Python.
   The adapter builds TileLang IR directly using its
   [builder API](https://tilelang.com/autoapi/tilelang/language/eager/builder/index.html).
 3. Validate that tensors share device and dtype and have ordinary

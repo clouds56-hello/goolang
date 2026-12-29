@@ -156,7 +156,7 @@ such as `#[protocol(enter)]`.
 | Command | What it does |
 | --- | --- |
 | `goo check [path]` | Check every member and local dependency, including private functions and tests |
-| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension`, `-t ptx` or `-t tilelang` |
+| `goo build [path]` | Emit Wasm and CPython binaries to `build/` by default. Select one with `-t wasm`, `-t python`, `-t native`, `-t extension` or `-t ptx` |
 | `goo tile [path]` | Preview a [tile kernel](docs/tilelang.md) for a framework or device. Add `--emit tir` or `--emit source` to use TileLang |
 | `goo wheel [path]` | Build a [Python wheel](docs/python.md#install-a-compiled-module) containing bytecode or a local native extension |
 | `goo run [path]` | Build temporarily and call `main` on WebAssembly by default |
@@ -203,8 +203,8 @@ such as `#[protocol(enter)]`.
 | [Dataset indexes](examples/shard_paths.goo) | `goo run examples/shard_paths.goo` | Map a training shard to its cache file using [lexical paths](docs/standard_library.md#lexical-paths) |
 | [Training report](examples/training_report.goo) | `goo run examples/training_report.goo` | Use a pair of [context managers](docs/language.md#context-managers) in one header to close each tag even when a loss is missing |
 | [Gradient update](examples/trace_training.goo) | `goo run examples/trace_training.goo` | Trace a training step and [inspect the mean gradient](docs/standard_library.md#logging) before updating a weight |
-| [RMSNorm and softmax](examples/tile_ops/src/main.goo) | `goo run examples/tile_ops -t tilelang` | [Write parallel loops and reductions](docs/tilelang.md) in Goo for PyTorch tensors |
-| [Transformer kernels](examples/transformer_kernels) | `goo run examples/transformer_kernels -t tilelang` | Check tiled GEMM, SwiGLU, mHC Sinkhorn and FlashAttention forward and backward against PyTorch |
+| [RMSNorm and softmax](examples/tile_ops/src/main.goo) | `goo run examples/tile_ops -t python` | [Write parallel loops and reductions](docs/tilelang.md) in Goo for PyTorch tensors |
+| [Transformer kernels](examples/transformer_kernels) | `goo run examples/transformer_kernels -t python` | Check tiled GEMM, SwiGLU, mHC Sinkhorn and FlashAttention forward and backward against PyTorch |
 | [NumPy and Polars](examples/numpy_polars.goo) | `goo run examples/numpy_polars.goo -t python` | [Set up both libraries](docs/python.md#use-numpy-and-polars) to measure batch throughput and find the three nearest points |
 | [Fit batch times](examples/batch_fit/src/fit.goo) | `goo run examples/batch_fit -t python` | Use [checked NumPy and Polars bindings](docs/python.md#use-the-numpy-and-polars-bindings) to fit the fixed cost per batch and the cost per token |
 | [Model search](examples/model_neighbors/src/main.goo) | `goo run examples/model_neighbors -t native` | [Build the standalone array and frame packages](packages/standalone/README.md) to rank models by latency and memory without Python |

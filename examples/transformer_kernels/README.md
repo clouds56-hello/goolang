@@ -13,8 +13,8 @@ environment and a C++ compiler available, run
 
 ```sh
 export GOO_PYTHON="$(command -v python3)"
-goo run examples/transformer_kernels -t tilelang
-goo test examples/transformer_kernels -t tilelang
+goo run examples/transformer_kernels -t python
+goo test examples/transformer_kernels -t python
 ```
 
 The [host](src/main.goo) uses half precision on CUDA when available
@@ -88,7 +88,7 @@ stride. To compare `loss.backward()` with PyTorch's scaled dot product
 attention, run
 
 ```sh
-goo build examples/transformer_kernels -t tilelang
+goo build examples/transformer_kernels -t python
 PYTHONPATH=examples/transformer_kernels/build "$GOO_PYTHON" examples/transformer_kernels/autograd_example.py
 ```
 

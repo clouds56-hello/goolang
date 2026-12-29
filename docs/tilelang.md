@@ -18,7 +18,7 @@ From a checkout with [Goo on PATH](../README.md#try-it), run either
 command without installing Python, a GPU toolkit or TileLang.
 
 ```sh
-goo build examples/tile_ops -t tilelang
+goo build examples/tile_ops -t python
 goo tile examples/tile_ops --kernel rms_norm --device b200
 ```
 
@@ -34,7 +34,7 @@ version in that environment. The CPU path works without a GPU.
 ```sh
 python3 -m pip install 'tilelang==0.1.16'
 export GOO_PYTHON="$(command -v python3)"
-goo run examples/tile_ops -t tilelang
+goo run examples/tile_ops -t python
 ```
 
 Goo defaults to CPython 3.14. Match the interpreter with
@@ -46,15 +46,15 @@ requires a compatible NVIDIA driver, CUDA toolkit and PyTorch build.
 To choose the tensors the example creates, set `GOO_DEVICE`.
 
 ```sh
-GOO_DEVICE=cpu goo run examples/tile_ops -t tilelang
-GOO_DEVICE=cuda goo run examples/tile_ops -t tilelang
+GOO_DEVICE=cpu goo run examples/tile_ops -t python
+GOO_DEVICE=cuda goo run examples/tile_ops -t python
 ```
 
 Expect `RMSNorm and softmax matched PyTorch on cpu` or the corresponding
 device name. TileLang may also log compilation. `GOO_DEVICE` belongs to
 the example. A library always dispatches on the tensors it receives.
 
-Run `goo test examples/tile_ops -t tilelang` for a CPU check with large,
+Run `goo test examples/tile_ops -t python` for a CPU check with large,
 equal inputs. Subtracting the maximum keeps softmax finite and each
 output should be `1 / 37`.
 
@@ -147,7 +147,7 @@ compiled kernel.
 
 In the [matrix example](../examples/transformer_kernels/src/matrix.goo),
 the grid covers the output. Each block loads pairs of input tiles and
-accumulates their products. Try `goo run examples/transformer_kernels -t tilelang`
+accumulates their products. Try `goo run examples/transformer_kernels -t python`
 to check the result for a 33×39 matrix and a 39×51 matrix.
 
 ```rust
@@ -329,7 +329,7 @@ ambiguous public names.
 ## Call from Python
 
 ```sh
-goo build examples/tile_ops -t tilelang
+goo build examples/tile_ops -t python
 goo build examples/tile_ops -t pyi
 goo wheel examples/tile_ops
 ```
@@ -339,7 +339,7 @@ Import the bytecode with its build directory on the Python path, or
 [manifest](../examples/tile_ops/Goo.toml) lists the Python dependencies.
 Each public kernel appears once in the generated stub. All tensor
 parameters and results appear as `torch.Tensor`.
-Ordinary `-t python`, `-t extension` and Python-enabled `-t native`
+The `-t python`, `-t extension` and Python-enabled `-t native`
 hosts use the same dispatch. TileLang owns device compilation. No
 `--cuda` flag is needed for these functions.
 

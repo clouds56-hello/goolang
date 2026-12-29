@@ -15,13 +15,12 @@ same stub can describe a bytecode module or native extension.
 
 `goo run` and `goo test` use temporary files. Neither command replaces an existing build. `goo run` defaults to WebAssembly, while `goo test` defaults to Wasm and CPython. Use `-t wasm`, `-t python` or `-t native` to select one.
 
-For a package with [TileLang kernels](tilelang.md), use `-t tilelang`
-with `check`, `build`, `run` or `test`. The build emits a CPython module
-with every implementation. TileLang compiles the selected device code
-on first use. Preview one implementation without running the caller.
+`#[kernel(tile)]` selects [TileLang](tilelang.md) for one function.
+Choose `-t python` for a CPython module containing every implementation.
+TileLang compiles the selected device code on first use. Preview one implementation without running the caller.
 
 ```sh
-goo build examples/tile_ops -t tilelang
+goo build examples/tile_ops -t python
 goo tile examples/tile_ops --kernel rms_norm --device b200
 goo tile examples/tile_ops --kernel rms_norm --framework cann --emit source
 goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 --flag causal --emit tir

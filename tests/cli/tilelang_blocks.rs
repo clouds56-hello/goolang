@@ -128,13 +128,13 @@ fn attention_specializations_are_bounded_and_typed() {
     serde_json::json!(["dk", "dv"])
   );
 
-  success(root, &["check", BLOCKS, "-t", "tilelang"]);
+  success(root, &["check", BLOCKS, "-t", "python"]);
   fails(
     root,
     &["check", BLOCKS, "-t", "wasm"],
-    "Use --target tilelang",
+    "Use --target python",
   );
-  success(root, &["build", BLOCKS, "-t", "tilelang", "-o", "ops.pyc"]);
+  success(root, &["build", BLOCKS, "-t", "python", "-o", "ops.pyc"]);
   success(root, &["build", BLOCKS, "-t", "pyi", "-o", "ops.pyi"]);
   let stub = fs::read_to_string(root.join("ops.pyi")).unwrap();
   assert!(stub.contains("causal: bool,"));
@@ -142,7 +142,7 @@ fn attention_specializations_are_bounded_and_typed() {
   assert!(stub.contains("-> tuple[_torch.Tensor, _torch.Tensor, _torch.Tensor]:"));
   assert!(!stub.contains("block_launch"));
   assert_eq!(
-    success(root, &["test", BLOCKS, "-t", "tilelang", "--list"]).trim(),
+    success(root, &["test", BLOCKS, "-t", "python", "--list"]).trim(),
     "masked_rows"
   );
 }
@@ -379,7 +379,7 @@ fn run_transformer_kernels() {
   let tmp = tempdir().unwrap();
   let root = tmp.path();
   let device = std::env::var("GOO_DEVICE").unwrap_or_else(|_| "cpu".into());
-  for (target, suffix) in [("tilelang", "pyc"), ("extension", "so")] {
+  for (target, suffix) in [("python", "pyc"), ("extension", "so")] {
     if target == "extension" && std::env::var_os("GOO_TEST_NATIVE").is_none() {
       continue;
     }

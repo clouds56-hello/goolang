@@ -80,7 +80,7 @@ fn dispatch_is_order_independent_and_model_specific() {
     let status = Command::new(GOO)
       .current_dir(root)
       .env("GOO_PYTHON", root.join("missing"))
-      .args(["build", "ops.goo", "-t", "tilelang", "-o", "ops.pyc"])
+      .args(["build", "ops.goo", "-t", "python", "-o", "ops.pyc"])
       .output()
       .unwrap();
     assert!(status.status.success(), "{status:?}");
@@ -419,11 +419,11 @@ pub fn host(x: Tensor, w: Tensor) -> Tensor { x.::normalize(0.5, w) }
 fn example_builds_without_running_the_backend() {
   let dir = tempdir().unwrap();
   let root = dir.path();
-  for target in ["tilelang", "python", "pyi"] {
+  for target in ["python", "pyi"] {
     success(root, &["check", SAMPLE, "-t", target]);
   }
   assert_eq!(
-    success(root, &["test", SAMPLE, "-t", "tilelang", "--list"]).trim(),
+    success(root, &["test", SAMPLE, "-t", "python", "--list"]).trim(),
     "uniform_rows"
   );
   fails(root, &["check", SAMPLE, "-t", "wasm"], "Python");
@@ -433,11 +433,7 @@ fn example_builds_without_running_the_backend() {
     "other.goo",
     "#[kernel] pub fn plain(x: float) -> float { x }",
   );
-  fails(
-    root,
-    &["check", "other.goo", "-t", "tilelang"],
-    "at least one",
-  );
+  fails(root, &["check", SAMPLE, "-t", "tilelang"], "invalid value");
   success(root, &["check", "other.goo", "-t", "ptx"]);
   let asm = success(root, &["hir", SAMPLE]);
   assert!(asm.contains("torch.Tensor"));
@@ -458,10 +454,7 @@ fn example_builds_without_running_the_backend() {
   let choices = &ir["tiles"]["rms_norm"]["variants"];
   assert_eq!(choices["b200"]["threads"], 256);
   assert!(choices["cann"].is_object());
-  success(
-    root,
-    &["build", SAMPLE, "-t", "tilelang", "--out-dir", "out"],
-  );
+  success(root, &["build", SAMPLE, "-t", "python", "--out-dir", "out"]);
   assert!(root.join("out/tile_ops.pyc").exists());
   success(root, &["build", SAMPLE, "-t", "pyi", "--out-dir", "out"]);
   let pyi = fs::read_to_string(root.join("out/tile_ops.pyi")).unwrap();
@@ -554,7 +547,7 @@ fn run_with_real_tensors() {
     "src/marker.goo",
     &bodies.join("\n").replace("fn step", "fn marker"),
   );
-  for (target, suffix) in [("tilelang", "pyc"), ("extension", "so")] {
+  for (target, suffix) in [("python", "pyc"), ("extension", "so")] {
     if target == "extension" && std::env::var_os("GOO_TEST_NATIVE").is_none() {
       continue;
     }
@@ -577,7 +570,7 @@ fn run_with_real_tensors() {
     );
     assert!(stdout.contains("TileLang kernels passed"));
   }
-  for target in ["tilelang", "native"] {
+  for target in ["python", "native"] {
     if target == "native" && std::env::var_os("GOO_TEST_NATIVE").is_none() {
       continue;
     }

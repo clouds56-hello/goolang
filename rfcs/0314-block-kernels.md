@@ -56,7 +56,7 @@ fn main() {
 ```
 
 With the [TileLang dependencies](../docs/tilelang.md#try-it),
-`goo run matrix_product.goo -t tilelang` prints
+`goo run matrix_product.goo -t python` prints
 `33 by 51, every value is 39`. Without the dependencies,
 `goo tile matrix_product.goo --dim m=33 --dim k=39 --dim n=51`
 shows the checked grid and operations.
