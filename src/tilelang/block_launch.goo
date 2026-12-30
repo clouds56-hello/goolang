@@ -100,7 +100,22 @@ fn block_ir(
       let shape = block_shape(dims, outputs[i]["axes"]);
       tile_require(block_size(shape) <= 2147483647, "tile output exceeds the 32-bit index range");
       let storage = block_types(dtype, framework, bool(outputs[i]["f32"]));
-      buffers[name] = b.arg(f"output{i}", t.Tensor(shape, storage));
+      if "permute" in outputs[i] {
+        // The backend allocates a dense tensor in physical order. Bind
+        // the same storage to the logical axes used by the checked copies.
+        let permute = outputs[i]["permute"];
+        let packed = py::list(shape);
+        for j in 0..i32(py::len(shape)) { packed[permute[j]] = shape[j]; }
+        let base = b.arg(f"output{i}", t.Tensor(packed, storage));
+        let pitch = py::list();
+        for pos in permute {
+          let start = i32(pos) + 1;
+          pitch.append(block_size(packed[start..]));
+        }
+        buffers[name] = t.view(base, shape: shape, strides: pitch);
+      } else {
+        buffers[name] = b.arg(f"output{i}", t.Tensor(shape, storage));
+      }
       shapes[name] = shape;
       types[name] = storage;
     }
@@ -151,7 +166,7 @@ fn block_run(
   // dimension names would hide a mismatched axis on a later tensor.
   let key = py::tuple((
     plan["key"], x.device, py::tuple(shapes), dtype,
-    py::tuple(flags), aligned, py::tuple(strides.items()),
+    flags, aligned, py::tuple(strides.items()),
   ));
   let mut entry = cache.get(key);
   if entry is None {
@@ -244,10 +259,11 @@ fn block_apply(
   let location = x.device;
   let device = str(location.type);
   tile_require(device == "cpu" || device == "cuda" || device == "npu", "expected a CPU, CUDA or NPU tensor");
-  let dtype = if bool(x.dtype == torch::float32) { "float32" }
-  else if bool(x.dtype == torch::float16) { "float16" }
+  let primary = x.dtype;
+  let dtype = if bool(primary == torch::float32) { "float32" }
+  else if bool(primary == torch::float16) { "float16" }
   else {
-    tile_require(bool(x.dtype == torch::bfloat16), "expected float32, float16 or bfloat16");
+    tile_require(bool(primary == torch::bfloat16), "expected float32, float16 or bfloat16");
     "bfloat16"
   };
   let dual = int(forward_ad::_current_level) >= 0;
@@ -255,12 +271,14 @@ fn block_apply(
   let strides = py::dict();
   let args = py::list();
   let mut aligned = true;
-  for i in 0..inputs.len() {
+  let bits = device == "cpu" && dtype == "bfloat16";
+  for input in inputs {
+    let i = py::len(shapes);
     let tensor = tensors[i];
-    let data = tile_primal(inputs[i], dual);
+    let data = tile_primal(input, dual);
     tile_require(!bool(data.is_neg()), "tile inputs cannot be negative views");
     let single = bool(tensor["f32"]);
-    let element = if single { torch::float32 } else { x.dtype };
+    let element = if single { torch::float32 } else { primary };
     tile_require(bool(data.device == location) && bool(data.dtype == element),
       "unexpected dtype or device for tile input");
     tile_require(bool(data.layout == torch::strided), "expected a strided tile input");
@@ -269,39 +287,49 @@ fn block_apply(
       strides[i] = data.stride();
     }
     if aligned && device == "cuda" && int(data.data_ptr()) % 32 != 0 { aligned = false; }
-    if device == "cpu" && dtype == "bfloat16" && !single {
+    if bits && !single {
       args.append(data.view(torch::uint16));
     } else { args.append(data); }
   }
   args.extend(scalars);
-  let switches = py::list(flags);
-  let mut raw = py::object();
-  if device == "cpu" {
-    raw = block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides);
+  let switches = py::tuple(flags);
+  let raw = if device == "cpu" {
+    block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides)
   } else {
     let accelerator = py::getattr(torch, device);
     let index = int(location.index);
     let stream = accelerator.current_stream(index);
     for data in inputs { data.record_stream(stream); }
-    with accelerator.device(index) {
-      raw = block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides);
-    }
-  }
-  let results = if str(plan["result"]) == "pair" { py::list(raw) } else { py::list([raw]) };
-  if device == "cpu" && dtype == "bfloat16" {
-    for i in 0..i32(py::len(results)) {
-      if !bool(plan["layout"]["outputs"][i]["f32"]) {
-        results[i] = results[i].view(torch::bfloat16);
+    if int(accelerator.current_device()) == index {
+      block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides)
+    } else {
+      let mut result = py::object();
+      with accelerator.device(index) {
+        result = block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides);
       }
+      result
     }
+  };
+  let outputs = plan["layout"]["outputs"];
+  if str(plan["result"]) == "pair" {
+    if !bits && "permute" not in outputs[0] && "permute" not in outputs[1] { return raw; }
+    return py::tuple((
+      block_result(raw[0], outputs[0], bits),
+      block_result(raw[1], outputs[1], bits),
+    ));
   }
-  results
+  block_result(raw, outputs[0], bits)
+}
+
+fn block_result(data: PyObject, output: PyObject, bits: bool) -> PyObject {
+  let result = if bits && !bool(output["f32"]) { data.view(torch::bfloat16) } else { data };
+  if "permute" in output { result.permute(*output["permute"]) } else { result }
 }
 
 fn block_launch(
   cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float], flags: [bool],
 ) -> Tensor {
-  block_apply(cache, plan, inputs, scalars, flags)[0]$Tensor
+  block_apply(cache, plan, inputs, scalars, flags)$Tensor
 }
 
 fn block_pair(

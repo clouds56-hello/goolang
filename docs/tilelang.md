@@ -210,6 +210,25 @@ bindings, other ranks and explicit `tile::shape(a)` do too.
 `tile::reduce_sum(mix, cols, dim: 0)` inside `tile::serial(9)`.
 A vector can broadcast on either axis of a parallel loop.
 
+### Choose an output storage order
+
+A physical grid can write a dense tensor in the order its next consumer
+needs. For a query with shape `[batch, heads, m, dim]`, use
+
+```rust
+let out = tile::empty_like(q, order: [batch, m, heads, dim]);
+```
+
+The kernel and the caller still index `out[b, h, i, j]`. Storage puts
+all heads for one token next to each other. In a PyTorch projection,
+`out.transpose(1, 2).flatten(2)` now returns a view.
+
+Both `tile::empty` and `tile::empty_like` accept `order`. List every
+dimension once and keep the last one in place. Omit `order` to get
+a contiguous result or when two axes share a dimension name. The
+schedule prints the chosen order and the JSON plan records the
+storage position of each logical axis.
+
 ### Choose tile sizes
 
 In `matmul`, `m`, `n` and `k` come from the input tensors. `BM`, `BN`
@@ -360,11 +379,15 @@ out.backward(dy);
 ```
 
 PyTorch supplies the context. The forward pass saves the three inputs,
-output and log-sum-exp. The backward pass reads them, returns the three
-input gradients and returns `None` for the causal flag. See the
+output and log-sum-exp. The [backward helper](../examples/transformer_kernels/src/flash_backward.goo)
+launches `flash_dq` to form the query gradient and the row dot products
+of the output and its gradient. Then `flash_dkv` reuses those dot
+products for the key and value gradients. The class returns all three
+gradients and `None` for the causal flag. See the
 [custom backward guide](python.md#write-a-custom-backward-pass) for
 a scalar example and [Byte LM](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
-for a training step with activation checkpointing.
+for a training step with activation checkpointing or
+[CUDA graph replay](../workloads/byte_lm/README.md#replay-a-full-cuda-update).
 
 ## Override a target
 
@@ -447,12 +470,16 @@ Run the same checks locally without Python or a GPU.
 ```sh
 goo tile examples/tile_ops --kernel rms_norm --device b200 --emit schedule
 goo tile examples/transformer_kernels --kernel matmul --const BM=_ --emit schedule
+goo tile examples/transformer_kernels --kernel 'flash_dq::<64, 64, 128, 2>' --emit schedule
 ```
 
 The B200 schedule copies `x[row, ..]` to `values`, then reuses
 that fragment in two parallel loops. The second command lists both
-matrix schedules eligible for automatic selection. Physical dimensions
-remain symbolic. No timing takes place during inspection.
+matrix schedules eligible for automatic selection. The third uses the
+exact key of the wide dQ schedule called by `flash_bwd`. Copy this key
+from the playground's kernel selector or `goo ir`. Use a plain name
+with `--const` to try other sizes. Physical dimensions remain symbolic.
+No timing takes place during inspection.
 
 ### Read a checked kernel
 
@@ -570,7 +597,10 @@ hosts use the same dispatch. TileLang owns device compilation. No
   device and boolean flags. Float arguments can vary without a new
   compilation. Account for JIT and launch overhead in measurements.
   Reduction order, storage rounding and CUDA TF32 matrix inputs can
-  affect results. The backend checks resource and layout limits.
+  affect results. When CUDA reads a fragment as the left operand of
+  a TF32 matrix product, Goo stages it through shared memory to
+  redistribute values across lanes. The backend checks resource and
+  layout limits.
 - [RFC 0313](../rfcs/0313-tilelang-kernels.md) describes the row
   view. [RFC 0314](../rfcs/0314-block-kernels.md) describes physical
   grids, copies and matrix operations. [RFC 0316](../rfcs/0316-tile-parameters.md)

@@ -93,7 +93,9 @@ impl Selection<'_> {
         (Layout::Rows(_), Schedule::Rows(rows)) => {
           rows.listing(&mut out, &kernel.signature, self.framework)
         }
-        (Layout::Blocks(_), Schedule::Blocks(blocks)) => blocks.listing(&mut out, self.framework),
+        (Layout::Blocks(layout), Schedule::Blocks(blocks)) => {
+          blocks.listing(&mut out, self.framework, layout)
+        }
         _ => unreachable!("schedule matches its checked layout"),
       }
     }

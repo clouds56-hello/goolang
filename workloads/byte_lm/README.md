@@ -443,7 +443,54 @@ applies to full sequences. Incremental decoding with a KV cache still
 uses PyTorch. Saved settings contain `"sdpa"` only. Reattach the callable
 after loading a model to continue with the same kernels. The
 [training comparison](../../examples/transformer_kernels/README.md#byte-lm-measurements)
-includes first-step compilation time, warm latency and memory.
+reports throughput, peak tensor memory and gradient agreement.
+
+#### Replay a full CUDA update
+
+For repeated fixed-size batches on a BF16-capable GPU, capture the
+whole update once. Each replay runs the forward pass, backward pass
+and AdamW update. This example also draws fresh random byte IDs on
+the GPU. Build the two packages and set `PYTHONPATH` as above.
+
+```python
+import torch
+import byte_lm as lm
+from transformer_kernels import FlashAttention
+
+torch.manual_seed(831)
+batch, length = 1, 2048
+config = dict(vocab_size=256, context=length, layers=4,
+  width=128, heads=4, ff_width=256)
+model = lm.create_transformer("cuda", config)
+lm.set_loss_layout(model, "flat")
+lm.set_attention(model, "sdpa", kernel=FlashAttention.apply)
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.001, capturable=True)
+
+def update():
+  ids = torch.randint(256, (batch, length + 1), device="cuda")
+  return lm.train_adamw(model, optimizer, ids[:, :-1], ids[:, 1:], True)
+
+stream = torch.cuda.Stream()
+stream.wait_stream(torch.cuda.current_stream())
+with torch.cuda.stream(stream):
+  for _ in range(3):
+    update()
+  graph = torch.cuda.CUDAGraph()
+  with torch.cuda.graph(graph, stream=stream):
+    loss = update()
+  for _ in range(64):
+    graph.replay()
+torch.cuda.current_stream().wait_stream(stream)
+print(loss.item())
+```
+
+The three warm-up updates train the model and compile the kernels on
+a side stream. The graph writes each new loss into the same tensor.
+Read it after replay. For real data, allocate a fixed CUDA batch
+before capture, use its views inside `update` and call `batch_ids.copy_(next_ids)`
+on the same stream before each replay. Recapture if shapes or strides
+change. To compare PyTorch's built-in attention, repeat from the same
+seed with `lm.set_attention(model, "sdpa")` before warm-up.
 
 ### Measure attention memory and time
 

@@ -30,9 +30,10 @@ register or copy a value. Check the design against a real model
 and a dataset.
 
 In the [Byte LM measurements](../examples/transformer_kernels/README.md#byte-lm-measurements)
-the Python and Goo autograd classes have overlapping throughput ranges.
-Profile the attention backward kernels at long sequence lengths. B200
-and Ascend execution still need hardware checks.
+Goo now leads PyTorch flash SDPA with CUDA graph replay at the three
+tested lengths on an RTX 3080 Ti. For eager training, focus on the
+cost of launching small kernels and on the backward pass at 8192
+tokens. B200 and Ascend execution still need hardware checks.
 
 Inference for Python's built-in `len`, the new trainer checkpoint and
 the file-split experiment remain on hold.

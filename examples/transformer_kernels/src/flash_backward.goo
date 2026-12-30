@@ -1,5 +1,13 @@
+use python::torch;
 use python::torch::Tensor;
-use flash::flash_delta;
+
+// Four warps can keep 64 rows of a narrow head in registers. Use
+// these schedules on CUDA for full sequence tiles in low precision.
+fn wide_tiles(q: Tensor, k: Tensor) -> bool {
+  q.is_cuda$bool && bool(q.dtype != torch::float32)
+    && q.dim()$int == 4n && k.dim()$int == 4n && q.size(-1)$int == 32n
+    && q.size(-2)$int % 64n == 0n && k.size(-2)$int % 64n == 0n
+}
 
 // Reconstruct probabilities from the saved log-sum-exp. The two grids
 // give each gradient tile exactly one writer, without atomic updates.
@@ -7,44 +15,61 @@ pub fn flash_bwd(
   q: Tensor, k: Tensor, v: Tensor, out: Tensor, lse: Tensor,
   grad: Tensor, scale: float, causal: bool,
 ) -> (Tensor, Tensor, Tensor) {
-  let delta = flash_delta(out, grad);
-  let dq = flash_dq(q, k, v, grad, lse, delta, scale, causal);
+  if wide_tiles(q, k) {
+    let (dq, delta) = flash_dq::<64, 64, 128, 2>(q, k, v, grad, out, lse, scale, causal);
+    // dK and dV keep two accumulators live. Stream fewer queries at a time.
+    let (dk, dv) = flash_dkv::<32, 64, 128, 1>(q, k, v, grad, lse, delta, scale, causal);
+    return (dq, dk, dv);
+  }
+  let (dq, delta) = flash_dq(q, k, v, grad, out, lse, scale, causal);
   let (dk, dv) = flash_dkv(q, k, v, grad, lse, delta, scale, causal);
   (dq, dk, dv)
 }
 
 // Keep one query tile resident and accumulate dQ across key tiles.
-#[kernel(tile, tune: [(64, 32)])]
-pub fn flash_dq<const BM: i32 = 32, const BN: i32 = 32>(
+#[kernel(tile, tune: [(64, 32, 64, 1)])]
+pub fn flash_dq<
+  const BM: i32 = 32, const BN: i32 = 32, const THREADS: i32 = 64, const STAGES: i32 = 1,
+>(
   q: Tensor, k: Tensor, v: Tensor, grad: Tensor,
-  lse: Tensor, delta: Tensor, scale: float, causal: bool,
-) -> Tensor {
+  out: Tensor, lse: Tensor, scale: float, causal: bool,
+) -> (Tensor, Tensor) {
   let (batch, heads, m, dim) = q.shape;
   let (batch, heads, n, dim) = k.shape;
   let (batch, heads, n, dim) = v.shape;
   let (batch, heads, m, dim) = grad.shape;
+  let (batch, heads, m, dim) = out.shape;
   let (batch, heads, m) = tile::shape::<f32>(lse);
-  let (batch, heads, m) = tile::shape::<f32>(delta);
+  let delta = tile::empty::<f32>([batch, heads, m]);
   let dq = tile::empty_like(q);
-  with grid = tile::kernel(tile::ceildiv(m, BM), heads, batch, threads: 64) {
-    let (bq, h, b) = grid;
-    let query = tile::alloc_shared([BM, dim]);
-    let dy = tile::alloc_shared([BM, dim]);
+  with grid = tile::kernel(heads, batch, tile::reverse(tile::ceildiv(m, BM)), threads: THREADS) {
+    let (h, b, bq) = grid;
+    let query = tile::alloc_fragment([BM, dim]);
+    let dy = tile::alloc_fragment([BM, dim]);
     let key = tile::alloc_shared([BN, dim]);
     let value = tile::alloc_shared([BN, dim]);
     let scores = tile::alloc_fragment::<f32>([BM, BN]);
     let dp = tile::alloc_fragment::<f32>([BM, BN]);
-    let ds = tile::alloc_shared([BM, BN]);
+    let ds = tile::alloc_fragment([BM, BN]);
     let logs = tile::alloc_fragment::<f32>([BM]);
     let dots = tile::alloc_fragment::<f32>([BM]);
     let acc = tile::alloc_fragment::<f32>([BM, dim]);
     tile::copy(q[b, h, bq * BM, 0], query);
     tile::copy(grad[b, h, bq * BM, 0], dy);
     tile::copy(lse[b, h, bq * BM], logs);
-    tile::copy(delta[b, h, bq * BM], dots);
+    // Reuse the dQ accumulator to form the softmax correction once.
+    // The dK/dV grid consumes the same per-query dot products.
+    tile::copy(out[b, h, bq * BM, 0], acc);
+    for (i, j) in tile::parallel(BM, dim) {
+      acc[i, j] = acc[i, j] * dy[i, j];
+    }
+    tile::reduce_sum(acc, dots, dim: 1);
+    tile::copy(dots, delta[b, h, bq * BM]);
     tile::clear(acc);
     let keys = if causal { n - m + (bq + 1) * BM } else { n };
-    for bk in tile::pipelined(tile::ceildiv(n, BN), end: tile::ceildiv(keys, BN)) {
+    let log2e = 1.4426950408889634;
+    let scale2 = scale * log2e;
+    for bk in tile::pipelined(tile::ceildiv(n, BN), end: tile::ceildiv(keys, BN), stages: STAGES) {
       tile::copy(k[b, h, bk * BN, 0], key);
       tile::copy(v[b, h, bk * BN, 0], value);
       tile::clear(scores);
@@ -55,20 +80,23 @@ pub fn flash_dq<const BM: i32 = 32, const BN: i32 = 32>(
         let qi = bq * BM + i;
         let kj = bk * BN + j;
         let keep = qi < m && kj < n && (!causal || kj <= qi + n - m);
-        let p = if keep { (scores[i, j] * scale - logs[i]).exp() } else { 0.0 };
+        let exponent = if keep { scores[i, j] * scale2 - logs[i] * log2e } else { -tile::infinity() };
+        let p = exponent.exp2();
         ds[i, j] = p * (dp[i, j] - dots[i]) * scale;
       }
       tile::gemm(ds, key, acc);
     }
     tile::copy(acc, dq[b, h, bq * BM, 0]);
   }
-  dq
+  (dq, delta)
 }
 
 // Reverse the product to form transposed scores directly. One key
 // tile accumulates both dK and dV while sweeping the queries.
-#[kernel(tile, tune: [(32, 64)])]
-pub fn flash_dkv<const BM: i32 = 32, const BN: i32 = 32>(
+#[kernel(tile, tune: [(32, 64, 64, 1)])]
+pub fn flash_dkv<
+  const BM: i32 = 32, const BN: i32 = 32, const THREADS: i32 = 64, const STAGES: i32 = 1,
+>(
   q: Tensor, k: Tensor, v: Tensor, grad: Tensor,
   lse: Tensor, delta: Tensor, scale: float, causal: bool,
 ) -> (Tensor, Tensor) {
@@ -80,18 +108,19 @@ pub fn flash_dkv<const BM: i32 = 32, const BN: i32 = 32>(
   let (batch, heads, m) = tile::shape::<f32>(delta);
   let dk = tile::empty_like(k);
   let dv = tile::empty_like(v);
-  with grid = tile::kernel(tile::ceildiv(n, BN), heads, batch, threads: 64) {
-    let (bk, h, b) = grid;
-    let key = tile::alloc_shared([BN, dim]);
-    let value = tile::alloc_shared([BN, dim]);
+  with grid = tile::kernel(heads, batch, tile::ceildiv(n, BN), threads: THREADS) {
+    // The earliest keys have the longest suffix of visible queries.
+    let (h, b, bk) = grid;
+    let key = tile::alloc_fragment([BN, dim]);
+    let value = tile::alloc_fragment([BN, dim]);
     let query = tile::alloc_shared([BM, dim]);
     let dy = tile::alloc_shared([BM, dim]);
     let logs = tile::alloc_fragment::<f32>([BM]);
     let dots = tile::alloc_fragment::<f32>([BM]);
     let scores = tile::alloc_fragment::<f32>([BN, BM]);
     let dp = tile::alloc_fragment::<f32>([BN, BM]);
-    let probs = tile::alloc_shared([BN, BM]);
-    let ds = tile::alloc_shared([BN, BM]);
+    let probs = tile::alloc_fragment([BN, BM]);
+    let ds = tile::alloc_fragment([BN, BM]);
     let acc_k = tile::alloc_fragment::<f32>([BN, dim]);
     let acc_v = tile::alloc_fragment::<f32>([BN, dim]);
     tile::copy(k[b, h, bk * BN, 0], key);
@@ -100,7 +129,9 @@ pub fn flash_dkv<const BM: i32 = 32, const BN: i32 = 32>(
     tile::clear(acc_v);
     // Start with the block containing the first visible query.
     let first = if causal { m - n + bk * BN } else { 0 };
-    for bq in tile::pipelined(tile::ceildiv(m, BM), start: tile::floordiv(first, BM)) {
+    let log2e = 1.4426950408889634;
+    let scale2 = scale * log2e;
+    for bq in tile::pipelined(tile::ceildiv(m, BM), start: tile::floordiv(first, BM), stages: STAGES) {
       tile::copy(q[b, h, bq * BM, 0], query);
       tile::copy(grad[b, h, bq * BM, 0], dy);
       tile::copy(lse[b, h, bq * BM], logs);
@@ -113,7 +144,8 @@ pub fn flash_dkv<const BM: i32 = 32, const BN: i32 = 32>(
         let qi = bq * BM + j;
         let kj = bk * BN + i;
         let keep = qi < m && kj < n && (!causal || kj <= qi + n - m);
-        let p = if keep { (scores[i, j] * scale - logs[j]).exp() } else { 0.0 };
+        let exponent = if keep { scores[i, j] * scale2 - logs[j] * log2e } else { -tile::infinity() };
+        let p = exponent.exp2();
         probs[i, j] = p;
         ds[i, j] = p * (dp[i, j] - dots[j]) * scale;
       }

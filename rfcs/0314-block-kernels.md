@@ -71,6 +71,12 @@ runnable examples of row and column reductions, boolean masks, FP32
 side outputs and explicit backward kernels. It links the upstream
 DeepSeek, TileLang and FlashAttention implementations.
 
+When the next operation merges attention heads, choose their storage
+order at allocation time. Given `q.shape` bound to `(batch, heads, m, dim)`,
+use `tile::empty_like(q, order: [batch, m, heads, dim])`. Copy to
+`out[b, h, bq * BM, 0]` just as before. The caller can now transpose
+the middle axes and flatten the heads without copying the data.
+
 ## Rules
 
 ### Views, parameters and results
@@ -98,7 +104,7 @@ DeepSeek, TileLang and FlashAttention implementations.
   inputs, allow read-only views with positive strides and unit stride
   on the last axis. The element count, strides and storage span from
   the first to last addressed element must fit signed 32-bit indices.
-  Outputs are contiguous.
+  Outputs are contiguous by default.
 - Accept `float` scalar arguments passed at launch as FP32 and `bool`
   flags specialized at compilation. Boolean flags distinguish cached
   kernels. Scalar values can change on successive calls.
@@ -108,6 +114,18 @@ DeepSeek, TileLang and FlashAttention implementations.
   `::<f32>` storage. Return each output once as `Tensor` or
   `(Tensor, Tensor)`. Variants must agree on parameter names and types,
   visibility, input and output axis names, storage and result order.
+- Both output constructors accept an optional `order` on physical grids.
+  List the logical axis names once each, slowest varying first. An
+  explicit order requires distinct axis names and the last axis must
+  stay last. For example, `order: [batch, heads, dim, m]` is invalid
+  for `[batch, heads, m, dim]`. Omit the argument for repeated axes.
+  Normalize an identity order to the default. Variants must agree on
+  the normalized order.
+- Allocate one dense buffer in the requested order. A logical axis at
+  storage position `i` has stride equal to the product of the extents
+  after `i`. Logical indexing, shape, result dtype, coverage and the
+  element count stay the same. No arbitrary strides or aliases to input
+  storage are introduced.
 
 ### Launch, transfers and computation
 
@@ -181,8 +199,16 @@ cannot hit a validated entry. Recheck device, dtype, gradient state
 and pointer alignment at launch. CUDA can use vector transfers for
 packed views whose row starts stay aligned. Use scalar copies when
 a sliced view offsets its address or breaks row alignment.
-Storage rounding, TF32 products and reduction order can change
-numerical results.
+A CUDA TF32 matrix product can require a different lane assignment
+from an FP32 result fragment. Stage the left fragment through shared
+memory for that product. Storage rounding, TF32 products and reduction
+order can change numerical results.
+
+For an ordered output, the adapter binds a `T.view` with the logical
+shape and strides over the packed allocation. It applies the same
+permutation to the resulting PyTorch tensor. The plan records the
+storage position of each logical axis in `permute`. For example,
+`[b, h, m, d]` stored as `[h, m, b, d]` gives `[2, 0, 1, 3]`.
 
 The CPU C target uses serial loops and guarded loads and stores.
 It reuses a per-call workspace for large scratch allocations.
@@ -246,7 +272,6 @@ GOO_TEST_NATIVE=1 GOO_DEVICE=cuda cargo test --locked --test cli tilelang:: -- -
 
 ## Open questions
 
-How should Goo register a forward and backward pair with autograd?
 Which schedules need different tile shapes or layouts on real B200
 and Ascend hardware?
 
@@ -259,3 +284,10 @@ inspection. The examples ran on CPU and an RTX 3080 Ti with
 TileLang 0.1.16. BF16 CUDA for the matrix and attention products
 cross-compiled for B200. AscendC source generation was checked.
 Execution on those two machines remains unverified.
+
+The December 31 revision adds dense output order. The projection
+after attention needs adjacent heads. Keeping the logical indexing
+independent of storage removes a copy and still lets the checker
+prove each element has one writer. A [three-axis permutation](../tests/fixtures/check_tile_bounds.py)
+checks the direction of the mapping. The [Byte LM measurements](../examples/transformer_kernels/README.md#byte-lm-measurements)
+show the effect on peak memory.

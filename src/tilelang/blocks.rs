@@ -19,6 +19,10 @@ pub(super) struct Layout {
 pub(super) struct Tensor {
   pub axes: Vec<String>,
   pub f32: bool,
+  // For each logical axis, its position in the dense allocation.
+  // The empty vector is the identity, including for all inputs.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  permute: Vec<usize>,
 }
 
 impl Tensor {
@@ -406,6 +410,45 @@ impl Checker {
     }
   }
 
+  fn output_order(&mut self, axes: &[String], order: &Expr) -> Result<Vec<usize>> {
+    let error = || {
+      order.span.error(format!(
+        "expected `order` to list each output dimension once, using [{}]",
+        axes.join(", ")
+      ))
+    };
+    let ExprKind::List(items) = &order.value else {
+      return Err(error());
+    };
+    if items.len() != axes.len() {
+      return Err(error());
+    }
+    let mut positions = Vec::new();
+    for item in items {
+      self.memory.facts.typed(item.span, "i32");
+      positions.push(self.dimension(item)?);
+    }
+    let permute = axes
+      .iter()
+      .map(|axis| positions.iter().position(|name| name == axis))
+      .collect::<Option<Vec<_>>>()
+      .ok_or_else(error)?;
+    if permute.iter().collect::<BTreeSet<_>>().len() != axes.len() {
+      return Err(error());
+    }
+    if permute.last() != Some(&(axes.len() - 1)) {
+      return Err(
+        order
+          .span
+          .error("keep the last output axis contiguous in `order`"),
+      );
+    }
+    if permute.iter().copied().eq(0..axes.len()) {
+      return Ok(Vec::new());
+    }
+    Ok(permute)
+  }
+
   fn setup(&mut self, stmt: &Stmt) -> Result<()> {
     let StmtKind::Let {
       pattern,
@@ -454,7 +497,11 @@ impl Checker {
       let Some(slot @ Binding::Input(None)) = self.names.get_mut(&input.value) else {
         return Err(input.span.error("bind each input tensor shape once"));
       };
-      let tensor = Tensor { axes, f32 };
+      let tensor = Tensor {
+        axes,
+        f32,
+        permute: Vec::new(),
+      };
       let buffer = tensor.buffer(input, Space::Input);
       self.memory.facts.buffer(&buffer, None);
       self.memory.facts.shape(init.span, tensor.axes.len());
@@ -474,8 +521,8 @@ impl Checker {
           .error("expected a constant tile size or an output allocation"),
       );
     };
-    let tensor = match (kind, call.positional) {
-      ("empty_like", [from]) if plain(&call) => {
+    let mut tensor = match (kind, call.positional) {
+      ("empty_like", [from]) if call.types.is_empty() => {
         let Some(Binding::Input(Some(tensor))) = self.names.get(&ident(from)?.value) else {
           return Err(
             from
@@ -486,8 +533,7 @@ impl Checker {
         tensor.clone()
       }
       ("empty", [shape])
-        if call.named.is_empty()
-          && let ExprKind::List(axes) = &shape.value
+        if let ExprKind::List(axes) = &shape.value
           && (1..=4).contains(&axes.len()) =>
       {
         Tensor {
@@ -496,6 +542,7 @@ impl Checker {
             .map(|v| self.dimension(v))
             .collect::<Result<_>>()?,
           f32: float32(&call, init.span)?,
+          permute: Vec::new(),
         }
       }
       _ => {
@@ -506,6 +553,13 @@ impl Checker {
         );
       }
     };
+    match call.named {
+      [] => {}
+      [(key, order)] if key.value == "order" => {
+        tensor.permute = self.output_order(&tensor.axes, order)?;
+      }
+      _ => return Err(init.span.error("tile outputs accept one optional `order`")),
+    }
     let buffer = tensor.buffer(name, Space::Output);
     self.memory.facts.buffer(&buffer, Some(init.span));
     self.memory.declare(buffer, name.span)?;

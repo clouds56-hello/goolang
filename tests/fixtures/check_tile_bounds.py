@@ -14,6 +14,15 @@ device = os.environ.get("GOO_DEVICE", "cpu")
 torch.manual_seed(273)
 
 
+def check_storage_order():
+  # A three-cycle exposes a swapped permutation and its inverse.
+  x = torch.randn(2, 3, 5, 32, device=device, dtype=torch.bfloat16)
+  out = ops.pack(x)
+  torch.testing.assert_close(out, x, rtol=0, atol=0)
+  assert out.data_ptr() != x.data_ptr()
+  assert out.permute(1, 2, 0, 3).is_contiguous()
+
+
 def check_windows():
   # Both edges clip. Some loops are shorter than the pipeline depth.
   for rows in (9, 1, 2):
@@ -65,5 +74,6 @@ def check_attention():
       assert lse[:, :, :32].isneginf().all()
 
 
+check_storage_order()
 check_windows()
 check_attention()

@@ -1,6 +1,6 @@
 # Transformer kernels in Goo
 
-This package implements ten kernels in Goo. Start with [matrix
+This package implements nine kernels in Goo. Start with [matrix
 multiplication](src/matrix.goo), then follow the two products and
 online softmax in [FlashAttention](src/flash.goo). The host passes
 PyTorch tensors directly to compiled TileLang kernels.
@@ -41,19 +41,31 @@ declare `BM` without a default and list both tuples as shown in the
 
 ### Select an attention schedule
 
-The default `flash_fwd`, `flash_dq` and `flash_dkv` calls use 32 queries
-by 32 keys. `flash_delta` reduces 16 rows at a time. These calls run
-without a search, including when called through the autograd example.
-To fix a different query count, write `flash_fwd::<64>(q, k, v, scale, causal)`.
+The raw `flash_fwd`, `flash_dq` and `flash_dkv` kernels default to
+32 queries × 32 keys, 64 threads and one pipeline stage. Fix a
+different query count with `flash_fwd::<64>(q, k, v, scale, causal)`.
+The four parameters are queries, keys, threads and stages.
 
-For an explicit search, substitute these calls for the default launches
-in Goo. Each search includes the default. On CUDA, forward and dQ also
-try 64×32, while dK/dV also tries 32×64. Each caches its own selection.
+The [autograd function](src/autograd.goo) and [backward helper](src/flash_backward.goo)
+choose the following fixed schedules on CUDA for FP16 or BF16 with
+head dimension 32 and both sequence lengths divisible by 64.
+Other calls use the defaults. Neither path profiles at launch.
+
+| Pass | Queries × keys | Threads | Stages |
+| --- | ---: | ---: | ---: |
+| Forward and dQ | 64 × 64 | 128 | 2 |
+| dK and dV | 32 × 64 | 128 | 1 |
+
+dK and dV keep two accumulators live, so this grid streams fewer
+queries per iteration. Each kernel holds only one score tile.
+
+For an explicit search on CUDA, use `_` on the raw calls. Each search
+includes the default. Forward and dQ also try 64 × 32, while dK/dV
+also tries 32 × 64. Each caches its own selection.
 
 ```rust
 let (out, lse) = flash_fwd::<_>(q, k, v, scale, causal);
-let delta = flash_delta(out, grad);
-let dq = flash_dq::<_>(q, k, v, grad, lse, delta, scale, causal);
+let (dq, delta) = flash_dq::<_>(q, k, v, grad, out, lse, scale, causal);
 let (dk, dv) = flash_dkv::<32, _>(q, k, v, grad, lse, delta, scale, causal);
 ```
 
@@ -70,7 +82,7 @@ this example requires no checkout of those projects.
 | DeepSeek TileKernels [SwiGLU forward](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/quant/swiglu_forward_cuda.py) and [backward](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/quant/swiglu_backward_cuda.py) | [`swiglu` and `swiglu_bwd`](src/deepseek.goo) | Unquantized `silu(gate) * up` with separate inputs. Backward returns both derivatives in one launch. No routing or clipping. |
 | DeepSeek TileKernels [mHC Sinkhorn](https://github.com/deepseek-ai/TileKernels/blob/main/tile_kernels/mhc/sinkhorn_cuda.py) | [`mhc_sinkhorn`](src/deepseek.goo) | One square matrix per token. Start with stable row softmax plus epsilon and column normalization. Repeat row and column normalization nine more times. |
 | TileLang [BHSD attention](https://github.com/tile-ai/tilelang/blob/main/examples/flash_attention/example_mha_fwd_bhsd.py) and Dao-AILab [FlashAttention forward](https://github.com/Dao-AILab/flash-attention/blob/main/csrc/flash_attn/src/flash_fwd_kernel.h) | [`flash_fwd`](src/flash.goo) | Dense attention with 32×32 score tiles by default. Return the output and FP32 log-sum-exp. Supports causal masking and unequal sequence lengths. |
-| Dao-AILab [backward preprocessing](https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/flash_attn_triton.py) and [FlashAttention backward](https://github.com/Dao-AILab/flash-attention/blob/main/csrc/flash_attn/src/flash_bwd_kernel.h) | [`flash_delta`](src/flash.goo), [`flash_dq` and `flash_dkv`](src/flash_backward.goo) | Reconstruct probabilities from log-sum-exp. Split the gradient into query and key grids to give each output tile one writer. |
+| Dao-AILab [backward preprocessing](https://github.com/Dao-AILab/flash-attention/blob/main/flash_attn/flash_attn_triton.py) and [FlashAttention backward](https://github.com/Dao-AILab/flash-attention/blob/main/csrc/flash_attn/src/flash_bwd_kernel.h) | [`flash_dq` and `flash_dkv`](src/flash_backward.goo) | Reconstruct probabilities from log-sum-exp. Split the gradient into query and key grids to give each output tile one writer. |
 
 Other public kernels worth comparing are DeepSeek-V3's
 [activation quantization, weight dequantization and FP8 GEMM](https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/kernel.py),
@@ -91,7 +103,7 @@ let out = flash_attention(q, k, v, true);
 out.backward(dy);
 ```
 
-Inside the class, the forward and backward methods invoke the raw kernels.
+For direct control, call the forward kernel and the backward helper.
 
 ```rust
 let (out, lse) = flash_fwd(q, k, v, scale, causal);
@@ -110,15 +122,26 @@ let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, grad, scale, causal);
 - In causal mode, the forward and dQ loops [stop at the last key
   tile](../../docs/tilelang.md#bound-a-pipeline) visible to their query
   block. The dK/dV loop starts at the first query tile that can use its
-  keys. At length 512, each pass visits 136 of 256 tile pairs per head.
-  The diagonal tile still needs its element mask.
-- As a block streams the keys, a new maximum rescales both the running
-  sum and the weighted output. At the end the kernel divides by the
-  sum and saves the maximum plus the natural log of the sum.
-- `flash_bwd` is an ordinary Goo function. It computes
-  `delta = sum(out * grad, dim=-1)`, then launches separate sweeps
-  over keys for `dq` and queries for `dk` and `dv`. This recomputes
-  scores to avoid atomics and a full attention matrix.
+  keys. At length 512 the 32 × 32 schedule visits 136 of 256 tile
+  pairs per head. The wider grids visit 36 of 64 pairs in forward
+  and dQ, and 72 of 128 in dK/dV. The diagonal still needs a mask.
+- The [grid order](../../docs/tilelang.md#map-the-longest-blocks-first)
+  gives the earliest blocks the longest prefixes in forward and dQ.
+  The earliest keys already have the longest suffix in dK/dV.
+- Each query block updates a running maximum, sum and weighted output.
+  Softmax uses base-two exponentials and FP32 accumulation. The saved
+  log-sum-exp uses natural logarithms.
+- The output retains the logical shape of the query. Its
+  [storage order](../../docs/tilelang.md#choose-an-output-storage-order)
+  is `[batch, m, heads, dim]`. Merging heads with
+  `out.transpose(1, 2).flatten(2)` gives the projection a contiguous
+  view without copying the output.
+- `flash_bwd` launches two kernels. `flash_dq` first uses its accumulator
+  to compute `delta = sum(out * grad, dim=-1)`, clears it and accumulates
+  dQ over keys. It returns `(dq, delta)`. `flash_dkv` reads the same
+  dot products and accumulates dK and dV over queries. Recomputing
+  probabilities gives each gradient tile a single writer without
+  storing a full attention matrix.
 
 `forward` calls `ctx.save_for_backward(q, k, v, out, lse)`. The context
 also holds the scale and causal flag. `backward` returns the three
@@ -138,8 +161,9 @@ out.float().square().sum().backward()
 ```
 
 Backward accepts a transposed head view of the gradient. It makes a
-contiguous copy for a broadcast gradient or a non-unit last stride. To compare `loss.backward()` with PyTorch's scaled dot product
-attention, run
+contiguous copy for a broadcast gradient or a non-unit last stride.
+To compare `loss.backward()` with PyTorch's scaled dot product attention,
+run
 
 ```sh
 goo build examples/transformer_kernels
@@ -152,133 +176,104 @@ Both builds include `FlashAttention` and `flash_attention`.
 
 ## Byte LM measurements
 
-### Cost of defining the autograd class in Goo
+On one GeForce RTX 3080 Ti, Goo trained [Byte LM](../../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+faster than PyTorch's flash SDPA at all three lengths with CUDA graph
+replay. In eager mode Goo led only at 8192 tokens. These results apply
+to causal BF16 attention with four heads of width 32. Both implementations
+use the same PyTorch model, projections, loss and optimizer.
 
-We ran Byte LM on a GeForce RTX 3080 Ti with BF16 autocast, PyTorch
-2.15.0, TileLang 0.1.16 and CPython 3.14.10. The
-[previous Python class](https://github.com/clouds56-hello/goolang/blob/ec0148b/examples/transformer_kernels/autograd_example.py)
-and the [Goo class](src/autograd.goo) both called the same kernels
-in the same `.pyc` module. Pass each class’s `FlashAttention.apply` to
-`lm.set_attention`. SDPA uses PyTorch's built-in attention.
+### Training throughput
 
-Each cell gives the median training throughput in thousands of tokens
-per second and the range across six processes. We used all six orders
-of the three implementations, with the [training setup below](#how-to-repeat-the-comparison).
+Each cell gives the median in thousands of tokens per second, with
+the range across six processes in parentheses. The percentage compares
+the Goo median to SDPA. We rebuilt the [previous Goo kernels](https://github.com/clouds56-hello/goolang/tree/78f5a67/examples/transformer_kernels)
+at `78f5a67` for this comparison. All three implementations used the
+same execution mode in each row.
 
-| Batch × length | Python class | Goo class | PyTorch SDPA |
-| --- | ---: | ---: | ---: |
-| 4 × 512 | 372 (351–383) | 377 (328–387) | 465 (434–470) |
-| 1 × 2048 | 375 (250–388) | 360 (315–388) | 432 (420–481) |
-| 1 × 8192 | 744 (736–746) | 744 (733–748) | 999 (997–1002) |
+| Mode | Batch × length | Previous Goo | Goo | PyTorch SDPA | Goo vs SDPA |
+| --- | --- | ---: | ---: | ---: | ---: |
+| CUDA graph | 4 × 512 | 1206.7 (1076.9–1217.5) | 1330.4 (1323.7–1342.3) | 1269.5 (1161.0–1279.8) | +4.8% |
+| CUDA graph | 1 × 2048 | 811.2 (806.5–817.3) | 1031.0 (1024.8–1038.5) | 960.1 (954.1–967.0) | +7.4% |
+| CUDA graph | 1 × 8192 | 748.6 (739.4–753.6) | 1035.6 (1028.9–1046.6) | 1015.8 (1003.2–1021.7) | +1.9% |
+| Eager | 4 × 512 | 377.7 (371.6–383.1) | 386.9 (373.7–392.0) | 470.0 (443.1–475.4) | −17.7% |
+| Eager | 1 × 2048 | 380.2 (365.8–381.4) | 389.3 (367.2–390.8) | 475.8 (468.1–477.9) | −18.2% |
+| Eager | 1 × 8192 | 741.7 (716.1–745.6) | 1023.6 (1011.1–1029.5) | 998.7 (982.1–1003.9) | +2.5% |
 
-The two class implementations had overlapping ranges at every length.
-At 8,192 tokens both peaked at 169.1 MiB of allocated tensor memory.
-Median forward and backward times were 485 and 1,513 µs for the Python
-class and 484 and 1,508 µs for Goo. In a separate six-process run using
-the public `flash_attention` helper, we measured 748k tokens/s at that
-length, compared with 745k for the Python class and 1,000k for SDPA.
+At 8192 tokens, the changes raised eager throughput by 38.0% over the
+previous Goo kernels. Packing the output for the projection reduced
+peak allocated tensor memory from 169.14 to 161.14 MiB. The eager peaks
+now match SDPA at 48.11, 50.37 and 161.14 MiB in increasing length order.
 
-With identical packed inputs and incoming gradients, both Goo entry
-points matched the Python class exactly for the output, log-sum-exp
-and all three input gradients at each length. The complete training
-runs at 8,192 tokens varied between repetitions of the same backend,
-including SDPA, despite the fixed seed. See the
-[CUDA reproducibility checks](../../workloads/byte_lm/README.md#check-attention-on-cuda).
+The table excludes compilation. In separate fresh processes at 4 × 512,
+the first eager update took 15.01 s with an empty TileLang cache and
+0.35 s with SDPA. Model and optimizer construction preceded the timer.
+For a short run, that startup cost can dominate.
 
-### Earlier kernel and launcher comparison
+### Where the time goes
 
-The following measurements used the Python autograd class.
-Use [the same trainer](../../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
-for PyTorch SDPA and Goo FlashAttention. “Goo before” uses the kernels
-and launcher from `14a8bba`. “Goo now” adds bounded loops, reuses checks
-for identical input sizes and strides, and permits vectorized transfers
-for aligned packed views. Both Goo versions use 32×32 tiles.
+These are eager times in microseconds for a single attention layer
+with packed inputs. Forward, backward and the complete pair have
+separate medians. CUDA events include gaps between kernel launches.
 
-These local measurements used a GeForce RTX 3080 Ti with 12 GiB,
-driver 620.70.06, CUDA 13.4, PyTorch 2.15.0, TileLang 0.1.16 and
-CPython 3.14.10. Throughput covers the whole training step. The two
-latency columns measure one attention layer in isolation. Each entry
-is the median across six processes. The range gives the lowest and highest
-training throughput in thousands of tokens per second.
+| Batch × length | Implementation | Forward | Backward | Pair |
+| --- | --- | ---: | ---: | ---: |
+| 4 × 512 | Goo | 96.6 | 221.2 | 318.3 |
+| 4 × 512 | PyTorch SDPA | 40.4 | 97.1 | 137.1 |
+| 1 × 2048 | Goo | 96.3 | 226.5 | 323.6 |
+| 1 × 2048 | PyTorch SDPA | 56.5 | 117.8 | 174.6 |
+| 1 × 8192 | Previous Goo | 490.3 | 1528.8 | 2018.6 |
+| 1 × 8192 | Goo | 323.6 | 940.8 | 1263.6 |
+| 1 × 8192 | PyTorch SDPA | 444.0 | 831.5 | 1275.4 |
 
-| Batch × length | Precision | Attention | k tokens/s (range) | Forward µs | Backward µs | Peak MiB |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| 4 × 512 | BF16 | PyTorch SDPA | 428 (381–449) | 42 | 116 | 48.1 |
-| 4 × 512 | BF16 | Goo before | 303 (266–343) | 136 | 418 | 50.1 |
-| 4 × 512 | BF16 | Goo now | 341 (291–369) | 101 | 283 | 50.1 |
-| 1 × 2048 | BF16 | PyTorch SDPA | 405 (303–436) | 57 | 118 | 50.4 |
-| 1 × 2048 | BF16 | Goo before | 300 (253–317) | 138 | 445 | 52.4 |
-| 1 × 2048 | BF16 | Goo now | 335 (262–353) | 72 | 308 | 52.4 |
-| 1 × 8192 | BF16 | PyTorch SDPA | 969 (903–1002) | 443 | 831 | 161.1 |
-| 1 × 8192 | BF16 | Goo before | 434 (425–445) | 1069 | 2892 | 169.1 |
-| 1 × 8192 | BF16 | Goo now | 718 (686–736) | 494 | 1539 | 169.1 |
-| 4 × 512 | FP32 | PyTorch SDPA | 520 (428–583) | 124 | 290 | 70.1 |
-| 4 × 512 | FP32 | Goo before | 370 (303–398) | 136 | 408 | 74.1 |
-| 4 × 512 | FP32 | Goo now | 400 (371–441) | 96 | 275 | 74.1 |
-| 1 × 2048 | FP32 | PyTorch SDPA | 287 (282–292) | 374 | 926 | 72.4 |
-| 1 × 2048 | FP32 | Goo before | 376 (332–398) | 130 | 417 | 76.4 |
-| 1 × 2048 | FP32 | Goo now | 419 (409–455) | 106 | 349 | 76.4 |
+At 8192 tokens the Goo forward pass took 27% less time than SDPA.
+Backward still took 13% longer. The ranges for the complete layer
+overlap. At shorter lengths the host spends much of the step
+validating tensors and launching kernels. Replaying the full update
+removes that repeated work. A captured graph requires stable tensor
+shapes and storage.
 
-At 8,192 tokens, Goo trained 65% faster than before and reached
-74% of SDPA throughput in BF16. The attention sweeps visit
-32,896 of 65,536 tile pairs per head. The backward pass still costs
-1.85× as much time as SDPA. Peak tensor memory stayed at
-169.1 MiB for Goo, 8.0 MiB above SDPA.
+### Numerical agreement
 
-The Goo throughput ranges overlap at 512 and 2,048 tokens in BF16.
-Short sequences are sensitive to host overhead. At 512 tokens, replaying
-Goo’s forward and backward passes as separate CUDA graphs took
-22 and 64 µs, compared with 101 and 283 µs for eager calls.
-The table uses eager execution throughout.
+We checked the output, natural log-sum-exp and gradients against an
+independent FP32 causal softmax and matrix products, in chunks of 256
+queries. The largest relative L2 differences across the three lengths
+were 0.207% for output, 0.255% for dQ, 0.248% for dK and 0.230% for dV.
+The maximum absolute log-sum-exp difference was below `1e-6`.
 
-PyTorch selected FlashAttention for BF16 and its memory-efficient
-attention backend for FP32 on these packed views. The generated CUDA
-used TF32 inputs for Goo’s FP32 matrix products. PyTorch’s matmul
-TF32 flag was off. Keep that precision difference in mind when
-comparing the FP32 rows.
+For training, start two models with identical weights and use the
+same batches for Goo and SDPA. The table gives the largest differences
+across three eager updates or three graph replays after three warm-ups
+at each length. The last four columns are relative L2 differences over
+all parameters. Both AdamW step counters advanced on every update.
 
-### First step and numerical agreement
-
-For one cold BF16 run at 4 × 512, the first optimizer step took
-0.29 s with SDPA, 13.88 s with the previous kernels and
-13.49 s with the new defaults. Of that last time, 11.59 s went
-to four TileLang compile calls. Requesting all three searches took
-24.76 s for the first step with seven compile calls (22.04 s).
-Each process started with an empty TileLang kernel cache.
-Model and optimizer construction preceded the timer.
-
-The table shows the largest differences between the revised kernels
-and PyTorch SDPA over the first three updates at each length. The last
-four columns give relative L2 errors.
-
-| Precision | Absolute loss difference | Gradients | Weights | First moment | Second moment |
+| Mode | Absolute loss difference | Gradients | Weights | First moment | Second moment |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| BF16 | 0.000153 | 0.467% | 0.0232% | 0.438% | 0.522% |
-| FP32 | 0.0000100 | 0.0546% | 0.00955% | 0.0470% | 0.0281% |
+| Eager | 0.0001984 | 0.464% | 0.0230% | 0.433% | 0.511% |
+| CUDA graph | 0.0002594 | 0.483% | 0.0301% | 0.440% | 0.415% |
 
 ### How to repeat the comparison
 
-- Set `torch.manual_seed(831)`. Use a four-layer transformer with
-  width 128, four heads, feed-forward width 256, vocabulary 256 and
-  context equal to the sequence length. Use the flat loss layout and
-  AdamW at 0.001. BF16 means autocast with FP32 parameters.
-- Draw a `[batch, length + 1]` tensor of random byte IDs on the GPU
-  for each update. Shift the IDs by one to form the targets. After
-  three warm-up steps, reset PyTorch’s peak memory counters and time
-  64 `train_adamw` updates with synchronization at the boundaries.
-  Peak memory is allocated tensor memory including the live model
-  and optimizer. Rotate through the six orders of the three backends.
-- For the separate layer timings, take Q, K and V views of one packed
-  projection and supply a transposed gradient. Time the causal call
-  and `torch.autograd.grad` with CUDA events. Use the median of 128
-  pairs after 12 warm-ups. These timings include gaps between launches.
-  For the graph comparison, capture forward and backward separately
-  after warm-up. Time 64 groups of eight replays per pass.
-- For agreement, restart from identical parameters and compare three
-  updates on the same batches. Check the absolute loss difference and
-  the L2 norm of each difference divided by the reference norm over
-  all parameters. The [regression test](../../tests/fixtures/check_transformer_kernels.py)
-  also checks a partial tile and activation checkpointing.
+Use [the full CUDA update example](../../workloads/byte_lm/README.md#replay-a-full-cuda-update)
+with each batch and length above. We used CPython 3.14.10, PyTorch
+2.15.0, TileLang 0.1.16 and one host thread pinned to CPU 6 on a
+Ryzen 9 5900X. SDPA selected `ScaledDotProductFlashAttentionBackward0`
+for every measured input shape.
+
+- Reset `torch.manual_seed(831)` for each model. Use four transformer
+  layers, width 128, four heads, feed-forward width 256, vocabulary
+  256, flat loss, FP32 parameters, BF16 autocast and AdamW at 0.001.
+- Generate a fresh GPU batch of random byte IDs per update. Warm up
+  three times. For eager execution use ordinary AdamW and call `update()`
+  directly. For CUDA graphs use `capturable=True` and capture the entire
+  update including random inputs. Synchronize immediately before and
+  after 64 updates or replays. Reset peak memory counters after warm-up
+  for eager runs. Include the model and optimizer in the measurement.
+- Run all three implementations in each process, once in each of the
+  six possible orders per mode. For the layer comparison use BF16
+  packed QKV views, a transposed output gradient and `torch.autograd.grad`.
+  Record 128 event pairs after 12 warm-ups per run.
+- See the [earlier class and launcher comparisons](https://github.com/clouds56-hello/goolang/blob/78f5a67/examples/transformer_kernels/README.md#byte-lm-measurements)
+  for the cost of defining the autograd class in Goo.
 
 ## Inspect a kernel
 
@@ -300,13 +295,17 @@ Use FP32, FP16 or BF16 tensors. The Sinkhorn example targets small
 FP32 matrices. CUDA can use TF32 for FP32 matrix inputs. Storage
 rounding and reduction order also affect numerical agreement.
 Available shared memory and register space limit the head width.
-The attention examples omit dropout,
+Each attention grid places heads on x, batches on y and sequence
+blocks on z. CUDA permits up to 65,535 batches and 65,535 blocks on
+the sequence axis per launch. The attention examples omit dropout,
 padding masks per batch, grouped-query attention and KV caching.
 
 The [integration tests](../../tests/fixtures/check_transformer_kernels.py)
 use independent tensor expressions, test a maximum change between
 key tiles, exercise partial tiles, pitched and unaligned views, and
 check which tensors autograd saves. They also train Byte LM for three
-AdamW steps, including one with activation checkpointing. See the
+AdamW steps, including one with activation checkpointing. The CUDA
+case also replays three updates with fresh IDs and compares the loss,
+gradients, parameters and optimizer state against eager SDPA. See the
 [compiler checks](../../docs/compiler.md#check-the-tilelang-backend)
 for the CPU and CUDA commands.

@@ -37,7 +37,12 @@ impl Display for Value {
 }
 
 impl Schedule {
-  pub(in crate::tilelang) fn listing(&self, out: &mut String, framework: Framework) {
+  pub(in crate::tilelang) fn listing(
+    &self,
+    out: &mut String,
+    framework: Framework,
+    layout: &Layout,
+  ) {
     let axes = self
       .grid
       .iter()
@@ -56,6 +61,15 @@ impl Schedule {
     writeln!(out, "  grid {axes}{threads}").unwrap();
     for buf in &self.buffers {
       writeln!(out, "  {}: {}", buf.name, buf.ty()).unwrap();
+    }
+    for (name, tensor) in self.outputs.iter().zip(&layout.outputs) {
+      if !tensor.permute.is_empty() {
+        let mut order = vec![""; tensor.axes.len()];
+        for (&pos, axis) in tensor.permute.iter().zip(&tensor.axes) {
+          order[pos] = axis;
+        }
+        writeln!(out, "  store {name} in order [{}]", order.join(", ")).unwrap();
+      }
     }
     body(out, &self.body, "  ");
     writeln!(out, "  return {}", self.outputs.join(", ")).unwrap();

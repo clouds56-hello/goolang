@@ -49,7 +49,7 @@ def check_boundary():
   q = sample((1, 2, 7, 16), torch.float16)
   expect_error("dimension heads", lambda: ops.flash_fwd(q, q[:, :1], q, 0.25, False))
   wrong = q.new_zeros(1, 2, 7)
-  expect_error("dtype", lambda: ops.flash_dq(q, q, q, q, wrong, wrong, 0.25, False))
+  expect_error("dtype", lambda: ops.flash_dq(q, q, q, q, q, wrong, 0.25, False))
   assert "tilelang" not in sys.modules
 
 
@@ -162,9 +162,13 @@ def check_attention(dtype, m, n, dim, causal, offset=0):
   scale = 1.0 / math.sqrt(dim)
   expected = reference(inputs, grad, scale, causal)
   out, lse = ops.flash_fwd(q, k, v, scale, causal)
+  assert out.transpose(1, 2).flatten(2).data_ptr() == out.data_ptr()
+  assert out.data_ptr() != q.data_ptr() and lse.is_contiguous()
   assert lse.dtype == torch.float32 and lse.shape == q.shape[:-1]
-  torch.testing.assert_close(ops.flash_delta(out, grad), (out.float() * grad.float()).sum(-1))
-  gradients = ops.flash_bwd(q, k, v, out, lse, grad, scale, causal)
+  dq, delta = ops.flash_dq(q, k, v, grad, out, lse, scale, causal)
+  torch.testing.assert_close(delta, (out.float() * grad.float()).sum(-1))
+  dk, dv = ops.flash_dkv(q, k, v, grad, lse, delta, scale, causal)
+  gradients = dq, dk, dv
   for name, actual, ref in zip(
     ("out", "lse", "dq", "dk", "dv"), (out, lse, *gradients), expected, strict=True
   ):
@@ -185,7 +189,7 @@ def check_streaming():
   k[:, :, 32:64].fill_(100.0)
   v = torch.arange(67, device=device).float().view(1, 1, -1, 1).repeat(1, 1, 1, 16)
   with patch.object(tilelang, "compile", wraps=tilelang.compile) as compile_func:
-    for scale, causal in [(0.25, False), (0.125, False), (0.125, True)]:
+    for scale, causal in [(0.25, False), (0.125, False), (0.0, False), (-0.25, False), (0.125, True)]:
       out, lse = ops.flash_fwd(q, k, v, scale, causal)
       expected = reference((q, k, v), q, scale, causal)
       torch.testing.assert_close(out, expected[0], rtol=1e-5, atol=1e-5)
@@ -196,32 +200,46 @@ def check_streaming():
       assert tir.count("T.gemm(") == 2 and tir.count("T.reduce(") == 2
 
 
-def check_training():
+def check_wide_attention():
+  # The first query tile sees no keys. The last tile needs both stages.
+  q, k, v = inputs = [
+    sample((1, 2, s, 32), torch.float16).requires_grad_() for s in (192, 128, 128)
+  ]
+  grad = torch.randn_like(q)
+  expected, logs, *grads = reference(inputs, grad, 1.0 / math.sqrt(32), True)
+  with patch.object(torch.cuda.Event, "elapsed_time", side_effect=AssertionError("unexpected tuning")):
+    out = ops.flash_attention(q, k, v, True)
+    *saved, lse = out.grad_fn.saved_tensors
+    assert [x.data_ptr() for x in saved] == [x.data_ptr() for x in (*inputs, out)]
+    got = torch.autograd.grad(out, inputs, grad)
+  assert out.transpose(1, 2).is_contiguous()
+  assert out[:, :, :64].count_nonzero() == got[0][:, :, :64].count_nonzero() == 0
+  assert lse[:, :, :64].isneginf().all()
+  for actual, target in zip((out, lse, *got), (expected, logs, *grads), strict=True):
+    torch.testing.assert_close(actual.float(), target, atol=0.005, rtol=0.02)
+
+
+def check_training(length, replay=False):
   import byte_lm as lm
 
   assert Path(lm.__file__).parent == module.parent
   torch.manual_seed(51)
-  config = dict(vocab_size=64, context=65, layers=2, width=64, ff_width=128, heads=2)
+  config = dict(vocab_size=64, context=length, layers=2, width=64, ff_width=128, heads=2)
   model = lm.create_transformer(device, config)
   control = lm.create_transformer(device, config)
   control.load_state_dict(model.state_dict())
   lm.set_attention(model, "sdpa", kernel=ops.flash_attention)
   lm.set_attention(control, "sdpa")
-  opt = torch.optim.AdamW(model.parameters(), lr=0.001)
-  ref = torch.optim.AdamW(control.parameters(), lr=0.001)
-  ids = torch.randint(64, (2, 66), device=device)
+  opt = torch.optim.AdamW(model.parameters(), lr=0.001, capturable=replay)
+  ref = torch.optim.AdamW(control.parameters(), lr=0.001, capturable=replay)
+  ids = torch.randint(64, (2, length + 1), device=device)
   batch = ids[:, :-1], ids[:, 1:], device == "cuda"
 
   def compare(actual, expected, tol):
     a, b = [torch.cat([t.detach().float().flatten() for t in values]) for values in (actual, expected)]
     assert (a - b).norm() <= tol * b.norm()
 
-  for step in range(3):
-    # Recompute both layers in backward on the last update.
-    lm.set_activation_checkpointing(model, step == 2)
-    with patch.object(ops.FlashAttention, "forward", wraps=ops.FlashAttention.forward) as launch:
-      loss = lm.train_adamw(model, opt, *batch)
-      assert launch.call_count == (4 if step == 2 else 2)
+  def check_update(loss, step):
     target = lm.train_adamw(control, ref, *batch)
     torch.testing.assert_close(loss, target, rtol=0, atol=0.002 if device == "cuda" else 1e-5)
     params = list(model.parameters())
@@ -231,6 +249,27 @@ def check_training():
     compare(params, expected, 0.002 if device == "cuda" else 0.0001)
     for field in ("exp_avg", "exp_avg_sq"):
       compare([opt.state[p][field] for p in params], [ref.state[p][field] for p in expected], tol)
+    assert (torch.stack([opt.state[p]["step"] for p in params]) == step).all()
+
+  for step in range(1, 4):
+    # Recompute both layers in backward on the third update.
+    lm.set_activation_checkpointing(model, step == 3)
+    with patch.object(ops.FlashAttention, "forward", wraps=ops.FlashAttention.forward) as launch:
+      loss = lm.train_adamw(model, opt, *batch)
+      assert launch.call_count == (4 if step == 3 else 2)
+    check_update(loss, step)
+
+  if replay:
+    # Capture the entire update, including both gradients and AdamW.
+    # Changing the IDs catches accidental reuse of warm-up data.
+    lm.set_activation_checkpointing(model, False)
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, stream=torch.cuda.current_stream()):
+      loss = lm.train_adamw(model, opt, *batch)
+    for step in range(4, 7):
+      ids.random_(0, 64)
+      graph.replay()
+      check_update(loss, step)
 
 
 def check_autograd():
@@ -287,5 +326,9 @@ check_attention(torch.float16, 47, 63, 32, True)
 check_attention(torch.bfloat16, 33, 65, 64, True)
 check_attention(torch.float16, 71, 17, 37, True, offset=1)
 check_autograd()
-check_training()
+check_training(65)
+if device == "cuda":
+  check_wide_attention()
+  with torch.cuda.stream(torch.cuda.Stream()):
+    check_training(128, replay=True)
 print("Transformer kernels passed", device)

@@ -272,7 +272,16 @@ impl BlockBuilder {
       let warps = floor_div(self.threads, 32);
       tile_require(rows % (warps * 16) == 0 && cols % 8 == 0 && inner % 16 == 0,
         "CUDA gemm needs 16 rows per warp, column multiples of 8 and inner multiples of 16");
-      b.eval(t.gemm(self.buffers[a], self.buffers[rhs], self.buffers[c],
+      let mut lhs = self.buffers[a];
+      if str(self.types[a]) == "float32" && str(lhs.scope()) == "local.fragment" {
+        // A TF32 operand and an FP32 accumulator distribute columns
+        // across lanes differently. Exchange through shared memory
+        // before the MMA reads a fragment produced by another operation.
+        let exchange = t.alloc_shared(self.shapes[a], "float32");
+        b.eval(t.copy(lhs, exchange));
+        lhs = exchange;
+      }
+      b.eval(t.gemm(lhs, self.buffers[rhs], self.buffers[c],
         transpose_B: transpose, policy: t.GemmWarpPolicy.FullRow));
       return;
     }

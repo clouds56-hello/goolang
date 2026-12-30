@@ -143,6 +143,7 @@ fn run_clipped_pipelines_and_tuned_attention() {
   let root = tmp.path();
   write(root, "Goo.toml", "[package]\nname = 'bounded'\n");
   write(root, "src/window.goo", guide());
+  write(root, "src/pack.goo", super::blocks::ORDERED);
   // floor((3 * row - 1) / 3) + 1 is row, even for a negative numerator
   // at row zero. Rounding up i32::MAX must not wrap the endpoint.
   let suffix = guide()
@@ -172,7 +173,7 @@ fn run_clipped_pipelines_and_tuned_attention() {
     "src/measure.goo",
     r#"
 use python::torch::Tensor;
-use flash::{flash_fwd, flash_delta};
+use flash::flash_fwd;
 use flash_backward::{flash_dq, flash_dkv};
 
 pub fn measure_fwd(
@@ -185,8 +186,7 @@ pub fn measure_bwd(
   q: Tensor, k: Tensor, v: Tensor, out: Tensor, lse: Tensor,
   grad: Tensor, scale: float, causal: bool,
 ) -> (Tensor, Tensor, Tensor) {
-  let delta = flash_delta(out, grad);
-  let dq = flash_dq::<_>(q, k, v, grad, lse, delta, scale, causal);
+  let (dq, delta) = flash_dq::<_>(q, k, v, grad, out, lse, scale, causal);
   let (dk, dv) = flash_dkv::<32, _>(q, k, v, grad, lse, delta, scale, causal);
   (dq, dk, dv)
 }

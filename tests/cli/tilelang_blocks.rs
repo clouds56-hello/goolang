@@ -7,6 +7,21 @@ const MATRIX: &str = include_str!("../../examples/transformer_kernels/src/matrix
 const FLASH: &str = include_str!("../../examples/transformer_kernels/src/flash.goo");
 const DEEPSEEK: &str = include_str!("../../examples/transformer_kernels/src/deepseek.goo");
 
+pub(super) const ORDERED: &str = r#"
+#[kernel(tile)]
+pub fn pack(x: Tensor) -> Tensor {
+  let (b, h, m, d) = x.shape;
+  let out = tile::empty([b, h, m, d], order: [h, m, b, d]);
+  with grid = tile::kernel(b, h, m, threads: 32) {
+    let (i, j, k) = grid;
+    let row = tile::alloc_shared([d]);
+    tile::copy(x[i, j, k, 0], row);
+    tile::copy(row, out[i, j, k, 0]);
+  }
+  out
+}
+"#;
+
 fn inspect(root: &Path, name: &str, extra: &[&str]) -> Value {
   let mut args = vec!["tile", BLOCKS, "--kernel", name];
   args.extend_from_slice(extra);
@@ -95,6 +110,41 @@ pub fn copy_vector(x: Tensor) -> Tensor {
 }
 
 #[test]
+fn output_order_preserves_logical_axes_and_requires_a_dense_permutation() {
+  let tmp = tempdir().unwrap();
+  let root = tmp.path();
+  write(root, "ops.goo", ORDERED);
+  let plan = preview(root, &[]);
+  let output = &plan["layout"]["outputs"][0];
+  assert_eq!(output["axes"], serde_json::json!(["b", "h", "m", "d"]));
+  assert_eq!(output["permute"], serde_json::json!([2, 0, 1, 3]));
+  let listing = success(root, &["tile", "ops.goo", "--emit", "schedule"]);
+  assert!(
+    listing.contains("store out in order [h, m, b, d]"),
+    "{listing}"
+  );
+  let order = "[h, m, b, d]";
+  for invalid in ["[b, b, m, d]", "[h, b, d]", "[h, m, b, d, d]"] {
+    rejected(
+      &ORDERED.replace(order, invalid),
+      "each output dimension once",
+    );
+  }
+  rejected(&ORDERED.replace(order, "[b, h, d, m]"), "last output axis");
+  rejected(&ORDERED.replace("order:", "storage:"), "optional `order`");
+  rejected(
+    &ORDERED
+      .replace(order, "[b, h, h, d]")
+      .replace("[b, h, m, d]", "[b, h, h, d]"),
+    "each output dimension once",
+  );
+  let device = ORDERED
+    .replace("#[kernel(tile)]", "#[kernel(tile, device: \"b200\")]")
+    .replace(order, "[b, h, m, d]");
+  rejected(&format!("{ORDERED}\n{device}"), "agree on tensor");
+}
+
+#[test]
 fn attention_specializations_are_bounded_and_typed() {
   let tmp = tempdir().unwrap();
   let root = tmp.path();
@@ -114,6 +164,11 @@ fn attention_specializations_are_bounded_and_typed() {
     serde_json::json!({"axes":["batch","heads","m"],"f32":true})
   );
   let schedule = &masked["implementation"];
+  assert_eq!(schedule["grid"][2]["reverse"], true);
+  assert_eq!(
+    masked["layout"]["outputs"][0]["permute"],
+    serde_json::json!([0, 2, 1, 3])
+  );
   let buffers = schedule["buffers"].as_array().unwrap();
   for buf in buffers
     .iter()
