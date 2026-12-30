@@ -227,7 +227,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   vertical-align: top;
-  padding: 0;
+  --continuation: min(var(--depth), 30vw, 20ch);
+  padding: 0 0 0 var(--continuation);
+  text-indent: calc(-1 * var(--continuation));
   border-radius: .2rem;
   outline-offset: -1px;
 }

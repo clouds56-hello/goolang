@@ -2,17 +2,6 @@
 use super::*;
 use std::fmt::{self, Display, Write};
 
-fn extents(shape: &[Extent]) -> String {
-  shape
-    .iter()
-    .map(|extent| match extent {
-      Extent::Fixed(n) => n.to_string(),
-      Extent::Dim(name) => name.clone(),
-    })
-    .collect::<Vec<_>>()
-    .join(", ")
-}
-
 impl AxisCount {
   fn count(&self) -> String {
     if self.step == 1 {
@@ -20,25 +9,6 @@ impl AxisCount {
     } else {
       format!("ceildiv({}, {})", self.axis, self.step)
     }
-  }
-}
-
-impl Display for Region {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(&self.name)?;
-    if !self.offsets.is_empty() {
-      let offsets = self
-        .offsets
-        .iter()
-        .map(|offset| match offset {
-          None => "..".to_owned(),
-          Some(axis) if axis.step == 1 => axis.index.clone(),
-          Some(axis) => format!("{} * {}", axis.index, axis.step),
-        })
-        .collect::<Vec<_>>();
-      write!(f, "[{}]", offsets.join(", "))?;
-    }
-    Ok(())
   }
 }
 
@@ -76,16 +46,8 @@ impl Schedule {
       .join(", ");
     let threads = preview::threads(framework, self.threads);
     writeln!(out, "  grid {axes}{threads}").unwrap();
-    for buffer in &self.scratch {
-      let space = if buffer.shared { "shared" } else { "fragment" };
-      let ty = if buffer.f32 { "f32" } else { "dtype" };
-      writeln!(
-        out,
-        "  {} = alloc_{space} {ty}[{}]",
-        buffer.name,
-        extents(&buffer.shape)
-      )
-      .unwrap();
+    for buf in &self.buffers {
+      writeln!(out, "  {}: {}", buf.name, buf.ty()).unwrap();
     }
     body(out, &self.body, "  ");
     writeln!(out, "  return {}", self.outputs.join(", ")).unwrap();
@@ -140,30 +102,17 @@ fn body(out: &mut String, ops: &[Op], pad: &str) {
         );
         continue;
       }
-      Op::Bind { name, value } => format!("{name} = {value}"),
+      Op::Bind { name, ty, value } => format!("{name}: {} = {value}", ty.name()),
       Op::Store { to, indices, value } => format!("store {value} -> {to}[{}]", indices.join(", ")),
-      Op::Clear { to } => format!("clear {to}"),
-      Op::Fill { to, value } => format!("fill {to}, {value}"),
-      Op::Copy { from, to } => format!("copy {from} -> {to}"),
-      Op::Gemm {
-        a,
-        b,
-        acc,
-        transpose_b,
-      } => {
-        let b = if *transpose_b {
-          format!("transpose({b})")
-        } else {
-          b.clone()
+      Op::Call { call, options } => {
+        let option = match options {
+          CallOptions::None {} | CallOptions::Product { transpose_b: false } => String::new(),
+          CallOptions::Product { transpose_b: true } => ", transpose_b: true".into(),
+          CallOptions::Axis { dim } => format!(", dim: {dim}"),
+          CallOptions::Fill { value } => format!(", {value}"),
         };
-        format!("gemm {a}, {b} -> {acc}")
+        call.listing(&option)
       }
-      Op::Reduce {
-        method,
-        from,
-        to,
-        dim,
-      } => format!("reduce_{method} {from}, dim {dim} -> {to}"),
     };
     writeln!(out, "{pad}{text}").unwrap();
   }

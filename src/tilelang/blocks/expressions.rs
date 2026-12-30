@@ -4,7 +4,7 @@ use super::*;
 use goo_runtime::Scalar;
 
 impl Checker {
-  pub(super) fn access(&self, expr: &Expr) -> Result<(String, Vec<String>)> {
+  pub(super) fn access(&mut self, expr: &Expr) -> Result<(String, Vec<String>)> {
     let (base, keys) = match &expr.value {
       ExprKind::Index(base, key) => (base.as_ref(), vec![key.as_ref()]),
       ExprKind::Axes(base, axes) => {
@@ -19,7 +19,7 @@ impl Checker {
     let Some(Binding::Scratch(slot)) = self.names.get(&name.value) else {
       return Err(base.span.error("access global tensors with `tile::copy`"));
     };
-    let shape = &self.scratch[*slot].shape;
+    let shape = &self.memory.buffers[*slot].shape;
     if keys.len() != shape.len() {
       return Err(expr.span.error("index each scratch axis once"));
     }
@@ -38,6 +38,7 @@ impl Checker {
             .error("parallel axes must match the scratch extents in order"),
         );
       }
+      self.memory.facts.typed(key.span, "i32");
       indices.push(id.value.clone());
     }
     Ok((name.value.clone(), indices))
@@ -49,15 +50,16 @@ impl Checker {
     self.define(name, Binding::Scalar(kind))?;
     Ok(Op::Bind {
       name: name.value.clone(),
+      ty: kind,
       value,
     })
   }
 
-  pub(super) fn number(&self, expr: &Expr) -> Result<Value> {
+  pub(super) fn number(&mut self, expr: &Expr) -> Result<Value> {
     Ok(self.numeric(expr)?.0)
   }
 
-  fn numeric(&self, expr: &Expr) -> Result<(Value, ScalarKind)> {
+  fn numeric(&mut self, expr: &Expr) -> Result<(Value, ScalarKind)> {
     let (value, kind) = self.value(expr)?;
     if kind == ScalarKind::Bool {
       return Err(expr.span.error("expected a numeric tile value"));
@@ -65,7 +67,7 @@ impl Checker {
     Ok((value, kind))
   }
 
-  pub(super) fn index(&self, expr: &Expr) -> Result<Value> {
+  pub(super) fn index(&mut self, expr: &Expr) -> Result<Value> {
     let (value, kind) = self.value(expr)?;
     if kind != ScalarKind::Index {
       return Err(expr.span.error("expected an integer tile index"));
@@ -73,7 +75,7 @@ impl Checker {
     Ok(value)
   }
 
-  fn predicate(&self, expr: &Expr) -> Result<Value> {
+  fn predicate(&mut self, expr: &Expr) -> Result<Value> {
     let (value, kind) = self.value(expr)?;
     if kind != ScalarKind::Bool {
       return Err(expr.span.error("expected a boolean tile condition"));
@@ -81,7 +83,13 @@ impl Checker {
     Ok(value)
   }
 
-  fn value(&self, expr: &Expr) -> Result<(Value, ScalarKind)> {
+  fn value(&mut self, expr: &Expr) -> Result<(Value, ScalarKind)> {
+    let (value, kind) = self.expression(expr)?;
+    self.memory.facts.typed(expr.span, kind.name());
+    Ok((value, kind))
+  }
+
+  fn expression(&mut self, expr: &Expr) -> Result<(Value, ScalarKind)> {
     use ExprKind as E;
     use ScalarKind::{Bool, Float, Index};
 
@@ -133,7 +141,7 @@ impl Checker {
       }
       E::Index(..) | E::Axes(..) => {
         let (name, indices) = self.access(expr)?;
-        self.initialized(&name, expr.span)?;
+        self.memory.access(&name, Access::Read, expr.span)?;
         Value::Load { name, indices }
       }
       // As in the general checker, the smallest signed literal is

@@ -232,6 +232,7 @@ const related: Record<string, string[]> = {
   "0316": ["tile_matmul"],
   "0317": ["flash_attention"],
   "0318": ["torch_layers"],
+  "0319": ["tile_matmul", "rms_norm"],
   numpy: ["array_dispatch", "numpy_polars"],
   polars: ["numpy_polars", "batch_fit"],
   tilelang: ["rms_norm", "tile_matmul", "flash_attention"],

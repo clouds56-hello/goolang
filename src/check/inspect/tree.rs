@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
   pub(super) fn file(&mut self, span: Span) {
     self.files.entry(span.file).or_insert_with(|| {
       let path = &self.package.source(span.file).path;
@@ -33,6 +33,7 @@ impl Tree<'_> {
       expansion: (span.expansion != 0).then_some(span.expansion),
       label,
       ty: None,
+      effects: Vec::new(),
       coerced_to: None,
       dispatch: None,
       target: None,
@@ -43,10 +44,10 @@ impl Tree<'_> {
 
   // The tile checker validates the device syntax before the host checker
   // sees a launcher. Preserve those source nodes and their real spans here.
-  pub(super) fn tile_kernel(&mut self, kernel: &crate::tilelang::Kernel, span: Span) -> Node {
-    self.tile = true;
+  pub(super) fn tile_kernel(&mut self, kernel: &'a crate::tilelang::Kernel, span: Span) -> Node {
     let mut node = self.node("TileKernel", span, None);
-    for (key, item) in kernel.sources() {
+    for (key, item, facts) in kernel.sources() {
+      self.tile = Some(facts);
       let ItemKind::Function { body, .. } = &item.kind else {
         unreachable!()
       };
@@ -63,7 +64,7 @@ impl Tree<'_> {
       variant.children.push(self.block(body));
       node.children.push(variant);
     }
-    self.tile = false;
+    self.tile = None;
     node
   }
 
@@ -181,12 +182,12 @@ impl Tree<'_> {
       E::TilePlan(name) => ("TilePlan", Some(name.clone())),
       E::Interpolate(_) => ("Interpolate", None),
       E::Var(name) if name.value == SAFE_RECEIVER => ("Receiver", None),
-      E::Var(name) if self.tile && name.value.starts_with("tile::") => {
+      E::Var(name) if self.tile.is_some() && name.value.starts_with("tile::") => {
         ("TileIntrinsic", Some(name.value.clone()))
       }
       E::Var(name) => ("Name", Some(name.value.clone())),
       E::Variant(path, name) => (
-        if self.tile && path.name.value == "tile" {
+        if self.tile.is_some() && path.name.value == "tile" {
           "TileIntrinsic"
         } else {
           "Variant"
@@ -280,6 +281,9 @@ impl Tree<'_> {
       node.dispatch = info.dispatch;
       node.target.clone_from(&info.target);
       node.alternatives.clone_from(&info.alternatives);
+    }
+    if let Some(tile) = self.tile {
+      tile.annotate(expr, &mut node);
     }
     self.children(&mut node.children, &expr.value);
     node

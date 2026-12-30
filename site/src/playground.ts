@@ -306,7 +306,7 @@ export function playground() {
       get("editor-hint").textContent = showCode && rows && text.querySelector(".hir-source")
         ? "Select a row to highlight its source."
         : showCode && mir && !raw ? "Select a value or block to find its definition."
-        : showCode && plan && !rawPlan && text.querySelector("[data-symbol]") ? "Select a value to find its definition in the kernel."
+        : showCode && plan && !rawPlan && text.querySelector("[data-symbol]") ? "Select a buffer or value to find its definition."
         : plan ? "Preview only. Download the selected plan as JSON."
         : "Compiles in this tab. Your code stays here.";
       get("shortcut-action").textContent = "to " + label.toLowerCase();

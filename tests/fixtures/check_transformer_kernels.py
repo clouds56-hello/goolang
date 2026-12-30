@@ -36,9 +36,9 @@ def sample(shape, dtype, offset=0):
 def check_boundary():
   # Each failure should be caught before the first JIT invocation.
   x = sample((4, 7), torch.float32)
-  expect_error("rank", lambda: ops.add(x[0], x))
+  expect_error("rank for tile input a, expected 2, found 1", lambda: ops.add(x[0], x))
   expect_error("dimension n", lambda: ops.add(x, x[:, :6].contiguous()))
-  expect_error("dimension k", lambda: ops.matmul(x, x))
+  expect_error("dimension k at b.shape[0], expected 7, found 4", lambda: ops.matmul(x, x))
   expect_error("nonempty", lambda: ops.add(x[:0], x[:0]))
   expect_error("dtype", lambda: ops.add(x, x.half()))
   expect_error("contiguous", lambda: ops.add(x.t(), x.t()))

@@ -110,6 +110,10 @@ DeepSeek, TileLang and FlashAttention implementations.
 
 ### Launch, transfers and computation
 
+The [intrinsic contracts](0319-typed-tile-buffers.md) record these
+accesses in HIR and the device program. For example, the accumulator
+in `tile::gemm` is both read and written.
+
 - `tile::kernel` takes one to three positive grid extents. Each is
   a dimension or `tile::ceildiv(dimension, size)` with a constant
   size. A single index binds directly. For more axes destructure the

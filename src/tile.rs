@@ -78,8 +78,7 @@ impl Inspect {
       return Err(format!("select a kernel with --kernel from {names}"));
     };
     let selection = kernel.select_with_constants(self.framework, self.device, &self.constants)?;
-    let mut plan = selection.plan();
-    kernel.specialize_preview(&mut plan, self.rows, self.width, &self.dim, &self.flag)?;
+    let mut plan = selection.plan(self.rows, self.width, &self.dim, &self.flag)?;
     plan["dtype"] = self.dtype.into();
     if matches!(self.emit, Emit::Schedule) {
       println!("{}", selection.listing());

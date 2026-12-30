@@ -6,6 +6,8 @@ mod blocks;
 mod bounds;
 #[path = "tilelang_parameters.rs"]
 mod parameters;
+#[path = "tilelang_types.rs"]
+mod types;
 
 use super::*;
 use goolang::{Package, python};
@@ -52,8 +54,20 @@ fn operations(ops: &Value) -> Vec<&str> {
     .as_array()
     .unwrap()
     .iter()
-    .map(|op| op["op"].as_str().unwrap())
+    .map(|op| match op["op"].as_str().unwrap() {
+      "call" => op["intrinsic"].as_str().unwrap(),
+      other => other,
+    })
     .collect()
+}
+
+fn buffer<'a>(schedule: &'a Value, name: &str) -> &'a Value {
+  schedule["buffers"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|b| b["name"] == name)
+    .unwrap_or_else(|| panic!("missing tile buffer {name}"))
 }
 
 fn tile_key(host: &Value) -> &str {
@@ -215,7 +229,7 @@ fn schedule_output_is_device_code_in_checked_order_without_a_backend() {
     "load x[row, j]",
     "const 3.0",
     "add %0, %1",
-    "store %2 -> @output[row, j]",
+    "store %2 -> out[row, j]",
   ] {
     remaining = remaining
       .split_once(op)
@@ -495,18 +509,22 @@ pub fn host(x: Tensor, w: Tensor) -> Tensor { x.::normalize(0.5, w) }
   assert_eq!(
     operations(body),
     [
-      "alloc_shared",
-      "copy",
-      "reduce",
+      "alloc",
+      "tile::copy",
+      "tile::reduce_mean",
       "bind",
       "parallel",
-      "reduce",
+      "tile::reduce_max",
       "bind",
       "parallel"
     ]
   );
-  assert_eq!(body[2]["method"], "mean");
-  assert_eq!(body[5]["method"], "max");
+  assert_eq!(body[2]["args"][0]["access"], "read");
+  assert_eq!(body[5]["args"][0]["access"], "read");
+  let implementation = &tiles["variants"]["default"];
+  let slot = body[0]["slot"].as_u64().unwrap() as usize;
+  assert_eq!(implementation["buffers"][slot]["space"], "shared");
+  assert_eq!(implementation["buffers"][slot]["element"], "f32");
   assert_eq!(
     tiles["layout"]["inputs"],
     serde_json::json!(["matrix", "vector"])
@@ -553,12 +571,12 @@ fn example_builds_without_running_the_backend() {
   assert_eq!(
     operations(&ir["tiles"]["softmax"]["variants"]["default"]["body"]),
     [
-      "alloc_fragment",
-      "copy",
-      "reduce",
+      "alloc",
+      "tile::copy",
+      "tile::reduce_max",
       "bind",
       "parallel",
-      "reduce",
+      "tile::reduce_sum",
       "bind",
       "parallel"
     ]

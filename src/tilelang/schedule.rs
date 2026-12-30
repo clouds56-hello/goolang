@@ -2,7 +2,6 @@
 //! Only a whole row or one lane of the current row can be addressed.
 //! This makes initialization, bounds and independence of lanes decidable.
 use super::*;
-use std::collections::BTreeSet;
 
 mod expressions;
 mod listing;
@@ -38,16 +37,8 @@ pub(super) struct Schedule {
   width: String,
   #[serde(skip_serializing_if = "Option::is_none")]
   threads: Option<u16>,
-  scratch_buffers: usize,
+  buffers: Vec<Buffer>,
   body: Vec<Op>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(tag = "space", content = "slot", rename_all = "snake_case")]
-enum Buffer {
-  Input(usize),
-  Scratch(usize),
-  Output,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -63,7 +54,7 @@ enum Index {
 enum Local {
   LaunchConstant,
   Index(Index),
-  Buffer(Buffer),
+  Buffer(usize),
   Scalar(usize),
   Value(usize),
 }
@@ -74,33 +65,25 @@ enum Local {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Op {
-  AllocFragment {
+  Alloc {
     slot: usize,
-    name: String,
-  },
-  AllocShared {
-    slot: usize,
-    name: String,
   },
   Parallel {
     index: String,
     body: Vec<Op>,
   },
-  Copy {
-    from: Buffer,
-    to: Buffer,
-  },
-  Reduce {
-    id: usize,
-    method: &'static str,
-    from: Buffer,
+  Call {
+    #[serde(flatten)]
+    call: Call,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<usize>,
   },
   Load {
     id: usize,
-    from: Buffer,
+    from: String,
   },
   Store {
-    to: Buffer,
+    to: String,
     value: usize,
   },
   Bind {
@@ -138,15 +121,17 @@ struct Builder {
   names: BTreeMap<String, Local>,
   inputs: Vec<Option<Shape>>,
   output: Option<Shape>,
-  initialized: BTreeSet<Buffer>,
-  scratch: usize,
+  memory: Memory,
+  output_init: Option<Span>,
+  row_axis: Option<AxisCount>,
+  width: String,
   values: usize,
   in_loop: bool,
   body: Vec<Op>,
 }
 
 impl Schedule {
-  pub(super) fn check(signature: &Signature, launch: &Launch<'_>) -> Result<(Layout, Self)> {
+  pub(super) fn check(signature: &Signature, launch: &Launch<'_>) -> Result<(Layout, Self, Facts)> {
     let Launch {
       constants,
       setup,
@@ -169,13 +154,22 @@ impl Schedule {
         .span
         .error("allocate the output before entering `tile::kernel`")
     })?;
-    if b.lookup(tail)? != Local::Buffer(Buffer::Output) {
+    let Local::Buffer(out) = b.lookup(tail)? else {
+      return Err(tail.span.error("return the newly allocated output tensor"));
+    };
+    if b.memory.buffers[out].space != Space::Output {
       return Err(tail.span.error("return the newly allocated output tensor"));
     }
     b.index(count, Index::Rows, "row count for the grid")?;
     b.define(row, Local::Index(Index::Row))?;
+    b.row_axis = Some(AxisCount {
+      index: row.value.clone(),
+      axis: grid.clone(),
+      step: 1,
+    });
+    b.width = width.clone();
     b.block(block)?;
-    if !b.initialized.contains(&Buffer::Output) {
+    if !b.memory.writes.contains_key(&b.memory.buffers[out].name) {
       return Err(tail.span.error("the tile kernel never writes its output"));
     }
     let layout = Layout {
@@ -186,15 +180,27 @@ impl Schedule {
         .collect(),
       output,
     };
+    // Matrix/vector input shapes are inferred from all indexed uses.
+    for (slot, kind) in layout.inputs.iter().chain([&layout.output]).enumerate() {
+      let buffer = &mut b.memory.buffers[slot];
+      buffer.shape = match kind {
+        Shape::Matrix => vec![Extent::Dim(grid.clone()), Extent::Dim(width.clone())],
+        Shape::Rows => vec![Extent::Dim(grid.clone())],
+        Shape::Vector => vec![Extent::Dim(width.clone())],
+      };
+      b.memory
+        .facts
+        .buffer(buffer, if slot == out { b.output_init } else { None });
+    }
     let program = Self {
       grid,
       width,
       row: row.value.clone(),
       threads,
-      scratch_buffers: b.scratch,
+      buffers: b.memory.buffers,
       body: b.body,
     };
-    Ok((layout, program))
+    Ok((layout, program, b.memory.facts))
   }
 }
 
@@ -215,9 +221,16 @@ impl Builder {
     for (name, input) in &signature.parameters {
       let local = match input {
         Input::Tensor => {
-          let slot = b.inputs.len();
           b.inputs.push(None);
-          Local::Buffer(Buffer::Input(slot))
+          Local::Buffer(b.memory.declare(
+            Buffer {
+              name: name.clone(),
+              shape: vec![],
+              element: Element::Dtype,
+              space: Space::Input,
+            },
+            span,
+          )?)
         }
         Input::Bool => return Err(span.error("boolean parameters require a block grid")),
         Input::Float => {
@@ -259,6 +272,7 @@ impl Builder {
         let (rows, width) = (binding(m)?, binding(n)?);
         self.define(rows, Local::Index(Index::Rows))?;
         self.define(width, Local::Index(Index::Width))?;
+        self.memory.facts.shape(init.span, 2);
         dims = Some((rows.value.clone(), width.value.clone()));
       } else {
         let name = binding(pattern)?;
@@ -280,7 +294,21 @@ impl Builder {
             ));
           }
         };
-        self.define(name, Local::Buffer(Buffer::Output))?;
+        let slot = self.memory.declare(
+          Buffer {
+            name: name.value.clone(),
+            shape: vec![],
+            element: if shape == Shape::Rows {
+              Element::F32
+            } else {
+              Element::Dtype
+            },
+            space: Space::Output,
+          },
+          name.span,
+        )?;
+        self.define(name, Local::Buffer(slot))?;
+        self.output_init = Some(init.span);
         self.output = Some(shape);
       }
     }
@@ -313,14 +341,15 @@ impl Builder {
       })
   }
 
-  fn index(&self, expr: &Expr, expected: Index, description: &str) -> Result<()> {
+  fn index(&mut self, expr: &Expr, expected: Index, description: &str) -> Result<()> {
     if self.lookup(expr).ok() != Some(Local::Index(expected)) {
       return Err(expr.span.error(format!("expected the {description}")));
     }
+    self.memory.facts.typed(expr.span, "i32");
     Ok(())
   }
 
-  fn extent(&self, shape: &Expr, expected: Index, description: &str) -> Result<()> {
+  fn extent(&mut self, shape: &Expr, expected: Index, description: &str) -> Result<()> {
     if let ExprKind::List(values) = &shape.value
       && let [dim] = &values[..]
     {
@@ -334,13 +363,16 @@ impl Builder {
   }
 
   fn matrix(&mut self, expr: &Expr) -> Result<()> {
-    let Local::Buffer(Buffer::Input(slot)) = self.lookup(expr)? else {
+    let Local::Buffer(slot) = self.lookup(expr)? else {
       return Err(expr.span.error("expected an input tensor"));
     };
     self.input(slot, Shape::Matrix, expr.span)
   }
 
   fn input(&mut self, slot: usize, shape: Shape, span: Span) -> Result<()> {
+    if slot >= self.inputs.len() {
+      return Err(span.error("expected an input tensor"));
+    }
     if self.inputs[slot].is_some_and(|previous| previous != shape) {
       return Err(span.error("a tensor cannot have both matrix and vector accesses"));
     }
@@ -358,15 +390,20 @@ impl Builder {
         );
       }
       self.extent(&call.positional[0], Index::Width, "row width")?;
-      let slot = self.scratch;
-      self.scratch += 1;
-      let name = name.value.clone();
-      self.body.push(if op == "alloc_fragment" {
-        Op::AllocFragment { slot, name }
-      } else {
-        Op::AllocShared { slot, name }
-      });
-      Local::Buffer(Buffer::Scratch(slot))
+      let buf = Buffer {
+        name: name.value.clone(),
+        element: Element::F32,
+        shape: vec![Extent::Dim(self.width.clone())],
+        space: if op == "alloc_shared" {
+          Space::Shared
+        } else {
+          Space::Fragment
+        },
+      };
+      self.memory.facts.buffer(&buf, Some(init.span));
+      let slot = self.memory.declare(buf, name.span)?;
+      self.body.push(Op::Alloc { slot });
+      Local::Buffer(slot)
     } else {
       if let Some(ty) = ty
         && !matches!(&ty.value, TypeKind::Named(n, args) if matches!(n.as_str(), "f32" | "float") && args.is_empty())
@@ -432,9 +469,10 @@ impl Builder {
           );
         }
         StmtKind::AssignAccess(target, None, value) => {
-          let to = self.access(target)?;
+          let slot = self.access(target)?;
           let value = self.expr(value)?;
-          self.write(to, target.span)?;
+          let to = self.memory.buffers[slot].name.clone();
+          self.memory.access(&to, Access::Write, target.span)?;
           self.body.push(Op::Store { to, value });
         }
         StmtKind::Eval(expr) if !self.in_loop => self.copy(expr)?,

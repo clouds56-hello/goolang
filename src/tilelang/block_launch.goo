@@ -21,7 +21,7 @@ fn block_extents(variant: PyObject, dims: PyObject, gpu: bool) -> PyObject {
 
 fn block_workspace(variant: PyObject, dims: PyObject, framework: str) -> bool {
   let mut elements = 0n;
-  for buf in variant["scratch"] {
+  for buf in tile_scratch(variant) {
     elements = elements + block_size(block_shape(dims, buf["shape"]));
   }
   tile_require(elements <= 2147483647, "scratch size exceeds the 32-bit index range");
@@ -36,7 +36,7 @@ fn block_ir(
   let b = importlib::import_module("tilelang.language.eager.builder").Builder();
   let gpu = framework == "cuda";
   let layout = plan["layout"];
-  let scratch = variant["scratch"];
+  let scratch = tile_scratch(variant);
   let extents = block_extents(variant, dims, gpu);
   let logical = py::dict();
   let workspace = block_workspace(variant, extents, framework);
@@ -87,7 +87,7 @@ fn block_ir(
       let shape = block_shape(extents, buf["shape"]);
       let original = block_shape(dims, buf["shape"]);
       if bool(shape != original) { logical[name] = original; }
-      let storage = block_types(dtype, framework, bool(buf["f32"]));
+      let storage = block_types(dtype, framework, str(buf["element"]) == "f32");
       shapes[name] = shape;
       types[name] = storage;
       if workspace {
@@ -127,7 +127,7 @@ fn block_ir(
         for buf in scratch {
           let name = buf["name"];
           let tile = if !gpu { t.alloc_local(shapes[name], types[name]) }
-          else if bool(buf["shared"]) { t.alloc_shared(shapes[name], types[name]) }
+          else if str(buf["space"]) == "shared" { t.alloc_shared(shapes[name], types[name]) }
           else { t.alloc_fragment(shapes[name], types[name]) };
           buffers[name] = b.bind_immutable(tile_name(name), tile);
         }
@@ -153,7 +153,7 @@ fn block_run(
   ));
   let mut entry = cache.get(key);
   if entry is None {
-    let (dims, rows_aligned) = block_dimensions(plan["layout"]["tensors"], shapes, strides);
+    let (dims, rows_aligned) = block_dimensions(plan, shapes, strides);
     let framework = tile_framework(x);
     let backend = tile_backend();
     let variant = tile_variant(plan, x, framework);
@@ -166,9 +166,9 @@ fn block_run(
     let kernel = tile_choose(kernels, args);
     let workspace = py::list();
     if block_workspace(variant, dims, framework) {
-      for buf in variant["scratch"] {
+      for buf in tile_scratch(variant) {
         let shape = block_shape(dims, buf["shape"]);
-        let ty = block_types(dtype, framework, bool(buf["f32"]));
+        let ty = block_types(dtype, framework, str(buf["element"]) == "f32");
         workspace.append(py::tuple((shape, py::getattr(torch, ty))));
       }
     }
@@ -184,21 +184,33 @@ fn block_run(
 
 // Rank, shared dimensions and physical spans depend only on sizes and
 // strides. Validate them once for each concrete input layout.
-fn block_dimensions(tensors: PyObject, shapes: PyObject, strides: PyObject) -> (PyObject, bool) {
+fn block_dimensions(plan: PyObject, shapes: PyObject, strides: PyObject) -> (PyObject, bool) {
+  let tensors = plan["layout"]["tensors"];
+  let inputs = py::list();
+  for param in plan["parameters"] {
+    if str(param[1]) == "tensor" { inputs.append(param[0]); }
+  }
   let dims = py::dict();
   let mut rows_aligned = true;
   for i in 0..i32(py::len(tensors)) {
     let axes = tensors[i]["axes"];
     let shape = shapes[i];
     let rank = i32(py::len(axes));
-    tile_require(i32(py::len(shape)) == rank, "wrong tensor rank for tile input");
+    let found = i32(py::len(shape));
+    if found != rank {
+      tile_require(false, f"wrong tensor rank for tile input {str(inputs[i])}, expected {rank}, found {found}");
+    }
     tile_require(block_size(shape) <= 2147483647, "tile input exceeds the 32-bit index range");
     for j in 0..rank {
       let size = int(shape[j]);
       let name = axes[j];
       tile_require(size > 0, "block kernels require nonempty tensor dimensions");
       if name in dims {
-        tile_require(size == int(dims[name]), f"mismatched tile dimension {str(name)}");
+        let expected = int(dims[name]);
+        if size != expected {
+          tile_require(false,
+            f"mismatched tile dimension {str(name)} at {str(inputs[i])}.shape[{j}], expected {expected}, found {size}");
+        }
       } else { dims[name] = size; }
     }
     if i in strides {

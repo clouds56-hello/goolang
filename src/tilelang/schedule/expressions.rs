@@ -10,88 +10,78 @@ impl Builder {
     id
   }
 
-  fn read(&self, buffer: Buffer, span: Span) -> Result<()> {
-    match buffer {
-      Buffer::Output => Err(span.error("the output tensor is write-only")),
-      Buffer::Scratch(_) if !self.initialized.contains(&buffer) => {
-        Err(span.error("fill the scratch buffer before reading it"))
-      }
-      _ => Ok(()),
-    }
-  }
-
-  pub(super) fn write(&mut self, buffer: Buffer, span: Span) -> Result<()> {
-    if matches!(buffer, Buffer::Input(_)) {
-      return Err(span.error("tile inputs are read-only"));
-    }
-    if !self.initialized.insert(buffer) && buffer == Buffer::Output {
-      return Err(span.error("the output tensor must be written exactly once"));
-    }
-    Ok(())
-  }
-
   // With the grid bound to rows and each loop bound to columns, these
   // three forms establish bounds and unique ownership of every store.
-  pub(super) fn access(&mut self, expr: &Expr) -> Result<Buffer> {
-    let buffer =
-      match &expr.value {
-        ExprKind::Index(base, lane) => match self.lookup(base)? {
-          Local::Buffer(Buffer::Output) if self.output == Some(Shape::Rows) && !self.in_loop => {
-            self.index(lane, Index::Row, "current row index")?;
-            Buffer::Output
+  pub(super) fn access(&mut self, expr: &Expr) -> Result<usize> {
+    let buffer = match &expr.value {
+      ExprKind::Index(base, lane) => match self.lookup(base)? {
+        Local::Buffer(slot)
+          if self.memory.buffers[slot].space == Space::Output
+            && self.output == Some(Shape::Rows)
+            && !self.in_loop =>
+        {
+          self.index(lane, Index::Row, "current row index")?;
+          slot
+        }
+        Local::Buffer(slot) if self.in_loop && self.memory.buffers[slot].space != Space::Output => {
+          self.index(lane, Index::Column, "current parallel index")?;
+          if slot < self.inputs.len() {
+            self.input(slot, Shape::Vector, expr.span)?;
           }
-          Local::Buffer(buffer) if self.in_loop && buffer != Buffer::Output => {
-            self.index(lane, Index::Column, "current parallel index")?;
-            if let Buffer::Input(slot) = buffer {
-              self.input(slot, Shape::Vector, expr.span)?;
-            }
-            buffer
-          }
-          _ => return Err(expr.span.error(
-            "expected a vector or scratch access inside `tile::parallel`, or `out[row]` outside it",
-          )),
-        },
-        ExprKind::Axes(base, axes) if self.in_loop => {
-          let [Axis::Key(row), Axis::Key(col)] = &axes[..] else {
-            return Err(
-              expr
-                .span
-                .error("expected a matrix access `tensor[row, column]`"),
-            );
-          };
-          self.index(row, Index::Row, "current row index")?;
-          self.index(col, Index::Column, "current parallel index")?;
-          self.matrix_buffer(base)?
+          slot
         }
         _ => {
+          return Err(expr.span.error(
+            "expected a vector or scratch access inside `tile::parallel`, or `out[row]` outside it",
+          ));
+        }
+      },
+      ExprKind::Axes(base, axes) if self.in_loop => {
+        let [Axis::Key(row), Axis::Key(col)] = &axes[..] else {
           return Err(
             expr
               .span
-              .error("access a matrix inside `tile::parallel` with `tensor[row, column]`"),
+              .error("expected a matrix access `tensor[row, column]`"),
           );
-        }
-      };
+        };
+        self.index(row, Index::Row, "current row index")?;
+        self.index(col, Index::Column, "current parallel index")?;
+        self.matrix_buffer(base)?
+      }
+      _ => {
+        return Err(
+          expr
+            .span
+            .error("access a matrix inside `tile::parallel` with `tensor[row, column]`"),
+        );
+      }
+    };
     Ok(buffer)
   }
 
-  fn matrix_buffer(&mut self, base: &Expr) -> Result<Buffer> {
+  fn matrix_buffer(&mut self, base: &Expr) -> Result<usize> {
     match self.lookup(base)? {
-      Local::Buffer(Buffer::Output) if self.output == Some(Shape::Matrix) => Ok(Buffer::Output),
-      Local::Buffer(Buffer::Input(slot)) => {
+      Local::Buffer(slot)
+        if self.memory.buffers[slot].space == Space::Output
+          && self.output == Some(Shape::Matrix) =>
+      {
+        Ok(slot)
+      }
+      Local::Buffer(slot) if slot < self.inputs.len() => {
         self.input(slot, Shape::Matrix, base.span)?;
-        Ok(Buffer::Input(slot))
+        Ok(slot)
       }
       _ => Err(base.span.error("expected a matrix buffer")),
     }
   }
 
-  fn region(&mut self, expr: &Expr) -> Result<Buffer> {
+  fn region(&mut self, expr: &Expr) -> Result<Spanned<Region>> {
     let error = || {
       expr
         .span
         .error("expected a complete row `tensor[row, ..]`, vector or scratch buffer")
     };
-    if let ExprKind::Axes(base, axes) = &expr.value {
+    let (slot, offsets) = if let ExprKind::Axes(base, axes) = &expr.value {
       let [Axis::Key(row), Axis::Slice(slice)] = &axes[..] else {
         return Err(error());
       };
@@ -99,16 +89,21 @@ impl Builder {
         return Err(error());
       }
       self.index(row, Index::Row, "current row index")?;
-      return self.matrix_buffer(base);
-    }
-    match self.lookup(expr)? {
-      Local::Buffer(Buffer::Input(slot)) => {
-        self.input(slot, Shape::Vector, expr.span)?;
-        Ok(Buffer::Input(slot))
+      (self.matrix_buffer(base)?, vec![self.row_axis.clone(), None])
+    } else {
+      match self.lookup(expr)? {
+        Local::Buffer(slot) if slot < self.inputs.len() => {
+          self.input(slot, Shape::Vector, expr.span)?;
+          (slot, vec![None])
+        }
+        Local::Buffer(slot) if self.memory.buffers[slot].space != Space::Output => (slot, vec![]),
+        _ => return Err(error()),
       }
-      Local::Buffer(buf @ Buffer::Scratch(_)) => Ok(buf),
-      _ => Err(error()),
-    }
+    };
+    Ok(expr.span.at(Region {
+      name: self.memory.buffers[slot].name.clone(),
+      offsets,
+    }))
   }
 
   pub(super) fn copy(&mut self, expr: &Expr) -> Result<()> {
@@ -127,13 +122,12 @@ impl Builder {
       return Err(error());
     }
     let from = self.region(source)?;
-    self.read(from, source.span)?;
     let to = self.region(dest)?;
-    if from == to {
+    if from.value.name == to.value.name {
       return Err(dest.span.error("copy requires distinct buffers"));
     }
-    self.write(to, dest.span)?;
-    self.body.push(Op::Copy { from, to });
+    let call = self.memory.call(Contract::COPY, [from, to], expr.span)?;
+    self.body.push(Op::Call { call, id: None });
     Ok(())
   }
 
@@ -148,8 +142,9 @@ impl Builder {
         Local::Buffer(_) => return Err(expr.span.error("index a buffer or pass it to a tile reduction")),
       },
       E::Index(..) | E::Axes(..) => {
-        let from = self.access(expr)?;
-        self.read(from, expr.span)?;
+        let slot = self.access(expr)?;
+        let from = self.memory.buffers[slot].name.clone();
+        self.memory.access(&from, Access::Read, expr.span)?;
         self.value(|id| Op::Load { id, from })
       }
       E::Literal(Scalar::Float(bits)) => {
@@ -189,16 +184,13 @@ impl Builder {
       _ => return Err(expr.span.error("unsupported expression in a tile kernel")
         .help("Use scalar arithmetic, indexed loads or a tile intrinsic. Keep Python calls on the host.")),
     };
+    self.memory.facts.typed(expr.span, "f32");
     Ok(id)
   }
 
   fn reduction(&mut self, name: &str, call: CallSite<'_>, span: Span) -> Result<usize> {
-    let method = match name {
-      "reduce_sum" => "sum",
-      "reduce_mean" => "mean",
-      "reduce_min" => "min",
-      "reduce_max" => "max",
-      _ => return Err(span.error(format!("unknown scalar operation `tile::{name}`"))),
+    let Some(contract) = Contract::fold(name) else {
+      return Err(span.error(format!("unknown scalar operation `tile::{name}`")));
     };
     if self.in_loop {
       return Err(span.error("reduce the completed buffer outside `tile::parallel`"));
@@ -210,10 +202,15 @@ impl Builder {
     if !plain(&call) {
       return Err(error());
     }
-    let Local::Buffer(from @ Buffer::Scratch(_)) = self.lookup(arg)? else {
+    let Local::Buffer(slot) = self.lookup(arg)? else {
       return Err(error());
     };
-    self.read(from, arg.span)?;
-    Ok(self.value(|id| Op::Reduce { id, method, from }))
+    let buf = &self.memory.buffers[slot];
+    if !matches!(buf.space, Space::Shared | Space::Fragment) {
+      return Err(error());
+    }
+    let args = [arg.span.at(Region::whole(&buf.name))];
+    let call = self.memory.call(contract, args, span)?;
+    Ok(self.value(|id| Op::Call { id: Some(id), call }))
   }
 }

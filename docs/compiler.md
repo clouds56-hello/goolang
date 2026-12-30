@@ -88,12 +88,23 @@ GOO_DEVICE=cuda cargo test --locked --test cli tilelang:: -- --include-ignored
 The [row checker](../src/tilelang/schedule.rs) infers a last-axis view
 from accesses. The [block checker](../src/tilelang/blocks.rs) matches
 physical dimensions, tile origins, matrix products and output coverage.
-Both check initialization. A tile kernel has two views in the compiler.
+Both use the [device types](../src/ir/tile.rs) and
+[intrinsic contracts](../src/tilelang/intrinsics.rs). Each call checks
+every read before recording writes. A matrix product reads its
+accumulator, so it requires an earlier write. A clipped pipeline may
+execute zero times, so writes introduced inside it cannot initialize
+buffers used after the loop. The [launch checks](../src/tilelang/blocks/limits.rs)
+bound scratch size during checking and again at the requested dimensions
+for each candidate. See the [type and effect tests](../tests/cli/tilelang_types.rs).
+
+A tile kernel has two views in the compiler.
 
 - `goo hir` retains the expanded Goo syntax and spans for each
-  `TileVariant`. The tile checker handles the launch and intrinsics.
-  `goo tile --emit schedule` lists its checked device operations.
-  `goo tile --emit plan` gives the selected plan as JSON.
+  `TileVariant`. A scratch allocation keeps its symbolic extent names.
+  Each buffer intrinsic has direct `effects` in operand order.
+  `goo tile --emit schedule` lists checked operations with the selected
+  tile constants. `goo tile --emit plan` exposes the buffer table,
+  region offsets and access modes as [JSON](../rfcs/0319-typed-tile-buffers.md#compatibility).
 - `goo mir` and `goo ir` show the generated host launcher. Its `TilePlan`
   load names an entry in the linked `tiles` or `tile_specializations`
   table. For example, `tile.plan @rms_norm` loads a Python object.

@@ -9,6 +9,18 @@ pub(super) fn threads(framework: Framework, count: u16) -> String {
   }
 }
 
+impl Call {
+  pub(super) fn listing(&self, options: &str) -> String {
+    let operands = self
+      .args
+      .iter()
+      .map(|a| format!("{} {}", a.access, a.region))
+      .collect::<Vec<_>>()
+      .join(", ");
+    format!("call {}({operands}{options})", self.intrinsic)
+  }
+}
+
 pub struct Selection<'a> {
   kernel: &'a Kernel,
   framework: Framework,
@@ -22,7 +34,7 @@ impl Selection<'_> {
     self.implementation.span
   }
 
-  pub fn plan(&self) -> serde_json::Value {
+  fn base_plan(&self) -> serde_json::Value {
     let kernel = self.kernel;
     serde_json::json!({
       "name": kernel.name, "symbol": kernel.symbol, "framework": self.framework.name(),
@@ -78,8 +90,8 @@ impl Selection<'_> {
         writeln!(out, "  const {sizes}").unwrap();
       }
       match (&kernel.layout, schedule) {
-        (Layout::Rows(layout), Schedule::Rows(rows)) => {
-          rows.listing(&mut out, &kernel.signature, layout, self.framework)
+        (Layout::Rows(_), Schedule::Rows(rows)) => {
+          rows.listing(&mut out, &kernel.signature, self.framework)
         }
         (Layout::Blocks(_), Schedule::Blocks(blocks)) => blocks.listing(&mut out, self.framework),
         _ => unreachable!("schedule matches its checked layout"),
@@ -132,16 +144,20 @@ impl Kernel {
       implementation,
     })
   }
+}
 
-  pub fn specialize_preview(
+impl Selection<'_> {
+  /// Validate the selected candidates against concrete preview sizes.
+  /// Both inspector front ends use this path before displaying a launch.
+  pub fn plan(
     &self,
-    plan: &mut serde_json::Value,
     rows: Option<u32>,
     width: Option<u32>,
     dimensions: &[String],
     flags: &[String],
-  ) -> std::result::Result<(), String> {
-    let Layout::Blocks(layout) = &self.layout else {
+  ) -> std::result::Result<serde_json::Value, String> {
+    let mut plan = self.base_plan();
+    let Layout::Blocks(layout) = &self.kernel.layout else {
       if !dimensions.is_empty() || !flags.is_empty() {
         return Err("use --rows and --width for a last-axis kernel".into());
       }
@@ -151,7 +167,7 @@ impl Kernel {
       }
       plan["rows"] = rows.into();
       plan["width"] = width.into();
-      return Ok(());
+      return Ok(plan);
     };
     if rows.is_some() || width.is_some() {
       return Err("use --dim NAME=SIZE to set a block kernel's physical dimensions".into());
@@ -188,7 +204,20 @@ impl Kernel {
         return Err("tile shape exceeds the 32-bit index range".into());
       }
     }
+    for (index, (_, schedule)) in self.implementation.schedules().enumerate() {
+      let Schedule::Blocks(block) = schedule else {
+        unreachable!("schedule matches its checked layout")
+      };
+      block.check_limits(self.framework, &dims).map_err(|error| {
+        if self.implementation.schedules().count() > 1 {
+          format!("candidate {}: {error}", index + 1)
+        } else {
+          error
+        }
+      })?;
+    }
     let names: Vec<_> = self
+      .kernel
       .signature
       .parameters
       .iter()
@@ -207,6 +236,6 @@ impl Kernel {
     }
     plan["dimensions"] = serde_json::json!(dims);
     plan["flags"] = serde_json::json!(values);
-    Ok(())
+    Ok(plan)
   }
 }

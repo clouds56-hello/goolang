@@ -259,7 +259,7 @@ impl Facts {
     contracts: &[TypeRequirements],
   ) -> hir::Program {
     let mut tree = Tree {
-      tile: false,
+      tile: None,
       facts: self,
       package,
       files: BTreeMap::new(),
@@ -319,7 +319,7 @@ impl Facts {
 }
 
 struct Tree<'a> {
-  tile: bool,
+  tile: Option<&'a crate::tilelang::Facts>,
   package: &'a Package,
   facts: &'a Facts,
   files: BTreeMap<usize, String>,

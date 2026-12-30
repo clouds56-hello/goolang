@@ -139,9 +139,7 @@ impl BlockBuilder {
     let t = self.t;
     for op in body {
       let kind = str(op["op"]);
-      if kind == "copy" {
-        self.copy(op["from"], op["to"]);
-      } else if kind == "parallel" {
+      if kind == "parallel" {
         let shape = block_shape(self.extents, op["shape"]);
         with pos = self.parallel(shape) {
           let indices = block_indices(pos, shape);
@@ -175,23 +173,34 @@ impl BlockBuilder {
         self.values[op["name"]] = b.bind_immutable(tile_name(op["name"]), self.value(op["value"]));
       } else if kind == "store" {
         self.write(op["to"], self.lanes(op["indices"]), self.value(op["value"]));
-      } else if kind == "gemm" {
-        self.gemm(op);
-      } else if kind == "reduce" {
-        self.reduce(op);
       } else {
-        let value = if kind == "clear" { t.float32(0.0) } else { self.value(op["value"]) };
-        let name = op["to"];
-        if self.gpu && name not in self.logical {
-          b.eval(t.fill(self.buffers[name], value));
-        } else {
-          let shape = self.shapes[name];
-          with pos = self.parallel(shape) {
-            self.write(name, block_indices(pos, shape), value);
-          }
-        }
+        self.call(op);
       }
     }
+  }
+
+  fn call(self, op: PyObject) {
+    let name = str(op["intrinsic"]);
+    let args = op["args"];
+    match name {
+      "tile::copy" => self.copy(args[0], args[1]),
+      "tile::gemm" => self.gemm(op),
+      "tile::reduce_sum" | "tile::reduce_max" => self.reduce(op),
+      "tile::clear" | "tile::fill" => {
+        let t = self.t;
+        let value = if name == "tile::clear" { t.float32(0.0) } else { self.value(op["value"]) };
+        let to = args[0]["name"];
+        if self.gpu && to not in self.logical {
+          self.builder.eval(t.fill(self.buffers[to], value));
+        } else {
+          let shape = self.shapes[to];
+          with pos = self.parallel(shape) {
+            self.write(to, block_indices(pos, shape), value);
+          }
+        }
+      },
+      _ => tile_require(false, f"unknown block intrinsic {name}"),
+    };
   }
 
   fn origin(self, region: PyObject) -> PyObject {
@@ -251,9 +260,10 @@ impl BlockBuilder {
   fn gemm(self, op: PyObject) {
     let t = self.t;
     let b = self.builder;
-    let a = op["a"];
-    let rhs = op["b"];
-    let c = op["acc"];
+    let args = op["args"];
+    let a = args[0]["name"];
+    let rhs = args[1]["name"];
+    let c = args[2]["name"];
     let transpose = bool(op["transpose_b"]);
     let rows = int(self.shapes[c][0]);
     let cols = int(self.shapes[c][1]);
@@ -281,10 +291,10 @@ impl BlockBuilder {
   fn reduce(self, op: PyObject) {
     let t = self.t;
     let b = self.builder;
-    let src = op["from"];
-    let dst = op["to"];
+    let src = op["args"][0]["name"];
+    let dst = op["args"][1]["name"];
     let axis = i32(op["dim"]);
-    let maximum = str(op["method"]) == "max";
+    let maximum = str(op["intrinsic"]) == "tile::reduce_max";
     let mut data = self.buffers[src];
     let result = self.buffers[dst];
     if self.gpu {

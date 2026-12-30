@@ -1,14 +1,11 @@
-//! Restore the names behind row buffer slots. The numeric IDs are the
-//! actual scalar values used by the checked schedule and the adapter.
+//! Device values are f32, including explicit conversions from a row index.
 use super::*;
 use std::fmt::Write;
 
 struct Names<'a> {
   schedule: &'a Schedule,
-  layout: &'a Layout,
-  inputs: Vec<&'a str>,
+  buffers: BTreeMap<&'a str, &'a Buffer>,
   scalars: Vec<&'a str>,
-  scratch: Vec<&'a str>,
 }
 
 impl Schedule {
@@ -16,80 +13,73 @@ impl Schedule {
     &self,
     out: &mut String,
     signature: &Signature,
-    layout: &Layout,
     framework: Framework,
   ) {
-    let parameters = |kind| {
-      signature
+    let names = Names {
+      schedule: self,
+      buffers: self.buffers.iter().map(|b| (b.name.as_str(), b)).collect(),
+      scalars: signature
         .parameters
         .iter()
-        .filter_map(|(name, ty)| (*ty == kind).then_some(name.as_str()))
-        .collect()
-    };
-    let mut names = Names {
-      schedule: self,
-      layout,
-      inputs: parameters(Input::Tensor),
-      scalars: parameters(Input::Float),
-      scratch: vec![""; self.scratch_buffers],
+        .filter_map(|(name, ty)| (*ty == Input::Float).then_some(name.as_str()))
+        .collect(),
     };
     let threads = preview::threads(framework, self.threads.unwrap_or(128));
     writeln!(out, "  grid {} in {}{threads}", self.row, self.grid).unwrap();
+    for buf in &self.buffers {
+      if matches!(buf.space, Space::Input | Space::Output) {
+        writeln!(out, "  {}: {}", buf.name, buf.ty()).unwrap();
+      }
+    }
     names.body(out, &self.body, None);
-    out.push_str("  return @output\n");
+    let output = self
+      .buffers
+      .iter()
+      .find(|b| b.space == Space::Output)
+      .unwrap();
+    writeln!(out, "  return {}", output.name).unwrap();
   }
 }
 
-impl<'a> Names<'a> {
-  fn address(&self, buffer: Buffer, column: Option<&str>) -> String {
-    let (name, shape) = match buffer {
-      Buffer::Input(i) => (self.inputs[i], self.layout.inputs[i]),
-      Buffer::Scratch(i) => {
-        let name = self.scratch[i];
-        return column.map_or_else(|| name.to_owned(), |j| format!("{name}[{j}]"));
-      }
-      Buffer::Output => ("@output", self.layout.output),
-    };
+impl Names<'_> {
+  fn address(&self, name: &str, column: Option<&str>) -> String {
+    let buf = self.buffers[name];
     let row = &self.schedule.row;
     let col = column.unwrap_or("..");
-    match shape {
-      Shape::Matrix => format!("{name}[{row}, {col}]"),
-      Shape::Vector => format!("{name}[{col}]"),
-      Shape::Rows => format!("{name}[{row}]"),
+    match (buf.space, buf.shape.len()) {
+      (_, 2) => format!("{name}[{row}, {col}]"),
+      (Space::Input, _) => format!("{name}[{col}]"),
+      (Space::Output, _) => format!("{name}[{row}]"),
+      _ => column.map_or_else(|| name.into(), |j| format!("{name}[{j}]")),
     }
   }
 
-  fn body(&mut self, out: &mut String, ops: &'a [Op], column: Option<&str>) {
+  fn body(&self, out: &mut String, ops: &[Op], column: Option<&str>) {
     let pad = if column.is_some() { "    " } else { "  " };
     let width = &self.schedule.width;
     for op in ops {
       let line = match op {
-        Op::AllocFragment { slot, name } | Op::AllocShared { slot, name } => {
-          self.scratch[*slot] = name;
-          let space = if matches!(op, Op::AllocShared { .. }) {
-            "shared"
-          } else {
-            "fragment"
-          };
-          format!("{name} = alloc_{space} f32[{width}]")
+        Op::Alloc { slot } => {
+          let buf = &self.schedule.buffers[*slot];
+          format!("{}: {}", buf.name, buf.ty())
         }
         Op::Parallel { index, body } => {
           writeln!(out, "{pad}parallel {index} in {width} {{").unwrap();
           self.body(out, body, Some(index));
           "}".into()
         }
-        Op::Copy { from, to } => format!(
-          "copy {} -> {}",
-          self.address(*from, None),
-          self.address(*to, None)
-        ),
-        Op::Reduce { id, method, from } => {
-          format!("%{id} = reduce_{method} {}", self.address(*from, None))
+        Op::Call { call, id } => {
+          let text = call.listing("");
+          if let Some(id) = id {
+            format!("%{id}: f32 = {text}")
+          } else {
+            text
+          }
         }
-        Op::Load { id, from } => format!("%{id} = load {}", self.address(*from, column)),
-        Op::Store { to, value } => format!("store %{value} -> {}", self.address(*to, column)),
-        Op::Bind { id, name, value } => format!("%{id} = bind {name}, %{value}"),
-        Op::Scalar { id, slot } => format!("%{id} = scalar {}", self.scalars[*slot]),
+        Op::Load { id, from } => format!("%{id}: f32 = load {}", self.address(from, column)),
+        Op::Store { to, value } => format!("store %{value} -> {}", self.address(to, column)),
+        Op::Bind { id, name, value } => format!("%{id}: f32 = bind {name}, %{value}"),
+        Op::Scalar { id, slot } => format!("%{id}: f32 = scalar {}", self.scalars[*slot]),
         Op::Index { id, index } => {
           let name = match index {
             Index::Rows => &self.schedule.grid,
@@ -97,16 +87,16 @@ impl<'a> Names<'a> {
             Index::Row => &self.schedule.row,
             Index::Column => column.expect("column inside a parallel loop"),
           };
-          format!("%{id} = index {name}")
+          format!("%{id}: f32 = index {name}")
         }
-        Op::Literal { id, value } => format!("%{id} = const {value:?}"),
-        Op::Unary { id, method, input } => format!("%{id} = {method} %{input}"),
+        Op::Literal { id, value } => format!("%{id}: f32 = const {value:?}"),
+        Op::Unary { id, method, input } => format!("%{id}: f32 = {method} %{input}"),
         Op::Binary {
           id,
           method,
           lhs,
           rhs,
-        } => format!("%{id} = {method} %{lhs}, %{rhs}"),
+        } => format!("%{id}: f32 = {method} %{lhs}, %{rhs}"),
       };
       writeln!(out, "{pad}{line}").unwrap();
     }

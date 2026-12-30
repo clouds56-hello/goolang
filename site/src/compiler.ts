@@ -23,6 +23,7 @@ export interface HirNode {
   expansion?: number;
   label?: string;
   ty?: string;
+  effects?: { buffer: string; access: "read" | "write" | "read_write" }[];
   coerced_to?: string;
   dispatch?: "python" | "wrapping_i32" | "primitive" | "function" | "multi" | "indirect" | "concatenation";
   target?: HirTarget;

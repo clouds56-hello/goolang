@@ -171,6 +171,8 @@ results across implementations.
   checked program for target inspection and execution. Keep the expanded
   syntax of each implementation for source inspection. In HIR a
   `TileKernel` groups the `TileVariant` bodies and their source spans.
+  [RFC 0319](0319-typed-tile-buffers.md) describes their buffer types
+  and the effects of each checked call.
 2. Compile the host as ordinary Goo with a private adapter. Its MIR and
   linked IR use a `TilePlan` reference to the checked kernel. The linked
   `tiles` table holds the variants. [Explicit tile arguments](0316-tile-parameters.md)

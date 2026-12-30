@@ -127,7 +127,7 @@ from array_dispatch import add
 
 print(add([1, 2], np.array([3, 4])))`,
   }],
-  ["tile_matmul", "Tiled matrix multiplication", "Kernels", "Inspect a pipelined TileLang GEMM. A plain call uses 32 × 64 × 32 tiles. Use matmul::<_> in Goo to tune on CUDA.", "tilelang/#choose-tile-sizes", {
+  ["tile_matmul", "Tiled matrix multiplication", "Kernels", "Select acc to follow the running sum through a pipelined GEMM. A plain call uses 32 × 64 × 32 tiles. Use matmul::<_> to tune on CUDA.", "tilelang/#choose-tile-sizes", {
     packages: "PyTorch and TileLang",
     code: `import torch
 from tile_matmul import matmul

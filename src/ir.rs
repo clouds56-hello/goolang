@@ -5,6 +5,7 @@
 //! Aggregate fields have fixed offsets. Lists additionally carry a length.
 
 pub(crate) mod callables;
+pub mod tile;
 use crate::{
   Span,
   syntax::{Binary, Host, Unary},

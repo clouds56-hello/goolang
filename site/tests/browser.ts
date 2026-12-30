@@ -352,11 +352,11 @@ fn main() { println(even(4)); }`);
 
 async function testKernels(page: Page) {
   await page.goto(root + "playground/?example=rms_norm");
-  assert.match(await finish(page), /kernel @rms_norm[\s\S]*threads 128[\s\S]*reduce_sum squares/);
+  assert.match(await finish(page), /kernel @rms_norm[\s\S]*threads 128[\s\S]*tile::reduce_sum\(read squares\)/);
   assert(await page.locator("#tab-output").isHidden());
   await page.selectOption("#target", "b200");
   const listing = await finish(page);
-  assert.match(listing, /threads 256[\s\S]*copy x\[row, \.\.\] -> values/);
+  assert.match(listing, /threads 256[\s\S]*tile::copy\(read x\[row, \.\.\], write values\)/);
   await page.locator('[data-symbol="%3"]').last().click();
   assert.equal(await page.locator("[data-symbol][data-definition]:focus").textContent(), "%3");
   assert.equal(await page.locator("[data-symbol].marked").count(), 2);
@@ -397,16 +397,27 @@ async function testKernels(page: Page) {
   await page.click("#tile-switch");
   assert.equal(await finish(page), listing);
   await page.selectOption("#target", "cann");
-  assert.match(await finish(page), /variant cann[\s\S]*reduce_mean squares/);
+  assert.match(await finish(page), /variant cann[\s\S]*tile::reduce_mean\(read squares\)/);
   assert.doesNotMatch(await page.innerText("#schedule"), /threads|undefined/);
   await page.locator("#tab-plan").press("ArrowRight");
   assert.match(await finish(page), /fn rms_norm[\s\S]*TileVariant cann/);
   await page.locator("#tab-hir").press("Home");
   assert.match(await finish(page), /variant cann/);
   await page.selectOption("#example", "tile_matmul");
-  assert.match(await finish(page), /const BM = 32[\s\S]*pipelined p[\s\S]*gemm lhs, rhs -> acc/);
+  assert.match(await finish(page), /const BM = 32[\s\S]*pipelined p[\s\S]*tile::gemm\(read lhs, read rhs, read\/write acc\)/);
   assert.equal(await page.inputValue("#target"), "cuda");
   assert(await page.locator("#source").evaluate(el => el.scrollTop > 0));
+  await page.locator('[data-symbol="acc"]').last().click();
+  assert.equal(await page.locator("[data-symbol][data-definition]:focus").textContent(), "acc");
+  assert.equal(await page.locator("[data-symbol].marked").count(), 4);
+  await page.click("#tab-hir");
+  const matrix = await finish(page);
+  assert.match(matrix, /Let acc: Buffer<f32, \[BM, BN\], Fragment>/);
+  await page.locator("#result-text .hir-source").filter({ hasText: "read/write acc" }).click();
+  assert.equal(await page.locator("#source").evaluate((e: HTMLTextAreaElement) =>
+    e.value.slice(e.selectionStart, e.selectionEnd)), "tile::gemm(lhs, rhs, acc)");
+  await page.click("#tab-plan");
+  await finish(page);
   await page.selectOption("#kernel", "add");
   assert.match(await finish(page), /kernel @add/);
   assert.equal(await page.locator("#source").evaluate(el => el.scrollTop), 0);
@@ -435,6 +446,9 @@ async function testKernels(page: Page) {
   await finish(page);
   await page.selectOption("#kernel", "matmul::<_>");
   assert.match(await finish(page), /candidate 1 of 2[\s\S]*candidate 2 of 2/);
+  await page.locator('[data-symbol="2.acc"]').last().click();
+  assert.equal(await page.locator('[data-symbol="2.acc"].marked').count(), 4);
+  assert.equal(await page.locator('[data-symbol="1.acc"].marked').count(), 0);
   const automatic = JSON.parse(new TextDecoder().decode(await download(page, "matmul_auto.plan.json")));
   assert.equal(automatic.implementation.candidates[0].constants.BM, 64);
   await page.click("#tab-ir");
@@ -444,6 +458,9 @@ async function testKernels(page: Page) {
   await page.click("#tab-mir");
   assert.match(await finish(page), /tile\.plan @matmul::<_>/);
   await page.click("#tab-plan");
+  await page.fill("#source", edited.replace("tile::clear(acc);", ""));
+  await page.click("#run");
+  assert.match(await finish(page), /fill .acc. before reading it[\s\S]*tile::clear\(acc\)/);
   await page.fill("#source", edited.replace("tile::gemm", "tile::missing"));
   await page.click("#run");
   assert.match(await finish(page), /missing|unsupported/);
@@ -561,7 +578,7 @@ async function testLayout(page: Page) {
       "playground/?example=rms_norm&target=b200", "playground/?example=tile_matmul&tab=ir",
       "playground/?example=flash_attention&tab=hir", "playground/?example=mixed_pipeline",
       "playground/?example=torch_layers", "examples/", "examples/?group=Packages", "docs/tilelang/",
-      "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+      "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0319/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);
       if (route.startsWith("playground")) await finish(page);

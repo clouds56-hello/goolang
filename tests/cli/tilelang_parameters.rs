@@ -26,7 +26,7 @@ fn inspection_distinguishes_schedule_constants_from_tensor_extents() {
   let base = &plan["implementation"];
   assert_eq!(base["constants"], json!({"BM":32,"BN":64,"BK":32}));
   assert_eq!(base["grid"][1]["step"], 32);
-  assert_eq!(base["scratch"][2]["shape"], json!([32, 64]));
+  assert_eq!(buffer(base, "acc")["shape"], json!([32, 64]));
   assert!(base.get("candidates").is_none());
   let auto = preview(
     root,
@@ -36,8 +36,8 @@ fn inspection_distinguishes_schedule_constants_from_tensor_extents() {
   let candidate = &auto["implementation"]["candidates"][0];
   assert_eq!(candidate["constants"], json!({"BM":64,"BN":64,"BK":32}));
   assert_eq!(candidate["grid"][1]["step"], 64);
-  assert_eq!(candidate["scratch"][2]["shape"], json!([64, 64]));
-  assert_eq!(candidate["body"][2]["to"]["offsets"][0]["step"], 64);
+  assert_eq!(buffer(candidate, "acc")["shape"], json!([64, 64]));
+  assert_eq!(candidate["body"][2]["args"][1]["offsets"][0]["step"], 64);
 
   let fixed = preview(
     root,
@@ -51,7 +51,7 @@ fn inspection_distinguishes_schedule_constants_from_tensor_extents() {
   assert!(imp.get("candidates").is_none());
   assert_eq!(imp["constants"], json!({"BM":32,"BN":128,"BK":16}));
   assert_eq!(imp["grid"][0]["step"], 128);
-  assert_eq!(imp["scratch"][1]["shape"], json!([16, 128]));
+  assert_eq!(buffer(imp, "rhs")["shape"], json!([16, 128]));
   let cpu = preview(
     root,
     &[
@@ -112,7 +112,7 @@ pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<96>(a, b) }
   assert!(listing.contains("const BM = 64, BN = 128, BK = 32"));
   assert!(listing.contains("const BM = 32, BN = 128, BK = 16"));
   assert!(listing.contains("pipelined p in ceildiv(k, 32) stages 2"));
-  assert!(listing.contains("gemm lhs, rhs -> acc"));
+  assert!(listing.contains("call tile::gemm(read lhs, read rhs, read/write acc)"));
   let ordinary = preview(root, &["--kernel", "matmul"]);
   assert_eq!(
     ordinary["const_defaults"],
@@ -278,8 +278,10 @@ pub fn another(a: Tensor, b: Tensor) -> Tensor { a.products::matmul::<32, 128, 1
     assert!(key.starts_with(&format!("{name}::<")), "{key}");
     let schedule = &plan["variants"]["default"];
     assert!(schedule.get("candidates").is_none());
-    let buffers = &schedule["scratch"];
-    shapes.push(json!([buffers[0]["shape"], buffers[1]["shape"]]));
+    shapes.push(json!([
+      buffer(schedule, "lhs")["shape"],
+      buffer(schedule, "rhs")["shape"]
+    ]));
   }
   for shape in [json!([[64, 32], [32, 64]]), json!([[32, 16], [16, 128]])] {
     assert!(shapes.contains(&shape), "{shapes:?}");

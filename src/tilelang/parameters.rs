@@ -85,6 +85,7 @@ impl Declaration {
 #[derive(Debug)]
 struct Template {
   item: Item,
+  facts: Facts,
   choices: Vec<Configuration>,
 }
 
@@ -114,22 +115,22 @@ impl Configuration {
     signature: &Signature,
     constants: Constants,
     target: Option<Framework>,
-  ) -> Result<(Layout, Self)> {
+  ) -> Result<(Layout, Self, Facts)> {
     let ItemKind::Function { body, .. } = &item.kind else {
       unreachable!()
     };
     let options = item.tile().unwrap().options;
     let launch = Launch::parse(body, options, &constants)?;
-    let (layout, schedule) = if launch.tiled() {
+    let (layout, schedule, facts) = if launch.tiled() {
       let cuda = options.device.is_some() || options.framework.or(target) == Some(Framework::Cuda);
-      let (layout, program) = blocks::Schedule::check(signature, &launch, cuda)?;
-      (Layout::Blocks(layout), Schedule::Blocks(program))
+      let (layout, program, facts) = blocks::Schedule::check(signature, &launch, cuda)?;
+      (Layout::Blocks(layout), Schedule::Blocks(program), facts)
     } else {
       if signature.result == Output::Pair {
         return Err(body.span.error("a pair of outputs requires a tiled grid"));
       }
-      let (layout, program) = schedule::Schedule::check(signature, &launch)?;
-      (Layout::Rows(layout), Schedule::Rows(program))
+      let (layout, program, facts) = schedule::Schedule::check(signature, &launch)?;
+      (Layout::Rows(layout), Schedule::Rows(program), facts)
     };
     Ok((
       layout,
@@ -137,6 +138,7 @@ impl Configuration {
         constants,
         schedule,
       },
+      facts,
     ))
   }
 
@@ -148,13 +150,15 @@ impl Configuration {
     span: Span,
     target: Option<Framework>,
   ) -> Result<Self> {
-    let (access, config) = Self::check(item, signature, constants, target).map_err(|err| {
-      span
+    let (access, config, _) = Self::check(item, signature, constants, target).map_err(|err| {
+      let mut diagnostic = span
         .error(format!(
           "invalid schedule for `{}`: {}",
           item.name.value, err.message
         ))
-        .previous(err.span)
+        .previous(err.span);
+      diagnostic.help = err.help;
+      diagnostic
     })?;
     if &access != layout {
       return Err(span.error("a tile specialization must preserve tensor input and output shapes"));
@@ -181,7 +185,7 @@ impl Variant {
     // Check all choices, including those reached only through an explicit `_`.
     let target = (!declaration.candidates.is_empty()).then_some(Framework::Cuda);
     let bind = |values: &[u32]| names.iter().cloned().zip(values.iter().copied()).collect();
-    let (layout, base) = Configuration::check(&item, signature, bind(first), target)?;
+    let (layout, base, facts) = Configuration::check(&item, signature, bind(first), target)?;
     let span = item.name.span;
     if names.is_empty() {
       return Ok((
@@ -190,6 +194,7 @@ impl Variant {
           span,
           template: Arc::new(Template {
             item,
+            facts,
             choices: vec![],
           }),
           base,
@@ -209,7 +214,11 @@ impl Variant {
       )?);
     }
     let defaults = declaration.bindings(&Overrides::new());
-    let template = Arc::new(Template { item, choices });
+    let template = Arc::new(Template {
+      item,
+      facts,
+      choices,
+    });
     Ok((layout, Self::matching(&template, &defaults, span)?))
   }
 
@@ -286,11 +295,11 @@ impl Variant {
 }
 
 impl Kernel {
-  pub(crate) fn sources(&self) -> impl Iterator<Item = (&'static str, &Item)> {
+  pub(crate) fn sources(&self) -> impl Iterator<Item = (&'static str, &Item, &Facts)> {
     self
       .variants
       .iter()
-      .map(|(&target, v)| (target, &v.template.item))
+      .map(|(&target, v)| (target, &v.template.item, &v.template.facts))
   }
 
   fn with_arguments(&self, values: &Overrides, span: Span) -> Result<Self> {

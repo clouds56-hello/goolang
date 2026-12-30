@@ -5,6 +5,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 mod expressions;
+mod limits;
 mod listing;
 mod operations;
 
@@ -20,33 +21,19 @@ pub(super) struct Tensor {
   pub f32: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
-enum Extent {
-  Fixed(u32),
-  Dim(String),
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct AxisCount {
-  index: String,
-  axis: String,
-  step: u32,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct Scratch {
-  name: String,
-  shape: Vec<Extent>,
-  f32: bool,
-  shared: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
-struct Region {
-  name: String,
-  // A missing index denotes the origin of an axis copied in full.
-  offsets: Vec<Option<AxisCount>>,
+impl Tensor {
+  fn buffer(&self, name: &Ident, space: Space) -> Buffer {
+    Buffer {
+      name: name.value.clone(),
+      element: if self.f32 {
+        Element::F32
+      } else {
+        Element::Dtype
+      },
+      shape: self.axes.iter().cloned().map(Extent::Dim).collect(),
+      space,
+    }
+  }
 }
 
 // Only a symbolic extent covering a full physical axis may grow. A
@@ -63,35 +50,22 @@ pub(super) struct Schedule {
   threads: u16,
   alignment: BTreeMap<String, Alignment>,
   outputs: Vec<String>,
-  scratch: Vec<Scratch>,
+  // A generic launch can be valid on CPU and incompatible with CUDA.
+  // Preserve the first unsatisfied fixed-extent rule for target inspection.
+  #[serde(skip)]
+  cuda_issue: Option<String>,
+  buffers: Vec<Buffer>,
   body: Vec<Op>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Op {
-  Clear {
-    to: String,
-  },
-  Fill {
-    to: String,
-    value: Value,
-  },
-  Copy {
-    from: Region,
-    to: Region,
-  },
-  Gemm {
-    a: String,
-    b: String,
-    acc: String,
-    transpose_b: bool,
-  },
-  Reduce {
-    method: &'static str,
-    from: String,
-    to: String,
-    dim: usize,
+  Call {
+    #[serde(flatten)]
+    call: Call,
+    #[serde(flatten)]
+    options: CallOptions,
   },
   Parallel {
     indices: Vec<String>,
@@ -114,6 +88,7 @@ enum Op {
   },
   Bind {
     name: String,
+    ty: ScalarKind,
     value: Value,
   },
   Store {
@@ -121,6 +96,15 @@ enum Op {
     indices: Vec<String>,
     value: Value,
   },
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+enum CallOptions {
+  None {},
+  Fill { value: Value },
+  Product { transpose_b: bool },
+  Axis { dim: usize },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -162,11 +146,24 @@ enum Value {
 
 // Keep index arithmetic integral across bindings and conditional
 // expressions. A floating-point value cannot bound a device loop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 enum ScalarKind {
+  #[serde(rename = "i32")]
   Index,
+  #[serde(rename = "f32")]
   Float,
+  #[serde(rename = "bool")]
   Bool,
+}
+
+impl ScalarKind {
+  fn name(self) -> &'static str {
+    match self {
+      Self::Index => "i32",
+      Self::Float => "f32",
+      Self::Bool => "bool",
+    }
+  }
 }
 
 #[derive(Clone, Debug)]
@@ -186,11 +183,12 @@ enum Binding {
 struct Checker {
   threads: u16,
   check_cuda: bool,
+  cuda_issue: Option<String>,
+  minimum_scratch: limits::ScratchSize,
   alignment: BTreeMap<String, Alignment>,
   names: BTreeMap<String, Binding>,
-  initialized: BTreeSet<String>,
+  memory: Memory,
   grid: Vec<AxisCount>,
-  scratch: Vec<Scratch>,
 }
 
 fn ident(expr: &Expr) -> Result<&Ident> {
@@ -222,7 +220,7 @@ impl Schedule {
     signature: &Signature,
     launch: &Launch<'_>,
     check_cuda: bool,
-  ) -> Result<(Layout, Self)> {
+  ) -> Result<(Layout, Self, Facts)> {
     let mut c = Checker {
       threads: launch.threads.unwrap_or(128),
       check_cuda,
@@ -332,7 +330,7 @@ impl Schedule {
       );
     }
     for name in &names {
-      if !c.initialized.contains(name) {
+      if !c.memory.writes.contains_key(name) {
         return Err(
           launch
             .tail
@@ -347,10 +345,12 @@ impl Schedule {
         grid: c.grid,
         threads: c.threads,
         alignment: c.alignment,
+        cuda_issue: c.cuda_issue,
         outputs: names,
-        scratch: c.scratch,
+        buffers: c.memory.buffers,
         body,
       },
+      c.memory.facts,
     ))
   }
 }
@@ -443,14 +443,20 @@ impl Checker {
             .error("a block kernel supports one to four tensor axes"),
         );
       }
-      let Some(input @ Binding::Input(None)) = self.names.get_mut(&input.value) else {
+      let Some(slot @ Binding::Input(None)) = self.names.get_mut(&input.value) else {
         return Err(input.span.error("bind each input tensor shape once"));
       };
-      *input = Binding::Input(Some(Tensor { axes, f32 }));
+      let tensor = Tensor { axes, f32 };
+      let buffer = tensor.buffer(input, Space::Input);
+      self.memory.facts.buffer(&buffer, None);
+      self.memory.facts.shape(init.span, tensor.axes.len());
+      self.memory.declare(buffer, input.span)?;
+      *slot = Binding::Input(Some(tensor));
       return Ok(());
     }
     let name = binding(pattern)?;
     if let ExprKind::Int(_) = init.value {
+      self.memory.facts.typed(init.span, "i32");
       return self.define(name, Binding::Constant(self.fixed(init)?));
     }
     let Some((kind, call)) = intrinsic(init) else {
@@ -492,6 +498,9 @@ impl Checker {
         );
       }
     };
+    let buffer = tensor.buffer(name, Space::Output);
+    self.memory.facts.buffer(&buffer, Some(init.span));
+    self.memory.declare(buffer, name.span)?;
     self.define(name, Binding::Output(tensor))
   }
 
@@ -503,10 +512,13 @@ impl Checker {
       if !plain(&call) {
         return Err(expr.span.error("expected `tile::ceildiv(axis, size)`"));
       }
+      self.memory.facts.typed(axis.span, "i32");
+      self.memory.facts.typed(size.span, "i32");
       (self.dimension(axis)?, self.fixed(size)?)
     } else {
       (self.dimension(expr)?, 1)
     };
+    self.memory.facts.typed(expr.span, "i32");
     let origin = AxisCount {
       index: name.value.clone(),
       axis,
@@ -545,6 +557,7 @@ impl Checker {
       if ident(init)?.value != launch.row.value {
         return Err(init.span.error("expected the launch grid"));
       }
+      self.memory.facts.shape(init.span, launch.grid.len());
       stmts = rest;
       bindings(pattern)?
     };
@@ -573,13 +586,38 @@ impl Checker {
       );
     }
     let shape = axes.iter().map(|v| self.extent(v)).collect::<Result<_>>()?;
-    self.define(name, Binding::Scratch(self.scratch.len()))?;
-    self.scratch.push(Scratch {
+    let buf = Buffer {
       name: name.value.clone(),
       shape,
-      f32: float32(&call, span)?,
-      shared: kind == "alloc_shared",
-    });
+      element: if float32(&call, span)? {
+        Element::F32
+      } else {
+        Element::Dtype
+      },
+      space: if kind == "alloc_shared" {
+        Space::Shared
+      } else {
+        Space::Fragment
+      },
+    };
+    // Symbolic dimensions are positive. Reject allocations that cannot
+    // fit even at their minimum, regardless of the eventual target.
+    self
+      .minimum_scratch
+      .add(&buf, |_| 1)
+      .map_err(|message| span.error(message))?;
+    // Preserve symbolic tile sizes for HIR. The checked program itself
+    // references the values bound by this particular specialization.
+    let mut source = buf.clone();
+    for (axis, expr) in source.shape.iter_mut().zip(axes) {
+      self.memory.facts.typed(expr.span, "i32");
+      if let ExprKind::Var(id) = &expr.value {
+        *axis = Extent::Dim(id.value.clone());
+      }
+    }
+    self.memory.facts.buffer(&source, Some(span));
+    let slot = self.memory.declare(buf, name.span)?;
+    self.define(name, Binding::Scratch(slot))?;
     Ok(())
   }
 }

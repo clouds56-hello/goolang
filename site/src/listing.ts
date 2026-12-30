@@ -15,7 +15,9 @@ export function treeMarkup(rows: TypedRow[]) {
   return rows.map(({ text, span }) => {
     const line = highlight(text);
     if (!span || span.file !== 0 || span.end <= span.start) return line;
-    return `<button class="hir-source" type="button" title="Select source" data-start="${span.start}" data-end="${span.end}">${line}</button>`;
+    // Preserve the text for copying. Align wrapped effects with their call.
+    const indent = text.length - text.trimStart().length;
+    return `<button class="hir-source" type="button" title="Select source" style="--depth:${indent}ch" data-start="${span.start}" data-end="${span.end}">${line}</button>`;
   }).join("\n");
 }
 
@@ -58,7 +60,9 @@ export function typedTree(hir: Artifacts["hir"], index: number, variant?: string
     if (node.ty) text += ": " + node.ty;
     if (node.coerced_to) text += " -> " + node.coerced_to;
     const choice = resolution(hir, node);
-    if (choice) text += "  // " + choice;
+    const effects = node.effects?.map(e => e.access.replace("_", "/") + " " + e.buffer);
+    const details = [choice, ...(effects ?? [])].filter(Boolean);
+    if (details.length) text += "  // " + details.join(", ");
     rows.push({ text, span: node.span });
     for (const target of node.alternatives ?? []) {
       rows.push({
@@ -159,28 +163,40 @@ export function bytecode(source: string) {
 // Work on the compiler's plain text. Quoted data, including strings
 // that look like block labels or markup, stays a single escaped token.
 export function symbolMarkup(source: string, language: "goo" | "tile" = "goo") {
+  const tile = language === "tile";
+  const tokens = tile ? /"(?:\\.|[^"\\])*"|%\d+|[\p{ID_Start}_]\p{ID_Continue}*/gu : /"(?:\\.|[^"\\])*"|%\d+|(?<= )bb\d+\b/g;
+  const buffers = new Set<string>();
   let scope = "";
   return source.split("\n").map(line => {
-    // The row schedule restarts numbering for each tuning candidate.
-    if (language === "tile") {
+    // Every candidate has its own buffers and starts numbering at %0.
+    if (tile) {
       const candidate = line.match(/^  candidate (\d+) of \d+$/);
-      if (candidate) scope = candidate[1] + ".";
+      if (candidate) {
+        scope = candidate[1] + ".";
+        buffers.clear();
+      }
     }
     let body = "";
     let end = 0;
-    for (const token of line.matchAll(/"(?:\\.|[^"\\])*"|%\d+|(?<= )bb\d+\b/g)) {
+    for (const token of line.matchAll(tokens)) {
       const name = token[0];
+      if (name.startsWith('"')) continue;
       const start = token.index;
-      const block = name.startsWith("bb");
+      const next = start + name.length;
+      const block = !tile && name.startsWith("bb");
       // A type can itself be named bb1. Only a label at the start of
       // a block or a terminator can name a control-flow destination.
-      if (name.startsWith('"')) continue;
-      if (block && (language === "tile" || (start !== 2 && (!line.startsWith("    ") || line.startsWith("    %"))))) continue;
+      if (block && start !== 2 && (!line.startsWith("    ") || line.startsWith("    %"))) continue;
+      if (tile && !name.startsWith("%")) {
+        if (line.startsWith(": Buffer<", next)) buffers.add(name);
+        else if (!buffers.has(name) || !(line[next] === "[" || /(?:read|write) $/.test(line.slice(0, start))
+          || line.startsWith("  return "))) continue;
+      }
       body += highlight(line.slice(end, start), language);
-      end = start + name.length;
-      const definition = block ? start === 2 : language === "tile" ? line.startsWith(" = ", end) : line[end] === ":";
+      end = next;
+      const definition = block ? start === 2 : line[end] === ":";
       const label = block ? "Go to block" : "Find definition of";
-      body += `<button type="button" data-symbol="${scope}${name}"${definition ? ' data-definition' : ''} title="${label} ${name}">${name}</button>`;
+      body += `<button type="button" data-symbol="${scope}${escape(name)}"${definition ? ' data-definition' : ''} title="${label} ${escape(name)}">${escape(name)}</button>`;
     }
     return body + highlight(line.slice(end), language);
   }).join("\n");

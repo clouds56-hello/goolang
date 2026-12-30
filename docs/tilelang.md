@@ -406,10 +406,11 @@ Test that your variants agree with a reference before measuring them.
 ## Inspect the generated code
 
 The playground opens a tile example on **Kernel**. Choose a device
-to see the checked operations for that implementation. Select a value
-such as `%3` to find its definition and uses. **Raw JSON** shows the
-exact plan. **HIR** shows the authored body. Select a row there to
-highlight its source. **MIR**, **IR** and **Bytecode**
+to see the checked operations for that implementation. Select a buffer
+such as `acc` or a value such as `%3` to find its definition and uses
+within one candidate. **Raw JSON** shows the exact plan. **HIR** shows
+the authored body, symbolic types and buffer accesses. Select a row
+there to highlight its source. **MIR**, **IR** and **Bytecode**
 show the generated host launcher. Use **View kernel** to return to
 the device operations.
 
@@ -425,11 +426,50 @@ that fragment in two parallel loops. The second command lists both
 matrix schedules eligible for automatic selection. Physical dimensions
 remain symbolic. No timing takes place during inspection.
 
+### Read a checked kernel
+
+Follow `acc` in **Tiled matrix multiplication**. HIR shows
+`Buffer<f32, [BM, BN], Fragment>` on the allocation. In the first
+candidate, `BM` is 32 and `BN` is 64. The relevant lines in **Kernel**
+are shown below.
+
+```text
+  acc: Buffer<f32, [32, 64], Fragment>
+  call tile::clear(write acc)
+    call tile::gemm(read lhs, read rhs, read/write acc)
+  call tile::copy(read acc, write out[by * 32, bx * 64])
+```
+
+The GEMM inside the pipeline adds to the existing accumulator. Remove
+`tile::clear(acc);` to see why that first write matters. Goo points at
+the uninitialized `acc` in the GEMM call. Restore the clear before the
+loop to keep the running sum across iterations.
+
+`Buffer` is inspector notation. Its three parts give the element type,
+logical shape and storage space. `dtype` takes the tensor storage type
+at launch. `f32` always means FP32. The [checked IR](../rfcs/0319-typed-tile-buffers.md)
+also records the read and write modes for each buffer argument.
+
+### From checked operations to TileLang
+
 The launcher loads a checked plan by name, such as `TilePlan @rms_norm`.
 The host decodes the module's private plan data once at initialization.
 The plan contains operations and buffer layouts. Goo never evaluates
 kernel source text at runtime. A live call selects a variant from the
 input device and compiles it for the input shape when needed.
+
+Goo checks initialization, shapes and tile origins for each constant
+configuration. A physical kernel whose scratch element count already
+exceeds the 32-bit index range fails at the offending allocation. For
+symbolic sizes, the preview checks each selected candidate with the
+requested dimensions and target padding. A CUDA preview also checks
+the GEMM tile multiples and the size of the grid.
+
+At launch, Goo checks tensor ranks, shared dimensions,
+dtypes, devices and strides. For example, if `a.shape` is `(4, 7)`
+and `b.shape` is `(4, 7)`, `matmul(a, b)` reports that `b.shape[0]`
+must be 7. TileLang handles the final mapping to hardware layouts and
+instructions. A valid schedule can still exceed a device's resources.
 
 To see the generated TileLang IR, use the Python environment above.
 

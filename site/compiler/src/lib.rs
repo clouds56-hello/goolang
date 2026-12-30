@@ -111,8 +111,7 @@ fn compile_source(bytes: &[u8]) -> Result<Vec<u8>, String> {
   }
   for (name, kernel) in program.tiles.iter().chain(&program.tile_specializations) {
     let selection = kernel.select(framework, device)?;
-    let mut plan = selection.plan();
-    kernel.specialize_preview(&mut plan, None, None, &[], &[])?;
+    let mut plan = selection.plan(None, None, &[], &[])?;
     plan["dtype"] = "float32".into();
     let preview = TilePlan {
       source: selection.source(),

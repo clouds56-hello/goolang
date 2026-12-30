@@ -3,13 +3,16 @@
 //! The embedded Goo adapter builds TileLang PrimFuncs on first use.
 
 mod blocks;
+mod intrinsics;
 mod launch;
 mod parameters;
 mod preview;
 mod schedule;
 mod target;
 
-use crate::{Diagnostic, Source, Span, syntax::*};
+use crate::{Diagnostic, Source, Span, Spanned, ir::tile::*, syntax::*};
+pub(crate) use intrinsics::Facts;
+use intrinsics::{Contract, Memory, Rule};
 use launch::{Launch, intrinsic, plain};
 pub use parameters::Declaration;
 use parameters::{Constants, Overrides, Variant};

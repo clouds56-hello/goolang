@@ -26,8 +26,8 @@ fn pipeline_indices_and_intervals_have_distinct_roles() {
   assert_eq!(window["start"]["method"], "sub");
   assert_eq!(window["end"]["name"], "limit");
   assert_eq!(window["stages"], 2);
-  assert_eq!(window["body"][0]["from"]["offsets"][1], window["axis"]);
-  assert_eq!(ops[3]["to"]["offsets"][1]["index"], "row");
+  assert_eq!(window["body"][0]["args"][0]["offsets"][1], window["axis"]);
+  assert_eq!(ops[3]["args"][1]["offsets"][1]["index"], "row");
   success(root, &["build", "ops.goo", "-o", "guide.pyc"]);
 }
 

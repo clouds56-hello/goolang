@@ -63,10 +63,12 @@ The generator replaces the contents of `site/dist/`.
   includes the entire module. Choose CPython 3.12, 3.13 or 3.14 to match
   the interpreter that will import it.
 - **Kernel** lists the checked device operations from `goo tile --emit schedule`.
-  Select any numbered row value to find its definition and all its
-  uses within that schedule. **Raw JSON** and the download give the exact `goo tile` plan with
+  Select a named buffer or numbered value to find its definition and
+  uses within one candidate. For example, `acc` connects the allocation,
+  clear, matrix product and output copy. **Raw JSON** and the download give the exact `goo tile` plan with
   default dimensions, flags and data type. Pick a kernel and a target.
-  HIR shows the selected source body. MIR, IR and Bytecode show the
+  HIR shows symbolic buffer types and reads and writes in the selected
+  source body. MIR, IR and Bytecode show the
   generated host launcher and its named plan load. Use **View kernel**
   to return to the selected schedule. Try **RMSNorm with TileLang** on CUDA and B200, or
   inspect the constants in **Tiled matrix multiplication**. The preview

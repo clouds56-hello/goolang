@@ -30,12 +30,15 @@ fn matrix_tiles_and_both_product_orientations() {
   assert_eq!(imp["grid"][0]["axis"], "n");
   assert_eq!(imp["grid"][0]["step"], 64);
   assert_eq!(imp["grid"][1]["axis"], "m");
-  assert_eq!(imp["scratch"][0]["shared"], true);
-  assert_eq!(imp["scratch"][2]["f32"], true);
+  assert_eq!(buffer(imp, "lhs")["space"], "shared");
+  assert_eq!(buffer(imp, "acc")["element"], "f32");
   let ops = &imp["body"];
-  assert_eq!(operations(ops), ["clear", "pipelined", "copy"]);
+  assert_eq!(operations(ops), ["tile::clear", "pipelined", "tile::copy"]);
   assert_eq!(ops[1]["stages"], 2);
-  assert_eq!(operations(&ops[1]["body"]), ["copy", "copy", "gemm"]);
+  assert_eq!(
+    operations(&ops[1]["body"]),
+    ["tile::copy", "tile::copy", "tile::gemm"]
+  );
   assert_eq!(ops[1]["body"][2]["transpose_b"], false);
   let nt = inspect(root, "gemm_nt", &[]);
   assert_eq!(
@@ -74,8 +77,8 @@ pub fn copy_vector(x: Tensor) -> Tensor {
   write(dir.path(), "ops.goo", src);
   let plan = preview(dir.path(), &["--dim", "n=133"]);
   let ops = &plan["implementation"]["body"];
-  assert_eq!(ops[0]["from"]["offsets"][0]["step"], 128);
-  assert_eq!(ops[1]["to"]["offsets"][0]["index"], "block");
+  assert_eq!(ops[0]["args"][0]["offsets"][0]["step"], 128);
+  assert_eq!(ops[1]["args"][1]["offsets"][0]["index"], "block");
   rejected(
     &src.replace("out[block * size]", "out[block]"),
     "partition of",
@@ -111,16 +114,25 @@ fn attention_specializations_are_bounded_and_typed() {
     serde_json::json!({"axes":["batch","heads","m"],"f32":true})
   );
   let schedule = &masked["implementation"];
-  let sizes = schedule["scratch"].as_array().unwrap();
-  for buf in sizes {
+  let buffers = schedule["buffers"].as_array().unwrap();
+  for buf in buffers
+    .iter()
+    .filter(|b| b["space"] == "shared" || b["space"] == "fragment")
+  {
     let axes = buf["shape"].as_array().unwrap();
     assert!(!axes.iter().any(|v| v == "n" || v == "m"), "{buf}");
   }
   let body = schedule["body"].as_array().unwrap();
   let pipeline = body.iter().find(|op| op["op"] == "pipelined").unwrap();
   let steps = operations(&pipeline["body"]);
-  assert_eq!(steps.iter().filter(|&&s| s == "gemm").count(), 2);
-  assert_eq!(steps.iter().filter(|&&s| s == "reduce").count(), 2);
+  assert_eq!(steps.iter().filter(|&&s| s == "tile::gemm").count(), 2);
+  assert_eq!(
+    steps
+      .iter()
+      .filter(|&&s| matches!(s, "tile::reduce_max" | "tile::reduce_sum"))
+      .count(),
+    2
+  );
   let dkv = inspect(root, "flash_dkv", &[]);
   assert_eq!(dkv["layout"]["tensors"][4]["f32"], true);
   assert_eq!(

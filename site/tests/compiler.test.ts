@@ -40,13 +40,31 @@ test("MIR and its JSON agree about the branch and loop parameters", async () => 
 });
 
 test("device value links stay within a single tile schedule", () => {
-  const first = "  candidate 1 of 2\n    %0 = load x[i, j]\n    store %0 -> y[j]";
+  const first = "  candidate 1 of 2\n    %0: f32 = load x[i, j]\n    store %0 -> y[j]";
   const second = first.replace("candidate 1", "candidate 2");
   const markup = symbolMarkup(first + "\n" + second, "tile");
   expect(markup.match(/data-symbol="1\.%0"/g)).toHaveLength(2);
   expect(markup.match(/data-symbol="2\.%0"/g)).toHaveLength(2);
   expect(markup.match(/data-definition/g)).toHaveLength(2);
   expect(symbolMarkup("  grid bb1 in width", "tile")).not.toContain("data-symbol");
+});
+
+test("buffer links include reads, writes and returns in just one candidate", () => {
+  const first = [
+    "  candidate 1 of 2",
+    "  bb1: Buffer<f32, [m, n], Fragment>",
+    "  输出: Buffer<dtype, [m, n], Output>",
+    "  call tile::gemm(read lhs, read rhs, read/write bb1)",
+    "  store bb1[i, j] -> 输出[i, j]",
+    "  return 输出",
+  ].join("\n");
+  const markup = symbolMarkup(first + "\n  candidate 2 of 2\n  call tile::clear(write bb1)", "tile");
+  expect(markup.match(/data-symbol="1\.bb1"/g)).toHaveLength(3);
+  expect(markup.match(/data-symbol="1\.输出"/g)).toHaveLength(3);
+  expect(markup.match(/data-definition/g)).toHaveLength(2);
+  expect(markup).not.toContain("Go to block");
+  expect(markup).not.toContain('data-symbol="2.');
+  expect(markup).toContain("&lt;");
 });
 
 test("public Python functions support inspection without a Wasm runtime", () => {
@@ -68,14 +86,17 @@ test("tile plan chooses the source variant and keeps the full Python module", as
     const plan = JSON.parse(json);
     expect(listing).toContain("kernel @rms_norm");
     expect(listing).toContain("target " + target + "  variant " + expected);
-    expect(listing).toContain(expected === "cann" ? "reduce_mean squares" : "reduce_sum squares");
-    expect(listing.includes("copy x[row, ..] -> values")).toBe(expected === "b200");
+    expect(listing).toContain(expected === "cann" ? "tile::reduce_mean(read squares)" : "tile::reduce_sum(read squares)");
+    expect(listing.includes("tile::copy(read x[row, ..], write values)")).toBe(expected === "b200");
     expect(listing).not.toContain("undefined");
     const id = data.hir.functions.findIndex(fn => fn.name === "rms_norm");
     const tree = typedTree(data.hir, id, expected);
     expect(tree[0].span).toEqual(span);
     expect(tree.filter(row => row.text.includes("TileVariant"))).toHaveLength(1);
     expect(tree.some(row => row.text.includes("TileIntrinsic tile::parallel"))).toBeTrue();
+    expect(tree.some(row => row.text.includes("Let squares: Buffer<f32, [n], Fragment>"))).toBeTrue();
+    expect(tree.some(row => row.text.includes("Index: f32  // read weight"))).toBeTrue();
+    expect(tree.some(row => row.text.includes("Axes: dtype  // write out"))).toBeTrue();
     expect(host).toBe(data.hir.functions[id].linked_function);
     expect(instructions(data.ir, host!)).toContain("TilePlan @rms_norm");
     expect(data.mir[host!]).toContain("tile.plan @rms_norm");
@@ -108,11 +129,30 @@ pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<64>(a, b) }
   expect(plans["matmul::<64>"].listing).toContain("BM = 64");
   expect(plans["matmul::<64>"].listing).not.toContain("candidate");
   expect(plans["matmul::<_>"].listing).toContain("candidate 2 of 2");
+  const automatic = plans["matmul::<_>"].listing;
+  expect(automatic).toContain("acc: Buffer<f32, [32, 64], Fragment>");
+  expect(automatic).toContain("acc: Buffer<f32, [64, 64], Fragment>");
+  const id = data.hir.functions.findIndex(fn => fn.name === "matmul");
+  const tree = typedTree(data.hir, id, "default");
+  expect(tree.some(row => row.text.includes("Let acc: Buffer<f32, [BM, BN], Fragment>"))).toBeTrue();
+  const product = tree.find(row => row.text.includes("Call tile::gemm: None  // read lhs, read rhs, read/write acc"));
+  expect(source.slice(product?.span?.start, product?.span?.end)).toBe("tile::gemm(lhs, rhs, acc)");
   for (const [key, plan] of Object.entries(plans)) {
     expect(instructions(data.ir, plan.host!)).toContain("TilePlan @" + key);
     expect(data.mir[plan.host!]).toContain("tile.plan @" + key);
     expect(data.bytecode[plan.host!].body).toContain("$tile." + key);
   }
+});
+
+test("tile limits apply to the selected target before building a plan", async () => {
+  const file = new URL("../../examples/transformer_kernels/src/matrix.goo", import.meta.url);
+  const source = await Bun.file(file).text();
+  const oversized = compile(source.replace("let size = 32;", "let size = 32768;"));
+  expect("error" in oversized && oversized.error).toContain("32-bit index range at `y`");
+  const small = source.replace(", tune: [(64, 64, 32)]", "").replace("const BM: i32 = 32", "const BM: i32 = 16");
+  const cuda = compile(small, 14, "cuda");
+  expect("error" in cuda && cuda.error).toContain("row tiles divisible by 32");
+  expect(checked(small, 14, "cpu").tile_plans?.matmul.listing).toContain("BM = 16");
 });
 
 test("multiple dispatch links possible declarations and lowers to the selected call", async () => {

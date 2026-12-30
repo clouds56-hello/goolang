@@ -55,6 +55,9 @@ pub struct Node {
   /// The type produced by this expression before any implicit adaptation.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub ty: Option<String>,
+  /// Direct kernel buffer effects. Nested expressions keep their own accesses.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub effects: Vec<crate::ir::tile::Effect>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub coerced_to: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]

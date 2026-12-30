@@ -2,19 +2,11 @@
 use super::*;
 
 impl Checker {
-  fn scratch(&self, expr: &Expr) -> Result<&Scratch> {
+  fn scratch(&self, expr: &Expr) -> Result<&Buffer> {
     let name = ident(expr)?;
     match self.names.get(&name.value) {
-      Some(Binding::Scratch(id)) => Ok(&self.scratch[*id]),
+      Some(Binding::Scratch(id)) => Ok(&self.memory.buffers[*id]),
       _ => Err(expr.span.error("expected an allocated scratch buffer")),
-    }
-  }
-
-  pub(super) fn initialized(&self, name: &str, span: Span) -> Result<()> {
-    if self.initialized.contains(name) {
-      Ok(())
-    } else {
-      Err(span.error(format!("fill `{name}` before reading it")))
     }
   }
 
@@ -72,36 +64,59 @@ impl Checker {
           .error("unexpected type arguments for this operation"),
       );
     }
-    match (kind, call.positional) {
-      ("copy", [src, dst]) if plain(&call) => self.copy(src, dst, in_loop),
-      ("clear", [buf]) | ("fill", [buf, _]) if plain(&call) => {
-        let to = self.scratch(buf)?.name.clone();
-        let op = if kind == "clear" {
-          Op::Clear { to: to.clone() }
-        } else {
-          let value = self.number(&call.positional[1])?;
-          Op::Fill {
-            to: to.clone(),
-            value,
-          }
-        };
-        self.initialized.insert(to);
-        Ok(op)
-      }
-      ("gemm", [a, b, acc]) => self.gemm(a, b, acc, call.named, expr.span),
-      ("reduce_sum" | "reduce_max", [src, dst]) => {
-        self.reduce(kind, src, dst, call.named, expr.span)
-      }
-      _ => Err(expr.span.error(format!(
+    let invalid = || {
+      expr.span.error(format!(
         "invalid block operation `tile::{kind}` or arguments"
-      ))),
-    }
+      ))
+    };
+    let contract = Contract::block(kind).ok_or_else(invalid)?;
+    let span = expr.span;
+    let operand = |e: &Expr| -> Result<_> { Ok(e.span.at(Region::whole(&ident(e)?.value))) };
+    let (call, options) = match (contract.rule, call.positional) {
+      (Rule::Copy, [src, dst]) if plain(&call) => {
+        let args = self.copy(src, dst, in_loop)?;
+        (
+          self.memory.call(contract, args, span)?,
+          CallOptions::None {},
+        )
+      }
+      (Rule::Clear, [buf]) | (Rule::Fill, [buf, _]) if plain(&call) => {
+        let to = buf.span.at(Region::whole(&self.scratch(buf)?.name));
+        let options = if contract.rule == Rule::Fill {
+          CallOptions::Fill {
+            value: self.number(&call.positional[1])?,
+          }
+        } else {
+          CallOptions::None {}
+        };
+        (self.memory.call(contract, [to], span)?, options)
+      }
+      (Rule::Gemm, [a, b, acc]) => {
+        let transpose_b = self.gemm(a, b, acc, call.named, span)?;
+        let args = [operand(a)?, operand(b)?, operand(acc)?];
+        (
+          self.memory.call(contract, args, span)?,
+          CallOptions::Product { transpose_b },
+        )
+      }
+      (Rule::Reduce, [src, dst]) => {
+        let dim = self.reduce(src, dst, call.named, span)?;
+        let args = [operand(src)?, operand(dst)?];
+        (
+          self.memory.call(contract, args, span)?,
+          CallOptions::Axis { dim },
+        )
+      }
+      _ => return Err(invalid()),
+    };
+    Ok(Op::Call { call, options })
   }
 
   fn serial(&mut self, iter: &Iteration, call: CallSite<'_>, body: &Block) -> Result<Op> {
     let [count] = call.positional else {
       return Err(iter.iter.span.error("expected `tile::serial(count)`"));
     };
+    self.memory.facts.typed(count.span, "i32");
     let count = self.fixed(count)?;
     let id = binding(&iter.pattern)?;
     self.define(id, Binding::Scalar(ScalarKind::Index))?;
@@ -140,6 +155,7 @@ impl Checker {
         "start" if start.is_none() => start = Some(Box::new(self.index(value)?)),
         "end" if end.is_none() => end = Some(Box::new(self.index(value)?)),
         "stages" if stages.is_none() => {
+          self.memory.facts.typed(value.span, "i32");
           stages = Some(match self.fixed(value)? {
             n @ 1..=4 => n as u8,
             _ => return Err(error()),
@@ -158,10 +174,10 @@ impl Checker {
     let axis = self.block_index(binding(&iter.pattern)?, count)?;
     // Full physical axes are nonempty, but a clipped interval can be
     // empty on any block. New writes then only count inside the loop.
-    let before = (start.is_some() || end.is_some()).then(|| self.initialized.clone());
+    let before = (start.is_some() || end.is_some()).then(|| self.memory.writes.clone());
     let body = self.loop_body(body)?;
     if let Some(initialized) = before {
-      self.initialized = initialized;
+      self.memory.writes = initialized;
     }
     Ok(Op::Pipelined {
       axis,
@@ -186,6 +202,7 @@ impl Checker {
     let mut shape = Vec::new();
     for (name, expr) in names.into_iter().zip(call.positional) {
       let size = self.extent(expr)?;
+      self.memory.facts.typed(expr.span, "i32");
       self.define(name, Binding::Lane(indices.len(), size.clone()))?;
       indices.push(name.value.clone());
       shape.push(size);
@@ -211,7 +228,7 @@ impl Checker {
             );
           }
           let value = self.number(expr)?;
-          self.initialized.insert(to.clone());
+          self.memory.access(&to, Access::Write, target.span)?;
           has_store = true;
           body.push(Op::Store {
             to,
@@ -244,7 +261,7 @@ impl Checker {
 
   // A whole scratch buffer determines the size of each copy. For an
   // edge tile, the backend zero-extends inputs and masks output stores.
-  fn copy(&mut self, src: &Expr, dst: &Expr, in_loop: bool) -> Result<Op> {
+  fn copy(&mut self, src: &Expr, dst: &Expr, in_loop: bool) -> Result<[Spanned<Region>; 2]> {
     let shape = if let Ok(buf) = self.scratch(src) {
       buf
     } else {
@@ -257,23 +274,17 @@ impl Checker {
     if from.name == to.name {
       return Err(dst.span.error("copy requires distinct buffers"));
     }
-    if !to.offsets.is_empty() {
-      if in_loop {
-        return Err(
-          dst
-            .span
-            .error("write the output once after the pipeline or serial loop"),
-        );
-      }
-      if self.initialized.contains(&to.name) {
-        return Err(dst.span.error("write each output exactly once"));
-      }
+    if !to.offsets.is_empty() && in_loop {
+      return Err(
+        dst
+          .span
+          .error("write the output once after the pipeline or serial loop"),
+      );
     }
-    self.initialized.insert(to.name.clone());
-    Ok(Op::Copy { from, to })
+    Ok([src.span.at(from), dst.span.at(to)])
   }
 
-  fn region(&self, expr: &Expr, shape: &[Extent], write: bool) -> Result<Region> {
+  fn region(&mut self, expr: &Expr, shape: &[Extent], write: bool) -> Result<Region> {
     let (base, axes) = match &expr.value {
       ExprKind::Index(base, key) => (base, vec![key.as_ref()]),
       ExprKind::Axes(base, axes) => {
@@ -289,15 +300,19 @@ impl Checker {
       _ => {
         let buf = self.scratch(expr)?;
         if buf.shape != shape {
-          return Err(expr.span.error("copy requires equal tile shapes"));
+          return Err(
+            expr
+              .span
+              .error("copy requires equal tile shapes")
+              .help(format!(
+                "Expected [{}], found [{}] for `{}`.",
+                extents(shape),
+                extents(&buf.shape),
+                buf.name
+              )),
+          );
         }
-        if !write {
-          self.initialized(&buf.name, expr.span)?;
-        }
-        return Ok(Region {
-          name: buf.name.clone(),
-          offsets: vec![],
-        });
+        return Ok(Region::whole(&buf.name));
       }
     };
     let name = ident(base)?;
@@ -323,6 +338,7 @@ impl Checker {
     let mut seen = BTreeSet::new();
     let leading = axes.len() - shape.len();
     for (i, (key, expected)) in axes.into_iter().zip(&tensor.axes).enumerate() {
+      self.memory.facts.typed(key.span, "i32");
       let extent = if i < leading {
         &Extent::Fixed(1)
       } else {
@@ -335,7 +351,11 @@ impl Checker {
         continue;
       }
       let (index, stride) = match &key.value {
-        ExprKind::Binary(Binary::Mul, index, size) => (ident(index)?, self.fixed(size)?),
+        ExprKind::Binary(Binary::Mul, index, size) => {
+          self.memory.facts.typed(index.span, "i32");
+          self.memory.facts.typed(size.span, "i32");
+          (ident(index)?, self.fixed(size)?)
+        }
         _ => (ident(key)?, 1),
       };
       let Some(Binding::Block(origin)) = self.names.get(&index.value) else {
@@ -383,99 +403,126 @@ impl Checker {
     acc: &Expr,
     args: &[(Ident, Expr)],
     span: Span,
-  ) -> Result<Op> {
+  ) -> Result<bool> {
     let transpose_b = match args {
       [] => false,
       [(key, v)]
         if key.value == "transpose_b"
           && let ExprKind::Bool(flag) = v.value =>
       {
+        self.memory.facts.typed(v.span, "bool");
         flag
       }
       _ => return Err(span.error("`tile::gemm` accepts the optional literal `transpose_b: true`")),
     };
     let (lhs, rhs, dst) = (self.scratch(a)?, self.scratch(b)?, self.scratch(acc)?);
-    for (expr, buf) in [(a, lhs), (b, rhs), (acc, dst)] {
-      self.initialized(&buf.name, expr.span)?;
+    for (expr, buf, element, space) in [
+      (a, lhs, Element::Dtype, None),
+      (b, rhs, Element::Dtype, Some(Space::Shared)),
+      (acc, dst, Element::F32, Some(Space::Fragment)),
+    ] {
+      if buf.element != element || space.is_some_and(|required| buf.space != required) {
+        return Err(expr.span.error("gemm requires storage-typed operands, a shared right operand and an f32 fragment accumulator")
+          .help(format!("Found `{}` with type `{}`.", buf.name, buf.ty())));
+      }
     }
-    if lhs.f32 || rhs.f32 || !rhs.shared || !dst.f32 || dst.shared {
-      return Err(span.error("gemm requires storage-typed operands, a shared right operand and an f32 fragment accumulator"));
-    }
-    let ([m, k], [p, q], [rows, cols]) = (&lhs.shape[..], &rhs.shape[..], &dst.shape[..]) else {
-      return Err(span.error("gemm requires three two-dimensional tiles"));
+    let matrix = |buf: &Buffer, span: Span| -> Result<[Extent; 2]> {
+      buf.shape.clone().try_into().map_err(|_| {
+        span
+          .error("gemm requires three two-dimensional tiles")
+          .help(format!("Found `{}` with type `{}`.", buf.name, buf.ty()))
+      })
     };
+    let [m, k] = matrix(lhs, a.span)?;
+    let [p, q] = matrix(rhs, b.span)?;
+    let [rows, cols] = matrix(dst, acc.span)?;
     let (inner, n) = if transpose_b { (q, p) } else { (p, q) };
     if k != inner || m != rows || n != cols {
-      return Err(span.error("incompatible matrix product or accumulator shape"));
+      let (bad, detail) = if k != inner {
+        (
+          b,
+          format!("Inner extents must match, found `{k}` and `{inner}`."),
+        )
+      } else {
+        (
+          acc,
+          format!("Expected accumulator shape [{m}, {n}], found [{rows}, {cols}]."),
+        )
+      };
+      return Err(
+        bad
+          .span
+          .error("incompatible matrix product or accumulator shape")
+          .help(detail),
+      );
     }
     // FullRow assigns 16 rows to each warp. Dynamic axes are padded
     // below, whereas a fixed tile determines the actual allocation.
     let row_multiple = u32::from(self.threads) / 2;
-    if self.check_cuda {
-      for (axis, size, multiple) in [("row", m, row_multiple), ("column", n, 8), ("inner", k, 16)] {
-        if let Extent::Fixed(size) = size
-          && size % multiple != 0
-        {
-          return Err(span.error(format!(
-            "CUDA gemm requires {axis} tiles divisible by {multiple}, found {size}"
-          )));
+    for (axis, size, multiple) in [
+      ("row", &m, row_multiple),
+      ("column", &n, 8),
+      ("inner", &k, 16),
+    ] {
+      if let Extent::Fixed(size) = size
+        && size % multiple != 0
+      {
+        let message =
+          format!("CUDA gemm requires {axis} tiles divisible by {multiple}, found {size}");
+        if self.check_cuda {
+          return Err(span.error(message));
         }
+        self.cuda_issue.get_or_insert(message);
       }
     }
-    let op = Op::Gemm {
-      a: lhs.name.clone(),
-      b: rhs.name.clone(),
-      acc: dst.name.clone(),
-      transpose_b,
-    };
-    let (m, n, k) = (m.clone(), n.clone(), k.clone());
     self.align(m, row_multiple, false);
     self.align(n, 8, false);
     self.align(k, 16, false);
-    Ok(op)
+    Ok(transpose_b)
   }
 
   fn reduce(
     &mut self,
-    kind: &str,
     src: &Expr,
     dst: &Expr,
     args: &[(Ident, Expr)],
     span: Span,
-  ) -> Result<Op> {
+  ) -> Result<usize> {
     let dim = match args {
       [(key, arg)]
         if key.value == "dim"
           && let ExprKind::Int(n @ 0..=1) = arg.value =>
       {
+        self.memory.facts.typed(arg.span, "i32");
         n as usize
       }
       _ => return Err(span.error("specify the reduction axis with `dim: 0` or `dim: 1`")),
     };
-    let (src, dst) = (self.scratch(src)?, self.scratch(dst)?);
-    if src.shared
-      || dst.shared
-      || !src.f32
-      || !dst.f32
-      || src.shape.len() != 2
-      || dst.shape != [src.shape[1 - dim].clone()]
-    {
-      return Err(
-        span.error("reduce an f32 matrix fragment into an f32 vector along the indicated axis"),
-      );
+    let (input, output) = (self.scratch(src)?, self.scratch(dst)?);
+    let error = |span: Span| {
+      span.error("reduce an f32 matrix fragment into an f32 vector along the indicated axis")
+    };
+    if input.space != Space::Fragment || input.element != Element::F32 || input.shape.len() != 2 {
+      return Err(error(src.span).help(format!(
+        "Found `{}` with type `{}`.",
+        input.name,
+        input.ty()
+      )));
     }
-    self.initialized(&src.name, span)?;
-    let (from, to) = (src.name.clone(), dst.name.clone());
-    for extent in src.shape.clone() {
+    let remaining = &input.shape[1 - dim];
+    if output.space != Space::Fragment
+      || output.element != Element::F32
+      || output.shape != std::slice::from_ref(remaining)
+    {
+      return Err(error(dst.span).help(format!(
+        "Reducing [{}] along dim {dim} needs `Buffer<f32, [{remaining}], Fragment>`, found `{}`.",
+        extents(&input.shape),
+        output.ty()
+      )));
+    }
+    for extent in input.shape.clone() {
       self.align(extent, 1, true);
     }
-    self.initialized.insert(to.clone());
-    let method = if kind == "reduce_sum" { "sum" } else { "max" };
-    Ok(Op::Reduce {
-      method,
-      from,
-      to,
-      dim,
-    })
+    Ok(dim)
   }
 }
