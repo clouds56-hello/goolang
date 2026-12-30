@@ -1,33 +1,10 @@
-"""Connect the Goo kernels to one PyTorch autograd node."""
-import math
+"""Check the compiled Goo autograd node against PyTorch."""
 import os
 
 import torch
-from torch.autograd.function import once_differentiable
 from torch.nn.functional import scaled_dot_product_attention
 
-import transformer_kernels as kernels
-
-
-class FlashAttention(torch.autograd.Function):
-  @staticmethod
-  def forward(ctx, q, k, v, causal):
-    ctx.scale = 1.0 / math.sqrt(q.shape[-1])
-    ctx.causal = causal
-    out, lse = kernels.flash_fwd(q, k, v, ctx.scale, causal)
-    ctx.save_for_backward(q, k, v, out, lse)
-    return out
-
-  @staticmethod
-  @once_differentiable
-  def backward(ctx, grad):
-    # A scalar loss can supply an expanded gradient with zero strides.
-    if grad.stride(-1) != 1 or 0 in grad.stride():
-      grad = grad.contiguous()
-    dq, dk, dv = kernels.flash_bwd(
-      *ctx.saved_tensors, grad, ctx.scale, ctx.causal
-    )
-    return dq, dk, dv, None
+from transformer_kernels import FlashAttention
 
 
 def main():

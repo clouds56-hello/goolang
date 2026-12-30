@@ -198,7 +198,7 @@ the same program and never runs the host.
 As with row kernels, the CPython module, native executable and
 extension use PyTorch. A standalone Wasm target cannot call them.
 Raw kernels reject gradient recording on tracked inputs and forward
-tangents. A [PyTorch autograd function](../examples/transformer_kernels/autograd_example.py)
+tangents. A [Goo autograd function](../examples/transformer_kernels/src/autograd.goo)
 can pair the explicit programs and save only the inputs, result and
 row statistics for first-order gradients.
 

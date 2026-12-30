@@ -230,7 +230,7 @@ impl Generated {
 
 impl Builder<'_, '_> {
   pub(in crate::check) fn bind_inputs(&mut self, id: usize, sig: &Signature<'_>) -> Result<()> {
-    if sig.class_method() {
+    if sig.class_method() && !sig.static_method() {
       self.python_owner = sig.params[0].python_class().map(ToString::to_string);
     }
     if !self.generated.bound_entries.contains_key(&id) {

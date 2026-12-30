@@ -80,6 +80,19 @@ Those operations and layouts are outside this package.
 
 ## Attention in a training step
 
+The [Goo class](src/autograd.goo) subclasses `torch.autograd.Function`.
+Its public helper calls `FlashAttention.apply`. From Goo, call it like
+the [training example](src/main.goo) with tensors that require gradients.
+
+```rust
+use autograd::flash_attention;
+
+let out = flash_attention(q, k, v, true);
+out.backward(dy);
+```
+
+Inside the class, the forward and backward methods invoke the raw kernels.
+
 ```rust
 let (out, lse) = flash_fwd(q, k, v, scale, causal);
 let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, grad, scale, causal);
@@ -107,19 +120,25 @@ let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, grad, scale, causal);
   over keys for `dq` and queries for `dk` and `dv`. This recomputes
   scores to avoid atomics and a full attention matrix.
 
-The [PyTorch sample](autograd_example.py) registers one first-order
-autograd operation and saves `q`, `k`, `v`, `out` and `lse`. For
-one packed projection in `[batch, sequence, 3, heads, dim]` order,
-the following views share storage with the projection.
+`forward` calls `ctx.save_for_backward(q, k, v, out, lse)`. The context
+also holds the scale and causal flag. `backward` returns the three
+gradients and `None` for the flag. The imported `#[once_differentiable]`
+decorator limits this operation to first derivatives.
+
+A [Python caller](autograd_example.py) imports the same class. For one
+packed projection in `[batch, sequence, 3, heads, dim]` order, the following
+views share storage with the projection.
 
 ```python
+from transformer_kernels import FlashAttention
+
 q, k, v = packed.permute(2, 0, 3, 1, 4).unbind(0)
 out = FlashAttention.apply(q, k, v, True)
+out.float().square().sum().backward()
 ```
 
-Backward accepts a transposed head view of the gradient. The adapter
-makes a contiguous copy for a broadcast gradient or a non-unit last
-stride. To compare `loss.backward()` with PyTorch's scaled dot product
+Backward accepts a transposed head view of the gradient. It makes a
+contiguous copy for a broadcast gradient or a non-unit last stride. To compare `loss.backward()` with PyTorch's scaled dot product
 attention, run
 
 ```sh
@@ -129,10 +148,46 @@ PYTHONPATH=examples/transformer_kernels/build "$GOO_PYTHON" examples/transformer
 
 Use `goo build examples/transformer_kernels -t pyi` for type hints
 or `goo wheel examples/transformer_kernels` to package the Goo module.
-The Python adapter stays in the example.
+Both builds include `FlashAttention` and `flash_attention`.
 
 ## Byte LM measurements
 
+### Cost of defining the autograd class in Goo
+
+We ran Byte LM on a GeForce RTX 3080 Ti with BF16 autocast, PyTorch
+2.15.0, TileLang 0.1.16 and CPython 3.14.10. The
+[previous Python class](https://github.com/clouds56-hello/goolang/blob/ec0148b/examples/transformer_kernels/autograd_example.py)
+and the [Goo class](src/autograd.goo) both called the same kernels
+in the same `.pyc` module. Pass each class’s `FlashAttention.apply` to
+`lm.set_attention`. SDPA uses PyTorch's built-in attention.
+
+Each cell gives the median training throughput in thousands of tokens
+per second and the range across six processes. We used all six orders
+of the three implementations, with the [training setup below](#how-to-repeat-the-comparison).
+
+| Batch × length | Python class | Goo class | PyTorch SDPA |
+| --- | ---: | ---: | ---: |
+| 4 × 512 | 372 (351–383) | 377 (328–387) | 465 (434–470) |
+| 1 × 2048 | 375 (250–388) | 360 (315–388) | 432 (420–481) |
+| 1 × 8192 | 744 (736–746) | 744 (733–748) | 999 (997–1002) |
+
+The two class implementations had overlapping ranges at every length.
+At 8,192 tokens both peaked at 169.1 MiB of allocated tensor memory.
+Median forward and backward times were 485 and 1,513 µs for the Python
+class and 484 and 1,508 µs for Goo. In a separate six-process run using
+the public `flash_attention` helper, we measured 748k tokens/s at that
+length, compared with 745k for the Python class and 1,000k for SDPA.
+
+With identical packed inputs and incoming gradients, both Goo entry
+points matched the Python class exactly for the output, log-sum-exp
+and all three input gradients at each length. The complete training
+runs at 8,192 tokens varied between repetitions of the same backend,
+including SDPA, despite the fixed seed. See the
+[CUDA reproducibility checks](../../workloads/byte_lm/README.md#check-attention-on-cuda).
+
+### Earlier kernel and launcher comparison
+
+The following measurements used the Python autograd class.
 Use [the same trainer](../../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
 for PyTorch SDPA and Goo FlashAttention. “Goo before” uses the kernels
 and launcher from `14a8bba`. “Goo now” adds bounded loops, reuses checks

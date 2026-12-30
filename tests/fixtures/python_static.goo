@@ -1,0 +1,29 @@
+use python::PyObject;
+use python::builtins::object;
+use python::wrappers;
+use python::wrappers::outer as trace;
+
+pub fn by_class(n: int) -> int { Calc.adjust(n: n) }
+pub fn by_path(n: int) -> int { Calc::adjust(n) }
+pub fn by_instance(instance: Calc) -> int { instance.adjust() }
+pub fn function() -> PyObject { Calc::adjust }
+pub fn zero() -> int { Calc::zero() }
+pub fn checked(n: int?) -> int { Calc.increment(n) }
+
+pub fn shadow(other: PyObject) -> str {
+  let Calc = other;
+  Calc.adjust("text")$str
+}
+
+#[python(class)]
+pub type Calc: object {
+  #[trace]
+  #[wrappers::inner]
+  fn adjust(n: int = 1n) -> int { n + 1n }
+
+  fn zero() -> int { 0n }
+  fn increment(n: int?) { n! + 1n }
+
+  #[wrappers::inner]
+  fn bound(self, n: int) -> int { self.adjust(n) }
+}

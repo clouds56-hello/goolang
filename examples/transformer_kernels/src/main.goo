@@ -1,4 +1,4 @@
-use python::math;
+use autograd::flash_attention;
 use python::torch;
 use python::torch::cuda;
 use python::torch::nn::functional;
@@ -11,7 +11,6 @@ use deepseek::swiglu;
 use deepseek::swiglu_bwd;
 use deepseek::mhc_sinkhorn;
 use flash::flash_fwd;
-use flash_backward::flash_bwd;
 
 fn close(actual: Tensor, expected: Tensor) {
   torch::testing.assert_close(actual.float(), expected.float(), atol: 0.004, rtol: 0.01);
@@ -45,13 +44,12 @@ fn main() {
   close(mhc_sinkhorn(scores, 0.000001), torch::full_like(scores, 0.25)$Tensor);
   println(f"Matrix products, addition, SwiGLU and Sinkhorn passed on {device}");
 
-  let q = torch::randn([1, 2, 47, 32], device: device, dtype: dtype)$Tensor;
-  let k = torch::randn_like(q)$Tensor;
-  let v = torch::randn_like(q)$Tensor;
+  let q = torch::randn([1, 2, 47, 32], device: device, dtype: dtype, requires_grad: true)$Tensor;
+  let k = torch::randn_like(q, requires_grad: true)$Tensor;
+  let v = torch::randn_like(q, requires_grad: true)$Tensor;
   let dy = torch::randn_like(q)$Tensor;
-  let scale = 1.0 / float(math::sqrt(32.0));
-  let (out, lse) = flash_fwd(q, k, v, scale, true);
-  let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, dy, scale, true);
+  let out = flash_attention(q, k, v, true);
+  out.backward(dy);
 
   let qr = q.float().detach().requires_grad_(true);
   let kr = k.float().detach().requires_grad_(true);
@@ -59,9 +57,9 @@ fn main() {
   let reference = functional::scaled_dot_product_attention(qr, kr, vr, is_causal: true);
   reference.backward(dy.float());
   close(out, reference$Tensor);
-  close(dq, qr.grad$Tensor);
-  close(dk, kr.grad$Tensor);
-  close(dv, vr.grad$Tensor);
+  close(q.grad$Tensor, qr.grad$Tensor);
+  close(k.grad$Tensor, kr.grad$Tensor);
+  close(v.grad$Tensor, vr.grad$Tensor);
   println(f"FlashAttention forward and dQ, dK, dV matched PyTorch on {device}");
 }
 

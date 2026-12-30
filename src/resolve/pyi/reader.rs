@@ -23,6 +23,7 @@ pub(super) struct Function {
 #[derive(Debug)]
 pub(super) enum Member {
   Method(Vec<Function>),
+  Static(Function),
   Assigned { root: String, suffix: String },
   Attribute(Box<Expr>),
   Constructed(Box<Expr>),
@@ -215,6 +216,23 @@ fn instance_fields(members: &mut Members, def: &ast::StmtFunctionDef) {
   }
 }
 
+// The built-in may be hidden by an ordinary class attribute or a
+// module binding. An unknown decorator leaves the method dynamic.
+fn static_decorator(module: &Module, members: &Members, decorator: &Expr) -> bool {
+  let root = match decorator {
+    Expr::Attribute(attr) => attr.value.as_ref(),
+    other => other,
+  };
+  let Expr::Name(root) = root else { return false };
+  let root = root.id.as_str();
+  !members.contains_key(root)
+    && module.stable_binding(root)
+    && matches!(
+      module.path(decorator).as_deref(),
+      Some("staticmethod" | "builtins.staticmethod")
+    )
+}
+
 fn method(
   module: &Module,
   members: &mut Members,
@@ -229,6 +247,12 @@ fn method(
         && matches!(attr.value.as_ref(), Expr::Name(n) if n.id.as_str() == name)
         && matches!(members.get(&name), Some(Member::Property(_))) =>
     {
+      return;
+    }
+    [decorator] if static_decorator(module, members, decorator) => {
+      def.decorator_list.clear();
+      let member = function(def, yields, stub).map_or(Member::Unknown, Member::Static);
+      define_member(members, name, member);
       return;
     }
     [decorator]

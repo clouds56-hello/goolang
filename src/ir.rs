@@ -49,8 +49,17 @@ pub struct PythonClass {
   pub name: String,
   pub public: bool,
   pub base: String,
-  pub methods: std::collections::BTreeMap<String, usize>,
+  pub methods: std::collections::BTreeMap<String, PythonMethod>,
   pub fields: std::collections::BTreeMap<String, Ty>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PythonMethod {
+  pub function: usize,
+  pub is_static: bool,
+  /// Python import paths in source order, applied from last to first.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub decorators: Vec<String>,
 }
 
 // Locally defined classes live in the same per-module slots used by

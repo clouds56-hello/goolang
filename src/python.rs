@@ -109,6 +109,14 @@ fn emit_module(
     module.store_name(&format!("${builtin}"));
   }
 
+  if program
+    .python_classes
+    .values()
+    .any(|c| c.methods.values().any(|m| m.is_static))
+  {
+    module.load_name("staticmethod");
+    module.store_name("$staticmethod");
+  }
   for kind in program.exception_classes() {
     let name = kind.name();
     if !matches!(
@@ -491,9 +499,22 @@ impl Builder {
       self.asm.op(BuildTuple, 1);
       self.text("__module__");
       self.load_name("__name__");
-      for (member, id) in &class.methods {
+      for (member, method) in &class.methods {
         self.text(member);
-        self.load_name(&format!("$method.{id}"));
+        // A static descriptor wraps the decorated function, never its arguments.
+        if method.is_static {
+          self.callable(|m| m.load_name("$staticmethod"));
+        }
+        for decorator in &method.decorators {
+          self.callable(|m| m.load_name(&format!("$python.{decorator}")));
+        }
+        self.load_name(&format!("$method.{}", method.function));
+        for _ in &method.decorators {
+          self.asm.op(Call, 1);
+        }
+        if method.is_static {
+          self.asm.op(Call, 1);
+        }
       }
       self.asm.op(BuildMap, class.methods.len() as u32 + 1);
       self.asm.op(Call, 3);

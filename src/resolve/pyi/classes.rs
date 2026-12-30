@@ -2,7 +2,7 @@
 //! same checking and late lookup rules as imported Python signatures.
 
 use super::*;
-use crate::ir::{CLASS_PREFIX, PythonClass};
+use crate::ir::{CLASS_PREFIX, PythonClass, PythonMethod};
 
 impl Interfaces {
   pub(crate) fn define_class(&mut self, name: &TypeName, base: &TypeName, public: bool) {
@@ -26,6 +26,19 @@ impl Interfaces {
     self.classes.contains_key(key).then_some(key)
   }
 
+  pub(crate) fn imported_static_owner(
+    &self,
+    scopes: &Scopes,
+    class: &Ident,
+    member: &Ident,
+  ) -> Option<Ty> {
+    let path = scopes.python_member_path(&class.value, class.span)?;
+    self
+      .sources(scopes, class.span)?
+      .has_static_method(&path, &member.value)
+      .then(|| Ty::PythonClass(path.into()))
+  }
+
   pub(super) fn base_path<'a>(&'a self, path: &'a str) -> &'a str {
     path
       .strip_prefix(CLASS_PREFIX)
@@ -47,7 +60,37 @@ impl Interfaces {
       let Some(class) = python.classes.get_mut(key) else {
         return Err(span.error("expected a declared Python class"));
       };
-      class.methods.insert(name.to_owned(), id);
+      let decorators = sig
+        .source
+        .implementation()
+        .unwrap()
+        .python_decorators
+        .iter()
+        .map(|d| {
+          let path = env
+            .scopes
+            .python_member_path(&d.value, d.span)
+            .ok_or_else(|| d.span.error("expected an imported Python method decorator"))?;
+          if matches!(
+            path.as_str(),
+            "builtins.staticmethod" | "builtins.classmethod" | "builtins.property"
+          ) {
+            return Err(
+              d.span
+                .error("a Python method decorator must preserve method binding"),
+            );
+          }
+          Ok(path)
+        })
+        .collect::<Result<_>>()?;
+      class.methods.insert(
+        name.to_owned(),
+        PythonMethod {
+          function: id,
+          is_static: sig.static_method(),
+          decorators,
+        },
+      );
       let instance = &env.types[key];
       let owner = instance.python_declaration().unwrap().clone();
       let result = sig.result.result_parts().map_or(&sig.result, |(ok, _)| ok);
@@ -106,14 +149,14 @@ impl Interfaces {
 
   pub(crate) fn method_id(&self, receiver: &Ty, name: &Ident) -> Option<usize> {
     let key = receiver.python_declaration()?.as_str();
-    self.classes.get(key)?.methods.get(&name.value).copied()
+    Some(self.classes.get(key)?.methods.get(&name.value)?.function)
   }
 
   // Result inference can discover a new success type. Python sees
   // that type on success and an exception on the failure path.
-  pub(crate) fn refresh_method(&mut self, sig: &Signature<'_>) {
-    let (_, name) = sig.name.value.rsplit_once("::").unwrap();
-    let owner = sig.params[0].python_declaration().unwrap();
+  pub(crate) fn refresh_method(&mut self, sig: &Signature<'_>, types: &BTreeMap<String, Ty>) {
+    let (key, name) = sig.name.value.rsplit_once("::").unwrap();
+    let owner = types[key].python_declaration().unwrap();
     let members = self.views.get_mut(owner).unwrap();
     let method = members.named.get_mut(name).unwrap();
     let Member::Method(signature) = &mut method.value else {
@@ -155,14 +198,15 @@ impl Interfaces {
 
 impl Callable {
   fn class_method(sig: &Signature<'_>, name: &str, result: &Ty) -> Arc<Self> {
-    let positional = (1..sig.params.len())
+    let first = usize::from(!sig.static_method());
+    let positional = (first..sig.params.len())
       .rfind(|&i| sig.label(i).is_none())
-      .unwrap_or(0);
+      .map_or(first, |i| i + 1);
     let params = sig
       .params
       .iter()
       .enumerate()
-      .skip(1)
+      .skip(first)
       .map(|(i, ty)| Parameter {
         name: sig
           .label(i)
@@ -172,7 +216,7 @@ impl Callable {
         } else {
           Input::Goo(ty.clone())
         },
-        passing: if i <= positional {
+        passing: if i < positional {
           Passing::Positional
         } else {
           Passing::Either

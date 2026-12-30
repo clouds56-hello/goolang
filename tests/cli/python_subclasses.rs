@@ -1,6 +1,8 @@
 use super::*;
 
 const GUIDE: &str = include_str!("../../rfcs/0318-python-classes.md");
+const STATIC_GUIDE: &str = include_str!("../../rfcs/0320-python-static-methods.md");
+const AUTOGRAD: &str = include_str!("../../examples/torch_layers/src/autograd.goo");
 const SOURCE: &str = include_str!("../fixtures/python_subclasses.goo");
 const CLIENT: &str = include_str!("../fixtures/python_subclasses.py");
 
@@ -12,6 +14,128 @@ fn class_identity_binding_and_overrides() {
 }
 
 #[test]
+fn static_methods_decorate_before_binding_and_check_live_results() {
+  let source = include_str!("../fixtures/python_static.goo");
+  let program = goolang::Package::single(source).check().unwrap();
+  let class = &program.python_classes["Calc"];
+  let adjust = &class.methods["adjust"];
+  assert!(adjust.is_static);
+  assert_eq!(adjust.decorators, ["wrappers.outer", "wrappers.inner"]);
+  assert!(!class.methods["bound"].is_static);
+  let stub = goolang::python::emit_stub(&program).unwrap();
+  assert!(stub.contains("  @staticmethod\n  def adjust(n: int = ...) -> int: ..."));
+  assert!(stub.contains("  @staticmethod\n  def increment(n: int | None) -> int: ..."));
+  assert!(stub.contains("  @staticmethod\n  def zero() -> int: ..."));
+  assert!(stub.contains("  def bound(self, n: int) -> int: ..."));
+  assert!(!stub.contains("wrappers"));
+  for host in python_types::hosts() {
+    python_client(
+      host,
+      "python_static",
+      source,
+      include_str!("../fixtures/python_static.py"),
+    );
+  }
+}
+
+#[test]
+fn static_methods_round_trip_through_a_generated_stub() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname = 'consumer'\n[python]\ntype_paths = ['.']",
+  );
+  write(
+    root,
+    "library.goo",
+    r#"
+use python::builtins::object;
+#[python(class)]
+pub type Calc: object {
+  fn adjust(n: int = 2n) -> int { n + 1n }
+  fn staticmethod(self) -> int { 1n }
+  fn zero() -> int { 0n }
+}
+"#,
+  );
+  success(
+    root,
+    &["build", "library.goo", "-t", "pyi", "-o", "library.pyi"],
+  );
+  success(root, &["build", "library.goo", "-o", "library.pyc"]);
+  let consumer = r#"
+use python::library::Calc;
+
+pub fn total() -> int {
+  Calc::adjust(n: 3) + Calc.adjust() + Calc().adjust(1) + Calc.zero()
+}
+"#;
+  write(root, "src/consumer.goo", consumer);
+  let script = r#"
+import sys
+sys.path.insert(0, ".")
+import consumer
+import library
+
+assert consumer.total() == 9
+library.Calc.adjust = staticmethod(lambda n=2: 2 * n)
+assert consumer.total() == 12
+library.Calc.zero = staticmethod(lambda: "bad")
+try:
+  consumer.total()
+except TypeError:
+  pass
+else:
+  raise AssertionError("expected a checked result from the imported class")
+"#;
+  for host in python_types::hosts() {
+    run_python_client(root, host, "consumer", ".", script);
+  }
+  for call in ["Calc.adjust", "Calc::adjust", "Calc().adjust"] {
+    write(
+      root,
+      "src/consumer.goo",
+      &format!("use python::library::Calc; fn bad() {{ {call}(\"x\"); }}"),
+    );
+    fails(root, &["check"], "expected int, found str");
+  }
+}
+
+#[test]
+fn a_shadowed_staticmethod_in_a_python_class_keeps_calls_dynamic() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(
+    root,
+    "Goo.toml",
+    "[package]\nname = 'caller'\n[python]\ntype_paths = ['.']",
+  );
+  write(
+    root,
+    "lib.py",
+    r#"
+class Reader:
+  staticmethod = lambda f: lambda text: text
+
+  @staticmethod
+  def read(n: int) -> int:
+    return n
+"#,
+  );
+  write(
+    root,
+    "src/caller.goo",
+    r#"
+use python::lib::Reader;
+fn read() -> str { Reader.read("text")$str }
+"#,
+  );
+  success(root, &["check"]);
+}
+
+#[test]
 fn class_declarations_and_typed_calls() {
   let pkg = goolang::Package::single(SOURCE);
   let (program, hir, _) = pkg.check_with_mir().unwrap();
@@ -19,7 +143,8 @@ fn class_declarations_and_typed_calls() {
   assert_eq!(counter.base, "builtins.object");
   assert!(counter.public);
   assert!(!program.python_classes["Hidden"].public);
-  for (name, &id) in &counter.methods {
+  for (name, binding) in &counter.methods {
+    let id = binding.function;
     let method = &program.functions[id];
     assert_eq!(method.name, format!("Counter::{name}"));
     assert!(!method.public && method.python_method);
@@ -44,6 +169,37 @@ fn class_declarations_and_typed_calls() {
       .unwrap();
   let stub = goolang::python::emit_stub(&example).unwrap();
   assert!(stub.contains("  proj: _nn.Module"));
+}
+
+#[test]
+fn autograd_sample_has_a_checked_python_interface() {
+  assert_eq!(AUTOGRAD, rfc_sample(STATIC_GUIDE, "rust"));
+  let guide = include_str!("../../docs/python.md")
+    .split_once("## Write a custom backward pass")
+    .unwrap()
+    .1;
+  assert_eq!(AUTOGRAD, rfc_sample(guide, "rust"));
+  let program = goolang::Package::single(AUTOGRAD).check().unwrap();
+  let class = &program.python_classes["Square"];
+  assert_eq!(class.base, "torch.autograd.Function");
+  assert!(class.methods.values().all(|m| m.is_static));
+  assert_eq!(
+    class.methods["backward"].decorators,
+    ["torch.autograd.function.once_differentiable"]
+  );
+  let stub = goolang::python::emit_stub(&program).unwrap();
+  assert!(
+    stub.contains("  @staticmethod\n  def forward(ctx: "),
+    "{stub}"
+  );
+  assert!(
+    stub.contains(", grad: _torch.Tensor) -> _torch.Tensor: ..."),
+    "{stub}"
+  );
+  assert!(
+    stub.contains("def square(x: _torch.Tensor) -> _torch.Tensor: ..."),
+    "{stub}"
+  );
 }
 
 #[test]
@@ -104,6 +260,8 @@ fn main() {
 #[test]
 fn class_works() {
   assert(Count().add() == 1n);
+  assert(Count::start(3).value == 3n);
+  assert(zoo::Counter.start(4).value == 4n);
   let Count = (n: int) => n + 1n;
   assert(Count(3n) == 4n);
 }
@@ -291,8 +449,41 @@ fn invalid_class_definitions_and_calls() {
     ),
     (format!("{class}, object {{}}"), "one imported base"),
     (
-      format!("{class} {{ fn read(n: int) {{}} }}"),
+      format!("{class} {{ #[protocol(init)] fn init(n: int) {{}} }}"),
       "`self` first",
+    ),
+    (
+      format!("{class} {{ fn read(self: int) {{}} }}"),
+      "receiver as `self`",
+    ),
+    (
+      format!("{class} {{ #[missing] fn read() {{}} }}"),
+      "imported Python method decorator",
+    ),
+    (
+      format!("{class} {{ #[trace()] fn read() {{}} }}"),
+      "decorator takes no arguments",
+    ),
+    (
+      format!("use python::builtins::property; {class} {{ #[property] fn read(self) {{}} }}"),
+      "preserve method binding",
+    ),
+    (
+      format!("{class} {{ #[protocol(init)] {init} }}"),
+      "expected one `#[protocol(init)]`",
+    ),
+    (format!("{class} {{ fn read() {{ super(); }} }}"), "`super`"),
+    (
+      format!("{class} {{ fn read(n: int) {{}} }} fn f() {{ C.read(\"text\"); }}"),
+      "expected int, found str",
+    ),
+    (
+      format!("{class} {{ fn read(n: int) {{}} }} fn f() {{ C::read(); }}"),
+      "missing argument `n`",
+    ),
+    (
+      format!("{class} {{ fn read(n: int) {{}} }} fn f() {{ C().read(x: 3); }}"),
+      "unknown keyword `x`",
     ),
     (
       format!("{class} {{ fn read<T>(self, n: T) {{}} }}"),

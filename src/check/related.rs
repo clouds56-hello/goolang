@@ -1116,6 +1116,12 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
       positional: args,
       named,
     } = site;
+    if types.is_empty()
+      && let Some((_, name, owner)) = self.builder.python_static_call(&callee.value, locals)
+    {
+      let signature = self.python_method_signature(&owner, name, args, named, locals)?;
+      return Some(signature.result.clone());
+    }
     let CallName {
       name,
       prefix,
@@ -1460,6 +1466,13 @@ impl<'b, 'p, 'a> Preview<'b, 'p, 'a> {
     locals: Option<&Scope<'_>>,
     inputs: Option<&[&Ty]>,
   ) -> Option<Ty> {
+    if args.is_none()
+      && path.args.is_empty()
+      && types.is_empty()
+      && self.builder.python_static_owner(&path.name, name).is_some()
+    {
+      return Some(Ty::PyObject);
+    }
     if let Some(builtin) = self.builder.builtin_member(path, name, types).ok()? {
       return match args {
         Some(args) => self.builtin_result(path, builtin, args, locals),

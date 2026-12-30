@@ -347,3 +347,4 @@ Use a new RFC for a distinct design. If it replaces a previous design, link both
 | [0317](0317-pipeline-bounds.md) | Per-block pipeline bounds | Implemented |
 | [0318](0318-python-classes.md) | Define a Python subclass in Goo | Implemented |
 | [0319](0319-typed-tile-buffers.md) | Typed tile buffers and intrinsic effects | Implemented |
+| [0320](0320-python-static-methods.md) | Static methods and decorators on Python subclasses | Implemented |

@@ -167,12 +167,36 @@ fn define_classes(out: &mut String, program: &Program, extension: bool) {
     if (PyDict_SetItemString(ns, \"__module__\", module_name) < 0) py_error();"
     )
     .unwrap();
-    for &id in class.methods.values() {
+    for method in class.methods.values() {
+      let id = method.function;
+      let descriptor = if method.is_static {
+        "PyStaticMethod_New"
+      } else {
+        "PyInstanceMethod_New"
+      };
       writeln!(
         out,
         "    {{
-      PyObject *func = checked(PyCFunction_NewEx(&method_{id}, {owner}, module_name));
-      PyObject *method = checked(PyInstanceMethod_New(func));
+      PyObject *func = checked(PyCFunction_NewEx(&method_{id}, {owner}, module_name));"
+      )
+      .unwrap();
+      for decorator in method.decorators.iter().rev() {
+        let path = escape(decorator.as_bytes());
+        writeln!(
+          out,
+          "      {{
+        PyObject *decorator = PyDict_GetItemString(imports, {path});
+        require(decorator != NULL, \"missing Python decorator\");
+        PyObject *wrapped = checked(PyObject_CallOneArg(decorator, func));
+        drop(func);
+        func = wrapped;
+      }}"
+        )
+        .unwrap();
+      }
+      writeln!(
+        out,
+        "      PyObject *method = checked({descriptor}(func));
       if (PyDict_SetItemString(ns, method_{id}.ml_name, method) < 0) py_error();
       drop(method);
       drop(func);

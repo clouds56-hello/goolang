@@ -42,32 +42,42 @@ impl Parser<'_> {
     });
     self.implementation = Some((owner.clone(), Vec::new()));
     while !self.eat("}") {
-      let init = self.eat("#");
-      if init {
+      let mut init = false;
+      let mut decorators = Vec::new();
+      while self.eat("#") {
         self.expect("[")?;
-        self.expect("protocol")?;
-        self.expect("(")?;
-        if !self.eat("init") {
-          return Err(
-            self
-              .span()
-              .error("expected `#[protocol(init)]` on a Python initializer"),
-          );
+        if self.eat("protocol") {
+          self.expect("(")?;
+          if !self.eat("init") || init {
+            return Err(
+              self
+                .span()
+                .error("expected one `#[protocol(init)]` on a Python initializer"),
+            );
+          }
+          init = true;
+          self.expect(")")?;
+        } else {
+          let name = self.path_name(PathUse::Type)?;
+          if self.text() == "(" {
+            return Err(
+              self
+                .span()
+                .error("a Python method decorator takes no arguments"),
+            );
+          }
+          decorators.push(name);
         }
-        self.expect(")")?;
         self.expect("]")?;
       }
       if self.text() != "fn" {
-        return Err(
-          self
-            .span()
-            .error("expected an instance method in the Python class"),
-        );
+        return Err(self.span().error("expected a method in the Python class"));
       }
       let mut item = self.item()?;
       let ItemKind::Function {
         implementation: Some(method),
         binding,
+        params,
         generics,
         defaults,
         python_method,
@@ -76,16 +86,30 @@ impl Parser<'_> {
         ..
       } = &mut item.kind
       else {
-        unreachable!("parsed an instance method")
+        unreachable!("parsed a Python method")
       };
-      if !method.receiver || binding.is_some() || !generics.is_empty() {
+      if binding.is_some() || !generics.is_empty() {
         return Err(
           item
             .name
             .span
-            .error("a Python method requires a non-generic body and `self` first"),
+            .error("a Python method requires a non-generic body"),
         );
       }
+      if init && !method.receiver {
+        return Err(
+          item
+            .name
+            .span
+            .error("a Python initializer requires `self` first"),
+        );
+      }
+      for (pattern, _) in params.iter().skip(usize::from(method.receiver)) {
+        if matches!(&pattern.value, PatternKind::Bind(name, _) if name.value == "self") {
+          return Err(pattern.span.error("write the receiver as `self` first"));
+        }
+      }
+      method.python_decorators = decorators;
       if defaults
         .iter()
         .any(|d| matches!(d, ParameterDefault::Using(_)))

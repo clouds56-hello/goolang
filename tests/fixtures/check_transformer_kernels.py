@@ -10,10 +10,8 @@ import torch.nn.functional as functional
 module = Path(sys.argv[1]).resolve()
 device = sys.argv[2]
 sys.path.insert(0, str(module.parent))
-sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "examples/transformer_kernels"))
 
 import transformer_kernels as ops
-from autograd_example import FlashAttention
 
 assert Path(ops.__file__).samefile(module)
 torch.manual_seed(717)
@@ -207,7 +205,7 @@ def check_training():
   model = lm.create_transformer(device, config)
   control = lm.create_transformer(device, config)
   control.load_state_dict(model.state_dict())
-  lm.set_attention(model, "sdpa", kernel=FlashAttention.apply)
+  lm.set_attention(model, "sdpa", kernel=ops.flash_attention)
   lm.set_attention(control, "sdpa")
   opt = torch.optim.AdamW(model.parameters(), lr=0.001)
   ref = torch.optim.AdamW(control.parameters(), lr=0.001)
@@ -221,7 +219,7 @@ def check_training():
   for step in range(3):
     # Recompute both layers in backward on the last update.
     lm.set_activation_checkpointing(model, step == 2)
-    with patch.object(ops, "flash_fwd", wraps=ops.flash_fwd) as launch:
+    with patch.object(ops.FlashAttention, "forward", wraps=ops.FlashAttention.forward) as launch:
       loss = lm.train_adamw(model, opt, *batch)
       assert launch.call_count == (4 if step == 2 else 2)
     target = lm.train_adamw(control, ref, *batch)
@@ -236,6 +234,10 @@ def check_training():
 
 
 def check_autograd():
+  cls = ops.FlashAttention
+  assert issubclass(cls, torch.autograd.Function)
+  assert cls.__module__ == "transformer_kernels"
+  assert all(isinstance(vars(cls)[name], staticmethod) for name in ("forward", "backward"))
   dtype = torch.float16 if device == "cuda" else torch.float32
   packed = sample((1, 47, 3, 2, 32), dtype).requires_grad_()
   inputs = packed.permute(2, 0, 3, 1, 4).unbind(0)
@@ -246,7 +248,9 @@ def check_autograd():
     return x
 
   with torch.autograd.graph.saved_tensors_hooks(record, lambda x: x):
-    actual = FlashAttention.apply(*inputs, True)
+    actual = cls.apply(*inputs, True)
+  assert actual.grad_fn.causal is True
+  assert actual.grad_fn.scale == 1.0 / math.sqrt(32)
   assert [s for s, _ in saved] == [(1, 2, 47, 32)] * 4 + [(1, 2, 47)], saved
   assert [p for _, p in saved[:4]] == [x.data_ptr() for x in (*inputs, actual)]
   # The output projection transposes its gradient. A scalar loss can
@@ -255,10 +259,20 @@ def check_autograd():
   expected = functional.scaled_dot_product_attention(
     *(x.float() for x in inputs), is_causal=True
   )
-  for grad in (dy, dy.new_ones(()).expand_as(dy)):
+  for grad in (dy, dy.new_ones(()).expand_as(dy), dy.new_ones((*dy.shape[:-1], 64))[..., ::2]):
     got, = torch.autograd.grad(actual, packed, grad, retain_graph=True)
     ref, = torch.autograd.grad(expected, packed, grad.float(), retain_graph=True)
     torch.testing.assert_close(got, ref, atol=0.005, rtol=0.02)
+
+  # The Goo entry point also uses apply. A custom backward computes
+  # first derivatives only, even under create_graph=True.
+  result = ops.flash_attention(*inputs, False)
+  target = functional.scaled_dot_product_attention(*(x.float() for x in inputs))
+  result.float().sum().backward(retain_graph=True)
+  ref, = torch.autograd.grad(target.sum(), packed)
+  torch.testing.assert_close(packed.grad, ref, atol=0.005, rtol=0.02)
+  first, = torch.autograd.grad(result, packed, dy, create_graph=True)
+  assert not first.requires_grad
 
 
 check_boundary()

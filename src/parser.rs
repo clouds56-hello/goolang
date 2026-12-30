@@ -878,6 +878,7 @@ impl<'s> Parser<'s> {
           target: owner.clone(),
           slots: params.len(),
           receiver: false,
+          python_decorators: Vec::new(),
           protocol,
         })
       } else {

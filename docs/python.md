@@ -674,7 +674,8 @@ apply(model, x).square().mean().backward()
 assert model.proj.weight.grad is not None
 ```
 
-The class body contains Goo instance methods. Put `self` first.
+Put `self` first for an instance method. A method without `self`
+is [static](#write-a-custom-backward-pass).
 `#[protocol(init)]` names the initializer, which Python exposes as
 `__init__`. Call the base initializer before registering PyTorch
 children, parameters or buffers. A class without this method inherits
@@ -704,6 +705,75 @@ if Python owns the class definition. To train a complete layer with
 a child, parameter and buffer, see the [PyTorch example](../examples/torch_layers/README.md).
 [RFC 0318](../rfcs/0318-python-classes.md) covers the restrictions on
 bases and methods.
+
+## Write a custom backward pass
+
+A Goo subclass of `torch.autograd.Function` can supply both passes.
+For a small example, save this as `torch_autograd.goo`. The derivative
+of `x * x` is `2 * x`, so the backward pass multiplies the incoming
+gradient by twice the saved input.
+
+```rust
+use python::torch::Tensor;
+use python::torch::autograd::Function;
+use python::torch::autograd::function::once_differentiable;
+
+#[python(class)]
+pub type Square: Function {
+  fn forward(ctx, x: Tensor) -> Tensor {
+    ctx.save_for_backward(x);
+    x * x
+  }
+
+  #[once_differentiable]
+  fn backward(ctx, grad: Tensor) -> Tensor {
+    let x = ctx.saved_tensors[0]$Tensor;
+    grad * x * 2.0
+  }
+}
+
+pub fn square(x: Tensor) -> Tensor {
+  Square.apply(x)
+}
+```
+
+Build with `goo build torch_autograd.goo --out-dir build`. From
+`build`, run the following in Python with PyTorch installed.
+
+```python
+import torch
+from torch_autograd import square
+
+x = torch.tensor(3.0, requires_grad=True)
+y = square(x)
+y.backward()
+assert y.item() == 9.0
+assert x.grad.item() == 6.0
+print(x.grad.item())
+```
+
+Call `Square.apply(x)` to create an autograd node. PyTorch supplies
+`ctx` and calls `forward`. Saving `x` with `ctx.save_for_backward(x)`
+lets PyTorch manage its lifetime and detect changes to it. Calling
+`y.backward()` supplies a unit gradient for this scalar and invokes
+the Goo `backward` method. The imported `#[once_differentiable]`
+decorator limits this example to first derivatives.
+
+Inside a `#[python(class)]` body, a method with no `self` is a
+Python static method. It receives exactly the arguments the caller
+supplies. You can call a declared static method as `C.method(x)`,
+`C::method(x)` or `instance.method(x)`. Goo checks the declared
+signature and looks up the current Python callable on each call.
+Generated `.pyi` stubs include `@staticmethod`.
+
+A method decorator names an imported Python callable that preserves
+the signature. Goo applies decorators from the one nearest the method
+outwards, then sets up static binding. Decorator factories with
+arguments and `classmethod` binding are outside this syntax.
+
+For the same pattern with separate forward and gradient kernels, see
+[FlashAttention](../examples/transformer_kernels/README.md#attention-in-a-training-step)
+and [RFC 0320](../rfcs/0320-python-static-methods.md).
 
 ## Move one method from a Python class
 

@@ -55,7 +55,7 @@ pub(crate) fn infer_signatures(env: &mut Environment<'_>) -> Result<()> {
     sig.result = Ty::Never;
     pending.push(id);
     if sig.class_method() {
-      env.python.refresh_method(sig);
+      env.python.refresh_method(sig, &env.types);
     }
   }
   python::infer_class_fields(env);
@@ -107,7 +107,7 @@ fn infer_pending(
         sig.result = defaults[&id].clone();
       }
       if sig.class_method() {
-        env.python.refresh_method(sig);
+        env.python.refresh_method(sig, &env.types);
       }
       stack.pop();
     }

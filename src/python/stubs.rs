@@ -180,7 +180,7 @@ impl Names {
     Ok(format!("{base}[[{params}], {output}]{suffix}"))
   }
 
-  fn function(&mut self, output: &mut String, f: &Function) -> Result<()> {
+  fn function(&mut self, output: &mut String, f: &Function, is_static: bool) -> Result<()> {
     let member = f.class_member().map(|(_, name)| name);
     let name = member.unwrap_or(&f.name);
     if !identifier(name) {
@@ -191,7 +191,7 @@ impl Names {
     let params = Parameters::with_labels(f, identifier);
     let mut args = Vec::new();
     for (i, (ty, name)) in f.params.iter().zip(params.names).enumerate() {
-      if i == 0 && member.is_some() {
+      if i == 0 && member.is_some() && !is_static {
         args.push("self".into());
         if params.positional_only == 1 {
           args.push("/".into());
@@ -217,7 +217,9 @@ impl Names {
     } else {
       self.annotation(f.python_result().0)?
     };
-    if f.python_method && member.is_none() {
+    if is_static {
+      writeln!(output, "@{}", self.qualified("builtins", "staticmethod")).unwrap();
+    } else if f.python_method && member.is_none() {
       writeln!(output, "{}", crate::syntax::PYTHON_METHOD_MARKER).unwrap();
     }
     let line = format!("def {name}({}) -> {result}: ...", args.join(", "));
@@ -250,6 +252,9 @@ pub fn emit_stub(program: &Program) -> Result<String> {
   for (key, class) in &program.python_classes {
     if class.public {
       names.reserve(&class.name)?;
+      if class.methods.contains_key("staticmethod") || class.fields.contains_key("staticmethod") {
+        names.reserve("staticmethod")?;
+      }
       names.classes.insert(key.clone(), class.name.clone());
       classes.push(class);
     }
@@ -275,8 +280,12 @@ pub fn emit_stub(program: &Program) -> Result<String> {
       writeln!(body, "  {field}: {}", names.annotation(ty)?).unwrap();
     }
     let mut methods = String::new();
-    for &id in class.methods.values() {
-      names.function(&mut methods, &program.functions[id])?;
+    for method in class.methods.values() {
+      names.function(
+        &mut methods,
+        &program.functions[method.function],
+        method.is_static,
+      )?;
     }
     for line in methods.lines() {
       writeln!(body, "  {line}").unwrap();
@@ -289,7 +298,7 @@ pub fn emit_stub(program: &Program) -> Result<String> {
     body.push('\n');
   }
   for f in functions {
-    names.function(&mut body, f)?;
+    names.function(&mut body, f, false)?;
   }
   let mut source = String::from(STUB_HEADER);
   if !names.imports.is_empty() {

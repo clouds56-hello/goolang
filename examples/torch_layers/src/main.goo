@@ -1,5 +1,7 @@
+use autograd::square;
 use layers::Projection;
 use python::torch;
+use python::torch::Tensor;
 use python::torch::optim;
 
 fn main() {
@@ -9,13 +11,13 @@ fn main() {
   let x = torch::ones([2, 4]);
 
   optimizer.zero_grad();
-  let loss = model(x).square().mean();
+  let loss = square(model(x)$Tensor).mean();
   loss.backward();
   optimizer.step();
 
   with torch::no_grad() {
     let before = loss.item()$float;
-    let after = model(x).square().mean().item()$float;
+    let after = square(model(x)$Tensor).mean().item()$float;
     println(f"Loss {before:.6f} -> {after:.6f}");
   }
 }

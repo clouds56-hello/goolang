@@ -14,8 +14,10 @@ by Goo. From the repository root, run the [training step](src/main.goo).
 goo run examples/torch_layers
 ```
 
-The program constructs `Projection` in Goo, updates its weights using
-PyTorch SGD and measures the loss again with gradient recording off.
+The program constructs `Projection` and computes its loss with a
+[custom square function](src/autograd.goo). PyTorch calls the Goo
+backward pass and updates the weights with SGD. The program measures
+the loss again with gradient recording off.
 On CPU with the example seed, one run printed `Loss 0.469766 -> 0.401243`.
 The numbers can vary with the PyTorch build.
 
@@ -34,13 +36,13 @@ Run the following from `build/layers` or put that directory on
 
 ```python
 import torch
-from torch_layers import Projection, apply
+from torch_layers import Projection, apply, square
 
 model = Projection(width=4)
 optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
 x = torch.randn(8, 4)
 optimizer.zero_grad()
-loss = model(x).square().mean()
+loss = square(model(x)).mean()
 loss.backward()
 assert model.proj.weight.grad is not None
 assert model.gain.grad is not None
@@ -54,7 +56,22 @@ and run the same Python code there. For installation in another
 project, `goo wheel examples/torch_layers` records `torch` as a dependency.
 Add `-t extension` to build a wheel for the local native platform.
 
-## How it works
+## Define the gradient in Goo
+
+[`Square`](src/autograd.goo) subclasses `torch.autograd.Function`.
+`square(x)` calls `Square.apply(x)`. PyTorch creates the context and
+passes it to the two static methods. The forward pass saves `x`.
+The backward pass returns `grad * x * 2.0`. This illustrates how to
+supply a derivative for a function that PyTorch cannot trace internally,
+such as [tiled attention](../transformer_kernels/src/autograd.goo).
+For ordinary squaring, PyTorch’s `x.square()` already provides a derivative.
+
+See [the step-by-step example](../../docs/python.md#write-a-custom-backward-pass)
+and [RFC 0320](../../rfcs/0320-python-static-methods.md). The tests cover
+the gradient, rejection of a second derivative and detection of an input
+modified after the forward pass.
+
+## How the layer works
 
 - `#[protocol(init)]` installs `init` as Python’s `__init__`.
   Call `super().__init__()` before assigning modules or parameters.

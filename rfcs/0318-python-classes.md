@@ -62,8 +62,9 @@ the inherited call protocol and runs module hooks. Calling
 - A `#[python(class)] type` declares a Python class with one imported
   Python class as its base. A `#[pyi] type` continues to describe
   an existing object. Ordinary Goo structs and enums keep their current
-  dispatch. The class body contains non-generic instance methods with
-  `self` first. `fn forward(x: Tensor)` is rejected. Methods always
+  dispatch. The class body contains non-generic methods. Put `self`
+  first for an instance method. Receiverless methods are static under
+  [RFC 0320](0320-python-static-methods.md). Methods always
   participate in Python lookup. Their names stay out of the enclosing
   module. Use ordinary names for methods and a protocol attribute for
   the initializer. Overloads, explicit dunder methods, `using`
@@ -73,7 +74,7 @@ the inherited call protocol and runs module hooks. Calling
   Check available inherited constructor signatures. A constructor
   call produces an instance of the declared class. An inherited
   Python `typing.Self` also refers to that class.
-  `super()` in a method uses the declaring class and its receiver, even
+  `super()` in an instance method uses the declaring class and its receiver, even
   when a further Python subclass inherits the implementation.
 - Resolve class names at package scope regardless of declaration order.
   Create one class per declaration when the Python host initializes
@@ -127,8 +128,8 @@ and an optimizer step. Reject invalid bases, receivers and initializers.
 
 ## Open questions
 
-Should class methods, properties or multiple inheritance be supported
-later? How should a Goo-defined backward operation expose saved tensors?
+Should methods bound to the class via `cls`, properties or multiple
+inheritance be supported later?
 
 ## Decision and evidence
 
@@ -150,5 +151,5 @@ The [PyTorch comparison](../tests/fixtures/torch_layers.py) matched
 the reference outputs, input and parameter gradients and SGD updates
 on CPU and an RTX 3080 Ti. It also exercised hooks, training mode,
 state restoration, child replacement and subclassing. PyTorch records
-the tensor graph. Defining a kernel’s own backward pass remains
-separate.
+the tensor graph. [RFC 0320](0320-python-static-methods.md) extends these
+rules to the static methods needed for a custom autograd function.

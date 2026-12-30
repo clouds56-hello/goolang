@@ -1,0 +1,21 @@
+use python::torch::Tensor;
+use python::torch::autograd::Function;
+use python::torch::autograd::function::once_differentiable;
+
+#[python(class)]
+pub type Square: Function {
+  fn forward(ctx, x: Tensor) -> Tensor {
+    ctx.save_for_backward(x);
+    x * x
+  }
+
+  #[once_differentiable]
+  fn backward(ctx, grad: Tensor) -> Tensor {
+    let x = ctx.saved_tensors[0]$Tensor;
+    grad * x * 2.0
+  }
+}
+
+pub fn square(x: Tensor) -> Tensor {
+  Square.apply(x)
+}

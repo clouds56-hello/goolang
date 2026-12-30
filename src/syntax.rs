@@ -157,6 +157,8 @@ pub struct Implementation {
   pub target: Ident,
   pub slots: usize,
   pub receiver: bool,
+  /// Imported callable wrappers in source order on a Python class member.
+  pub python_decorators: Vec<Ident>,
   /// Optional compiler-defined role of this receiver method.
   pub protocol: Option<Ident>,
 }

@@ -334,9 +334,25 @@ Ordinary `/` produces a float. Omit either bound to reach that edge
 of the partition. Goo clips the interval to the available tiles.
 It may be empty, so initialize accumulators before the loop.
 
-See the [autograd example](../examples/transformer_kernels/autograd_example.py)
-for `loss.backward()` and the [Byte LM training step](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
-for using the kernel in a model.
+### Train with the attention kernels
+
+The [Goo autograd function](../examples/transformer_kernels/src/autograd.goo)
+pairs the raw kernels. Use it from another file in the example package
+with gradient tracking enabled on the inputs.
+
+```rust
+use autograd::flash_attention;
+
+let out = flash_attention(q, k, v, true);
+out.backward(dy);
+```
+
+PyTorch supplies the context. The forward pass saves the three inputs,
+output and log-sum-exp. The backward pass reads them, returns the three
+input gradients and returns `None` for the causal flag. See the
+[custom backward guide](python.md#write-a-custom-backward-pass) for
+a scalar example and [Byte LM](../workloads/byte_lm/README.md#train-with-a-goo-attention-kernel)
+for a training step with activation checkpointing.
 
 ## Override a target
 

@@ -69,6 +69,10 @@ impl Signature<'_> {
     self.python_method && self.source.implementation().is_some()
   }
 
+  pub(crate) fn static_method(&self) -> bool {
+    self.python_method && self.source.implementation().is_some_and(|m| !m.receiver)
+  }
+
   pub(crate) fn omitted_result(&self) -> bool {
     matches!(&self.source.kind, ItemKind::Function { result, .. }
       if matches!(result.value, TypeKind::OmittedResult | TypeKind::ImplicitPython))

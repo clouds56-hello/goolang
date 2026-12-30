@@ -88,6 +88,13 @@ impl Sources {
     ty
   }
 
+  pub(super) fn has_static_method(&self, path: &str, member: &str) -> bool {
+    self
+      .0
+      .lock()
+      .is_ok_and(|mut index| index.has_static_method(path, member))
+  }
+
   pub fn lookup(&self, path: &str, method: Option<&str>, view: Option<&Ty>) -> Signature {
     let mut index = self.0.lock().ok()?;
     if index.roots.is_empty() {
@@ -97,7 +104,15 @@ impl Sources {
     if let Some(sig) = index.calls.get(&key) {
       return sig.clone();
     }
-    let sig = index.signature(path, method, view).map(Arc::new);
+    let mut signature = index.signature(path, method, view);
+    if signature.is_none()
+      && method.is_none()
+      && let Some((class, member)) = path.rsplit_once('.')
+      && index.has_static_method(class, member)
+    {
+      signature = index.signature(class, Some(member), None);
+    }
+    let sig = signature.map(Arc::new);
     index.calls.insert(key, sig.clone());
     sig
   }
@@ -221,8 +236,21 @@ impl Index {
         let source = ClassSource::Constructor;
         annotations.class(owner.resolve_path(callee, source)?, source)
       }
-      Member::Method(_) | Member::Assigned { .. } | Member::Unknown => None,
+      Member::Method(_) | Member::Static(_) | Member::Assigned { .. } | Member::Unknown => None,
     }
+  }
+
+  fn has_static_method(&mut self, path: &str, member: &str) -> bool {
+    if self.roots.is_empty() {
+      return false;
+    }
+    let Some((module, name)) = self.definition(path) else {
+      return false;
+    };
+    let class = ClassId::new(&module, &name);
+    self
+      .member_owner(&class, member)
+      .is_some_and(|(module, name)| matches!(module.member(&name, member), Some(Member::Static(_))))
   }
 
   fn signature(&mut self, path: &str, method: Option<&str>, view: Option<&Ty>) -> Option<Callable> {
@@ -263,10 +291,15 @@ impl Index {
       view,
       receiver: receiver.as_ref(),
     };
+    let mut bind_receiver = receiver.is_some();
     let functions = if receiver.is_some() {
       declaration
         .as_ref()
         .and_then(|(parent, class)| match parent.member(class, member)? {
+          Member::Static(f) if method.is_some() => {
+            bind_receiver = false;
+            Some(std::slice::from_ref(f))
+          }
           Member::Method(f) => Some(f.as_slice()),
           _ => None,
         })
@@ -282,7 +315,7 @@ impl Index {
       Ty::PyObject
     };
     let mut case = |f: &Function| Alternative {
-      params: annotations.params(f, receiver.is_some()),
+      params: annotations.params(f, bind_receiver),
       result: if constructor {
         fallback.clone()
       } else {

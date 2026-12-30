@@ -134,7 +134,7 @@ impl<'a> ParameterNames<'a, '_> {
 
 impl Signature<'_> {
   pub(super) fn check_python_method(&self) -> Result<()> {
-    if !self.generics.is_empty() || self.required() == 0 {
+    if !self.generics.is_empty() || (self.required() == 0 && !self.static_method()) {
       return Err(
         self
           .name

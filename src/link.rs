@@ -183,7 +183,10 @@ fn select(mut program: Program, order: Vec<usize>, declared: usize) -> (Program,
   }
   for class in program.python_classes.values_mut() {
     for method in class.methods.values_mut() {
-      *method = ids[*method];
+      method.function = ids[method.function];
+      if let Some(imports) = &mut program.python_imports {
+        imports.extend(method.decorators.iter().cloned());
+      }
     }
   }
   if let Some(imports) = &mut program.python_imports {

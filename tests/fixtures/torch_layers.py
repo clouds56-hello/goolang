@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 sys.path.insert(0, ".")
-from torch_layers import Projection, apply
+from torch_layers import Projection, Square, apply, square
 
 
 class Residual(Projection):
@@ -17,6 +17,36 @@ class Residual(Projection):
 
 
 device = torch.device(os.environ.get("GOO_TORCH_DEVICE", "cpu"))
+# PyTorch owns the autograd node and the saved tensor version checks.
+assert issubclass(Square, torch.autograd.Function)
+assert tuple(signature(Square.forward).parameters) == ("ctx", "x")
+assert tuple(signature(Square.backward).parameters) == ("ctx", "grad")
+scalar = torch.tensor(3.0, device=device, requires_grad=True)
+value = square(scalar)
+assert value.item() == 9.0 and value.grad_fn.saved_tensors[0] is scalar
+value.backward()
+assert scalar.grad.item() == 6.0
+
+grad = torch.tensor(2.0, device=device, requires_grad=True)
+first, = torch.autograd.grad(Square.apply(scalar), scalar, grad, create_graph=True)
+assert first.item() == 12.0
+try:
+  first.backward()
+except RuntimeError as error:
+  assert "once_differentiable" in str(error)
+else:
+  raise AssertionError("backward should be first-order only")
+
+pending = square(scalar)
+with torch.no_grad():
+  scalar.add_(1.0)
+try:
+  pending.backward()
+except RuntimeError as error:
+  assert "modified by an inplace operation" in str(error)
+else:
+  raise AssertionError("saved tensor mutation went undetected")
+
 torch.manual_seed(31)
 layer = Projection(width=4)
 assert issubclass(Projection, nn.Module) and type(layer) is Projection

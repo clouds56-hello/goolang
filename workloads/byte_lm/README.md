@@ -409,20 +409,21 @@ in the same Python environment.
 ```sh
 goo build workloads/byte_lm
 goo build examples/transformer_kernels
-export PYTHONPATH="workloads/byte_lm/build:examples/transformer_kernels/build:examples/transformer_kernels"
+export PYTHONPATH="workloads/byte_lm/build:examples/transformer_kernels/build"
 ```
 
-Run one update with the [first-order autograd adapter](../../examples/transformer_kernels/autograd_example.py).
+Run one update with the [Goo autograd function](../../examples/transformer_kernels/src/autograd.goo).
+The compiled module includes the first-order backward pass.
 
 ```python
 import torch
 import byte_lm as lm
-from autograd_example import FlashAttention
+from transformer_kernels import flash_attention
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 config = dict(context=65, layers=2, width=64, heads=2)
 model = lm.create_transformer(device, config)
-lm.set_attention(model, "sdpa", kernel=FlashAttention.apply)
+lm.set_attention(model, "sdpa", kernel=flash_attention)
 optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
 ids = torch.randint(256, (2, 66), device=device)
 bf16 = device == "cuda" and torch.cuda.is_bf16_supported()

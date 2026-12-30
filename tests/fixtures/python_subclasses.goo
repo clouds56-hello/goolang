@@ -18,6 +18,8 @@ pub fn hidden() -> object { Hidden() }
 
 #[python(class)]
 pub type Counter: object {
+  fn start(value: int) -> Counter { Counter(value) }
+
   fn add(self, step: int = 1) -> int {
     self.value = self.value + step;
     self.value

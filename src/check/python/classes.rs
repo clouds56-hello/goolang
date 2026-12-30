@@ -26,6 +26,47 @@ pub(in crate::check) fn check_method_abi(f: &Function) -> Result<()> {
   Ok(())
 }
 
+impl Builder<'_, '_> {
+  pub(in crate::check) fn python_static_owner(&self, class: &Ident, member: &Ident) -> Option<&Ty> {
+    let key = self.env.python.class_key(self.env.scopes, class)?;
+    let method = self.env.python.classes[key].methods.get(&member.value)?;
+    method.is_static.then(|| &self.env.types[key])
+  }
+
+  // Both spellings must read the live Python descriptor. Only a dot can
+  // refer to a local variable shadowing the class object.
+  pub(in crate::check) fn python_static_call<'e>(
+    &self,
+    callee: &'e ExprKind,
+    locals: Option<&related::Scope<'_>>,
+  ) -> Option<(&'e Ident, &'e Ident, Ty)> {
+    self.env.scopes.python_imports.as_ref()?;
+    let (class, name) = match callee {
+      ExprKind::Variant(path, name) if path.args.is_empty() => (&path.name, name),
+      ExprKind::Field(base, name) => {
+        let ExprKind::Var(class) = &base.value else {
+          return None;
+        };
+        let key = class.local_key();
+        if self.vars.contains_key(key.as_ref())
+          || locals.is_some_and(|s| s.contains_key(key.as_ref()))
+        {
+          return None;
+        }
+        (class, name)
+      }
+      _ => return None,
+    };
+    let owner = self.python_static_owner(class, name).cloned().or_else(|| {
+      self
+        .env
+        .python
+        .imported_static_owner(self.env.scopes, class, name)
+    })?;
+    Some((class, name, owner))
+  }
+}
+
 fn self_field(target: &Expr) -> Option<&Ident> {
   if let ExprKind::Field(receiver, name) = &target.value
     && matches!(&receiver.value, ExprKind::Var(n) if n.value == "self")
@@ -41,10 +82,10 @@ pub(in crate::check) fn infer_class_fields(env: &mut Environment<'_>) -> bool {
   }
   let mut declarations = Vec::new();
   for class in env.python.classes.values() {
-    let Some(&id) = class.methods.get("__init__") else {
+    let Some(init) = class.methods.get("__init__") else {
       continue;
     };
-    let sig = &env.functions[id];
+    let sig = &env.functions[init.function];
     let owner = sig.params[0].python_declaration().unwrap().clone();
     let mut generated = Generated::default();
     let builder = Builder::new(env, &mut generated, &[], None);

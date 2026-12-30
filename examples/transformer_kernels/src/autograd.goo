@@ -1,0 +1,36 @@
+use flash::flash_fwd;
+use flash_backward::flash_bwd;
+use python::math;
+use python::torch::Tensor;
+use python::torch::autograd::Function;
+use python::torch::autograd::function::once_differentiable;
+
+#[python(class)]
+pub type FlashAttention: Function {
+  fn forward(ctx, q: Tensor, k: Tensor, v: Tensor, causal: bool) -> Tensor {
+    let scale = 1.0 / (math::sqrt(q.shape[-1])$float);
+    ctx.scale = scale;
+    ctx.causal = causal;
+    let (out, lse) = flash_fwd(q, k, v, scale, causal);
+    ctx.save_for_backward(q, k, v, out, lse);
+    out
+  }
+
+  #[once_differentiable]
+  fn backward(ctx, grad: Tensor) -> (Tensor, Tensor, Tensor, ()) {
+    let (q, k, v, out, lse) = ctx.saved_tensors$(Tensor, Tensor, Tensor, Tensor, Tensor);
+    // A scalar loss can supply an expanded gradient with zero strides.
+    let strides = grad.stride();
+    let dy = if strides[-1]$int != 1n || 0 in strides {
+      grad.contiguous()$Tensor
+    } else {
+      grad
+    };
+    let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, dy, ctx.scale$float, ctx.causal$bool);
+    (dq, dk, dv, None)
+  }
+}
+
+pub fn flash_attention(q: Tensor, k: Tensor, v: Tensor, causal: bool) -> Tensor {
+  FlashAttention.apply(q, k, v, causal)
+}

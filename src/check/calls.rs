@@ -204,6 +204,13 @@ impl Builder<'_, '_> {
     hint: Hint<'_>,
     span: Span,
   ) -> Result<Value> {
+    if path.args.is_empty()
+      && types.is_empty()
+      && self.python_static_owner(&path.name, name).is_some()
+    {
+      let class = self.python_import(&path.name).unwrap();
+      return Ok(self.python_attribute(&class, name, Ty::PyObject));
+    }
     if let Some(builtin) = self.builtin_member(path, name, types)? {
       return self.prelude_reference(name, PreludeTarget::Member(path, builtin), hint);
     }
@@ -238,6 +245,20 @@ impl Builder<'_, '_> {
       positional: args,
       named: labels,
     } = site;
+    if let Some((class, name, owner)) = self.python_static_call(&callee.value, None) {
+      let class = self.python_import(class).unwrap();
+      let function = self.python_attribute(&class, name, Ty::PyObject);
+      return self
+        .python_call(
+          function,
+          None,
+          args,
+          labels,
+          types,
+          python::Site::Method(&owner, name),
+        )
+        .map(Input::Value);
+    }
     let Some(CallName {
       name,
       prefix,
