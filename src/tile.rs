@@ -27,7 +27,7 @@ enum Emit {
 pub(super) struct Inspect {
   #[command(flatten)]
   input: Input,
-  /// Name to inspect when the package has more than one kernel.
+  /// Kernel name or exact plan key from a call in this package.
   #[arg(long)]
   kernel: Option<String>,
   /// Execution framework for this preview.
@@ -61,7 +61,14 @@ impl Inspect {
   pub(super) fn show(self, version: python::Version) -> Result<(), String> {
     let (_, program) = self.input.check()?;
     let kernels = &program.tiles;
-    let kernel = if let Some(name) = &self.kernel {
+    let kernel = if let Some(key) = &self.kernel
+      && let Some(plan) = program.tile_specializations.get(key)
+    {
+      if !self.constants.is_empty() {
+        return Err("use --const with the kernel name instead of a specialized plan key".into());
+      }
+      plan
+    } else if let Some(name) = &self.kernel {
       kernels
         .get(name)
         .ok_or_else(|| format!("unknown tile kernel `{name}`"))?
@@ -72,6 +79,7 @@ impl Inspect {
     } else {
       let names = kernels
         .keys()
+        .chain(program.tile_specializations.keys())
         .map(String::as_str)
         .collect::<Vec<_>>()
         .join(", ");

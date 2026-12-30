@@ -169,11 +169,30 @@ pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<96>(a, b) }
     ("matmul::<96>", fixed),
   ] {
     assert!(plans.contains(&key), "{plans:?}");
+    let selected = preview(root, &["--kernel", key]);
+    assert_eq!(selected["implementation"], plan["implementation"]);
     assert_eq!(
       ir["tile_specializations"][key]["variants"]["default"],
       plan["implementation"]
     );
   }
+  fails(
+    root,
+    &[
+      "tile",
+      "ops.goo",
+      "--kernel",
+      "matmul::<96>",
+      "--const",
+      "BM=64",
+    ],
+    "use --const with the kernel name",
+  );
+  fails(
+    root,
+    &["tile", "ops.goo", "--kernel", "matmul::<128>"],
+    "unknown tile kernel",
+  );
   fails(
     root,
     &["tile", "ops.goo", "--kernel", "matmul", "--const", "BN=256"],

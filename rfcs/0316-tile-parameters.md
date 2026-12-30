@@ -108,7 +108,10 @@ fn duplicate<const SIZE: i32>(x: Tensor) -> Tensor {
   Wasm and native functions retain the existing tensor boundary rules.
 - `goo tile` reports declared defaults, the first matching configuration
   and any additional matches without profiling. `--const NAME=SIZE` fixes
-  a size and `--const NAME=_` requests automatic selection. Set runtime
+  a size and `--const NAME=_` requests automatic selection. Alternatively,
+  `--kernel` accepts an exact plan key already present in the package,
+  including the canonical argument prefix. That key selects a checked
+  specialization and cannot be combined with `--const`. Set runtime
   dimensions separately with `--dim`. The symbolic `--emit schedule`
   view lists each matching configuration in order. It reports no
   timing winner.
