@@ -1,5 +1,18 @@
 // Small pixel motifs use the same hard edges as the landscape and Goo.
 const motifs = {
+  chip: `<path fill="#536daf" d="M6 1h2v22H6zm5 0h2v22h-2zm5 0h2v22h-2zM1 6h22v2H1zm0 5h22v2H1zm0 5h22v2H1z"/>
+    <path fill="#145292" d="M4 4h16v16H4z"/><path fill="#188bd1" d="M5 5h14v13H5z"/>
+    <path fill="#0e527e" d="M7 7h10v10H7z"/><path fill="#61e1ed" d="M8 8h3v3H8zm5 0h3v3h-3zm-5 5h3v3H8zm5 0h3v3h-3z"/>
+    <path fill="#b4faff" d="M5 5h14v1H5zM5 6h1v7H5z"/>`,
+  dispatch: `<path fill="#6256bb" d="M9 4h7v2h-6v14H8V13H4v-2h4V4zm0 7h7v2H9zm0 7h7v2H9z"/>
+    <path fill="#11699f" d="M1 9h6v7H1Z"/><path fill="#56c3ef" d="M1 9h6v5H1Z"/>
+    <path fill="#582bb0" d="M15 2h7v7h-7Zm0 7h7v7h-7zm0 7h7v7h-7Z"/>
+    <path fill="#a586ff" d="M15 2h7v5h-7Zm0 7h7v5h-7zm0 7h7v5h-7Z"/>
+    <path fill="#e1cffc" d="M16 3h3v1h-3zm0 7h3v1h-3zm0 7h3v1h-3Z"/>`,
+  shield: `<path fill="#11634f" d="M10 1h4v1h3v1h4v10h-1v3h-2v2h-2v2h-2v2h-4v-2H8v-2H6v-2H4v-3H3V3h4V2h3Z"/>
+    <path fill="#38bb82" d="M10 2h4v1h3v1h3v9h-1v2h-2v2h-2v2h-2v1h-2v-1H9v-2H7v-2H5v-2H4V4h3V3h3Z"/>
+    <path fill="#26916d" d="M12 2h2v1h3v1h3v9h-1v2h-2v2h-2v2h-2v1h-1Z"/>
+    <path fill="#eaffea" d="M6 10h2v2h2v1h1v-2h2V9h2V7h3v3h-2v2h-2v2h-2v2H9v-2H7v-2H6Z"/>`,
   leaf: `<path fill="#11724c" d="M2 20h2v-3H3v-6h2V9h2V7h3V5h5V4h4V2h3v10h-2v4h-2v2h-3v2H7v2H2Z"/>
     <path fill="#36bb70" d="M5 16v-5h2V9h3V7h5V6h4V4h2v7h-2v4h-2v2h-3v1H8v-2Z"/>
     <path fill="#83e477" d="M5 16v-5h2V9h3V7h5V6h4V4h2v3h-3v2h-4v2h-3v2H8v3Z"/>

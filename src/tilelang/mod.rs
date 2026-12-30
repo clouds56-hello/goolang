@@ -345,6 +345,11 @@ fn host_body(
 }
 
 impl Kernel {
+  /// Location of a kernel implementation, keyed by the preview's `selected` field.
+  pub fn variant_span(&self, selected: &str) -> Option<Span> {
+    self.variants.get(selected).map(|variant| variant.span)
+  }
+
   /// A cross-target preview never changes the dispatch of the live module.
   pub fn select(
     &self,

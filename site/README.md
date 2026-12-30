@@ -1,6 +1,7 @@
 # Goo for GitHub Pages
 
-The site builds to `site/dist/`. The home page, example gallery, RFC
+The [Goo website](https://clouds56-hello.github.io/goolang/) builds to
+`site/dist/`. The home page, example gallery, RFC
 index, guides and playground use relative links. The same files work at
 a domain root and under a project path such as `/goolang/`.
 
@@ -29,16 +30,21 @@ The generator replaces the contents of `site/dist/`.
 
 - The feature overview and gallery live in [the page templates](src/screens.ts).
   The [example list](src/examples.ts) reads from [site examples](examples/)
-  and [repository examples](../examples/). The build checks every program
-  and obtains the displayed output by running portable examples in Wasm.
-- The [reader](src/library.ts) builds one page per [guide](../docs/) and
-  numbered [RFC](../rfcs/README.md). It checks the RFC index against the
-  files, preserves later amendments and links back to source. Complete Goo
-  examples accepted by the compiler can open in the playground.
+  and [repository examples](../examples/), including single source files
+  from larger projects. The build checks each playground program and runs
+  the portable examples in Wasm to obtain their output. The **Packages**
+  filter links to setup instructions for projects with dependencies.
+- The [reader](src/library.ts) builds one page per [guide](../docs/),
+  project README and numbered [RFC](../rfcs/README.md). Register project
+  folders in `sections` to link to these guides from other articles.
+  The build checks the RFC index against the files, preserves later
+  amendments and links back to source. Complete Goo examples accepted
+  by the compiler can open in the playground.
 - The [browser compiler](compiler/src/lib.rs) uses the same package checker,
   HIR, MIR, IR and emitters as `goo`. The full playground opens in **HIR**.
   The build includes the typed trees for **Sum of squares**, **Choosing
-  a sum** and **Gradual typing** so they appear before the compiler loads.
+  a sum**, **Gradual typing** and **Multiple dispatch** so they appear
+  before the compiler loads.
   In **Choosing a sum**, compare the targets of `cart.sum()` and
   `cart.::sum()` with the `std::iter::sum` label on the list. Edit the source and
   choose **Compile** to update the tree. Select an expression to highlight
@@ -56,6 +62,14 @@ The generator replaces the contents of `site/dist/`.
   It omits inline caches, wrappers and module setup. The downloaded `.pyc`
   includes the entire module. Choose CPython 3.12, 3.13 or 3.14 to match
   the interpreter that will import it.
+- **Plan** shows the JSON from `goo tile` with default dimensions, flags
+  and data type. Pick a kernel and a preview target to see the selected
+  implementation. Try **RMSNorm with TileLang** on CUDA and B200, or
+  inspect the constants in **Tiled matrix multiplication**. The preview
+  leaves the downloadable Python module unchanged. Follow the
+  [TileLang guide](../docs/tilelang.md) to run the kernel locally.
+  The [mixed classifier](../examples/mixed_pipeline) also needs native
+  libraries, so it opens on `predict` in MIR and builds locally.
 - A [worker](src/worker.ts) loads the compiler on demand. A single-file
   program can print to stdout or stderr through the [Wasm runner](src/compiler.ts).
   File and environment access and Python execution require a local host.
@@ -77,8 +91,9 @@ bun run test
 bun run test:browser
 ```
 
-To compare each artifact with the native CLI, build the debug CLI from
-the same revision. Set `GOO_BIN` to an absolute path to use another build.
+To compare each listing, tile plan and downloadable binary with the CLI,
+build the debug CLI from the same revision. Set `GOO_BIN` to an absolute
+path to use another build.
 
 ```sh
 cargo build --locked -p goolang --bin goo

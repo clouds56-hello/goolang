@@ -45,20 +45,27 @@ if (!process.argv.includes("--skip-compiler")) {
 
 const compile = compiler(await WebAssembly.compile(await wasm.arrayBuffer()));
 const examples: Example[] = [];
-for (const [id, title, group, summary, guide, python] of definitions) {
+for (const [id, title, group, summary, guide, python, sample] of definitions) {
   const file = id + ".goo";
   const local = Bun.file(resolve(site, "examples", file));
-  const example = await local.exists() ? local : Bun.file(resolve(repo, "examples", file));
+  const example = !sample && await local.exists() ? local : Bun.file(resolve(repo, "examples", sample?.path ?? file));
   const source = (await example.text()).split("#[test]")[0].trimEnd();
   const result = compile(source);
   if ("error" in result) throw new Error(file + "\n" + result.error);
-  if (!result.pyc || !result.bytecode.length) throw new Error(file + "\n" + result.python_error);
-  const output = python ? null : await run(result);
+  if (!sample?.local && (!result.pyc || !result.bytecode.length)) throw new Error(file + "\n" + result.python_error);
+  if (sample?.kernel && !result.tile_plans?.[sample.kernel]) throw new Error("Missing kernel in " + file);
+  if (sample?.focus && !result.hir.functions.some(fn => fn.name === sample.focus && fn.linked_function !== null)) {
+    throw new Error("Missing " + sample.focus + " in " + file);
+  }
+  const output = python || sample?.local ? null : await run(result);
   // Show the opening trees before the browser downloads the compiler.
   const preview = ["squares", "add", "call_selection", "dispatch"].includes(id)
     ? { hir: result.hir, declaration: entryDeclaration(result) }
     : undefined;
-  examples.push({ id, file, title, group, summary, source, output, guide, python, preview });
+  examples.push({
+    id, file, title, group, summary, source, output, guide, python, preview,
+    kernel: sample?.kernel, focus: sample?.focus, local: sample?.local,
+  });
 }
 
 if (existsSync(dist)) {
@@ -89,20 +96,22 @@ async function write(route: string, title: string, description: string, content:
   await Bun.write(resolve(dist, route, "index.html"), page(route, title, description, content));
 }
 
-await write("", "Goo", "Use Python libraries from Goo and compile packages to CPython bytecode, WebAssembly or native code.", home(examples, version));
-await write("playground/", "Playground", "Run Goo and inspect typed expressions, SSA control flow, linked IR and CPython bytecode in your browser.", playground(examples));
-await write("examples/", "Examples", "Try editable Goo examples for Python, types, collections and more.", gallery(examples));
+await write("", "Goo", "Use Python libraries, train PyTorch models and write TileLang kernels in Goo. Compile to CPython bytecode, WebAssembly or native code.", home(examples, version));
+await write("playground/", "Playground", "Run Goo and inspect typed expressions, SSA control flow, IR, TileLang plans and CPython bytecode in your browser.", playground(examples));
+await write("examples/", "Examples", "Explore Goo examples for Python, data analysis, TileLang, mixed targets and language features.", gallery(examples));
 await write("start/", "Get started", "Build Goo, run your first program and import a Goo module from Python.", start());
-await write("docs/", "Documentation", "Goo language guides, standard library and compiler documentation.", listGuides());
+await write("docs/", "Documentation", "Goo language and compiler guides, Python bindings, example projects and model training.", listGuides());
 await write("rfcs/", "RFCs", "Search the design decisions behind Goo.", listProposals());
 // RFCs also document rejected programs and superseded syntax. Only offer
 // a playground for self-contained examples accepted by today's compiler.
 let snippets = 0;
 function preview(source: string) {
   const data = compile(source);
-  if ("error" in data || !data.ir.functions.length || !(data.wasm || data.pyc)) return;
+  if ("error" in data || !data.ir.functions.length) return;
   snippets++;
-  return data.wasm && data.ir.entry !== null ? "output" : "bytecode";
+  if (data.tile_plans) return "plan";
+  if (data.wasm && data.ir.entry !== null) return "output";
+  return data.pyc ? "bytecode" : "mir";
 }
 
 for (const doc of [...documents, processDoc, ...proposals]) {

@@ -6,8 +6,8 @@ const path = new URL("../dist/assets/compiler.wasm", import.meta.url);
 const module = await WebAssembly.compile(await Bun.file(path).arrayBuffer());
 const compile = compiler(module);
 
-function checked(source: string, minor = 14): Artifacts {
-  const data = compile(source, minor);
+function checked(source: string, minor = 14, target = "cuda"): Artifacts {
+  const data = compile(source, minor, target);
   if ("error" in data) throw new Error(data.error);
   return data;
 }
@@ -45,6 +45,28 @@ test("public Python functions support inspection without a Wasm runtime", () => 
   expect(data.ir.functions[0].name).toBe("add");
   expect(data.bytecode[0].body).toContain("BINARY_OP");
   expect(data.pyc).toBeTruthy();
+});
+
+test("tile plan chooses the source variant and keeps the full Python module", async () => {
+  const file = new URL("../../examples/tile_ops/src/norm.goo", import.meta.url);
+  const source = "// Mean square · ε\n" + await Bun.file(file).text();
+  const bytes = new TextEncoder().encode(source);
+  const base = checked(source);
+  for (const [target, expected] of [["cuda", "default"], ["h100", "default"], ["b200", "b200"], ["cann", "cann"]]) {
+    const data = checked(source, 14, target);
+    const { json, source: span } = data.tile_plans!.rms_norm;
+    const plan = JSON.parse(json);
+    expect(plan.selected).toBe(expected);
+    expect(plan.framework).toBe(target === "cann" ? "cann" : "cuda");
+    expect(plan.width).toBe(1024);
+    expect(data.pyc).toBe(base.pyc);
+    expect(data.wasm).toBeNull();
+    expect(new TextDecoder().decode(bytes.slice(span!.start, span!.end))).toBe("rms_norm");
+    const prefix = new TextDecoder().decode(bytes.slice(0, span!.start)).trimEnd().split("\n");
+    if (expected === "default") expect(prefix.at(-2)).toBe("#[kernel(tile)]");
+    else expect(prefix.at(-2)).toContain('"' + expected + '"');
+  }
+  expect(checked("fn main() {}").tile_plans).toBeUndefined();
 });
 
 test("multiple dispatch links possible declarations and lowers to the selected call", async () => {

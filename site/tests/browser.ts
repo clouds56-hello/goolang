@@ -125,7 +125,14 @@ async function testEditor(page: Page) {
       assert.equal(await page.locator("#tab-hir").getAttribute("aria-selected"), "true");
       await page.click(example.python ? "#tab-bytecode" : "#tab-output");
     }
-    if (example.python) {
+    if (example.local) {
+      assert.match(await finish(page), /fn predict/);
+      assert.equal(await page.textContent("#python-help pre code"), example.local.command);
+    } else if (example.python) {
+      if (example.kernel) {
+        assert.equal(JSON.parse(await finish(page)).name, example.kernel);
+        await page.click("#tab-bytecode");
+      }
       assert.match(await finish(page), /RESUME/, example.file);
       assert(await page.locator("#python-help").isVisible());
       assert.equal(await page.textContent("#python-help pre code"), example.python.code);
@@ -152,7 +159,10 @@ async function testEditor(page: Page) {
       assert.match(await finish(page), /fn tally<K>.*where dict<K, int>/);
     }
     await page.click("#tab-bytecode");
-    assert.match(await finish(page), /RESUME/, example.file);
+    if (example.local) {
+      assert.match(await finish(page), /companion libraries/);
+      assert(!await page.locator("#download").isVisible());
+    } else assert.match(await finish(page), /RESUME/, example.file);
   }
   console.log(`Ran or inspected ${examples.length} examples. Checked errors, stop, reset, clipboard, links and all downloads.`);
 }
@@ -340,6 +350,73 @@ fn main() { println(even(4)); }`);
   console.log("Checked MIR definitions, control flow, JSON, tail workers and propagation.");
 }
 
+async function testKernels(page: Page) {
+  await page.goto(root + "playground/?example=rms_norm");
+  const initial = JSON.parse(await finish(page));
+  assert.equal(initial.implementation.threads, 128);
+  assert.equal(initial.selected, "default");
+  assert(await page.locator("#tab-output").isHidden());
+  await page.selectOption("#target", "b200");
+  const override = JSON.parse(await finish(page));
+  assert.equal(override.implementation.threads, 256);
+  assert.equal(override.selected, "b200");
+  assert.match(await page.innerText("#schedule"), /B200 override · 256 threads/);
+  assert(await page.locator("#source").evaluate(el => el.scrollTop > 0));
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(await download(page, "rms_norm.plan.json"))), override);
+  assert(page.url().includes("target=b200"));
+  await page.reload();
+  assert.deepEqual(JSON.parse(await finish(page)), override);
+  await page.selectOption("#target", "cann");
+  assert.equal(JSON.parse(await finish(page)).selected, "cann");
+  await page.locator("#tab-plan").press("ArrowRight");
+  assert.match(await finish(page), /fn rms_norm/);
+  await page.locator("#tab-hir").press("Home");
+  assert.equal(JSON.parse(await finish(page)).selected, "cann");
+  await page.selectOption("#example", "tile_matmul");
+  assert.equal(JSON.parse(await finish(page)).implementation.constants.BM, 32);
+  assert.equal(await page.inputValue("#target"), "cuda");
+  assert(await page.locator("#source").evaluate(el => el.scrollTop > 0));
+  await page.selectOption("#kernel", "add");
+  assert.equal(JSON.parse(await finish(page)).name, "add");
+  assert.equal(await page.locator("#source").evaluate(el => el.scrollTop), 0);
+  assert(page.url().includes("kernel=add"));
+  await page.reload();
+  assert.equal(JSON.parse(await finish(page)).name, "add");
+  const edited = (await page.inputValue("#source")).replace("let size = 32", "let size = 16");
+  await page.fill("#source", edited);
+  await page.click("#share");
+  await page.waitForFunction(() => document.querySelector("#notice")?.textContent === "Playground link copied");
+  await page.goto(await page.evaluate(() => navigator.clipboard.readText()));
+  await page.reload();
+  assert.match(await finish(page), /Press Compile/);
+  assert.equal(page.workers().length, 0);
+  await page.click("#run");
+  assert.equal(JSON.parse(await finish(page)).name, "add");
+  await page.goto(root + "playground/?example=mixed_pipeline");
+  assert.match(await finish(page), /fn predict/);
+  await page.selectOption("#function", { label: "classify" });
+  assert.match(await finish(page), /#\[target\(wasm\)\]/);
+  await page.selectOption("#function", { label: "tokenize" });
+  assert.match(await finish(page), /#\[target\(native\)\]/);
+  await page.click("#tab-plan");
+  assert.equal(JSON.parse(await finish(page)).name, "probabilities");
+
+  // A plan can be edited into an ordinary program and back again.
+  const pipeline = await page.inputValue("#source");
+  await page.fill("#source", 'fn main() { println("edited"); }');
+  await page.click("#run");
+  assert.match(await finish(page), /Press Run/);
+  assert(await page.locator("#tab-plan").isHidden());
+  await page.click("#run");
+  assert.equal((await finish(page)).trim(), "edited");
+  await page.selectOption("#example", "hello");
+  await page.fill("#source", pipeline);
+  await page.click("#run");
+  assert.equal(JSON.parse(await finish(page)).name, "probabilities");
+  assert(await page.locator("#tab-output").isHidden());
+  console.log("Checked tile plans, source locations, downloads, edited links and mixed targets.");
+}
+
 async function testLibrary(page: Page) {
   await page.goto(root + "rfcs/");
   const rows = page.locator("#proposals .proposal");
@@ -385,24 +462,53 @@ async function testLibrary(page: Page) {
   await page.getByRole("button", { name: "Python", exact: true }).click();
   await page.fill("#query", "PyTorch");
   const visible = page.locator("#gallery article:visible");
-  assert.equal(await visible.count(), 1);
-  await visible.first().locator("a").click();
+  assert.equal(await visible.count(), 2);
+  await page.getByRole("link", { name: "Train a PyTorch layer" }).click();
+  assert.match(await finish(page), /RESUME/);
+  assert.equal(await page.textContent("#function option:checked"), "Projection::forward");
+  await page.click("#guide");
+  assert(page.url().endsWith("docs/python/#define-a-python-subclass"));
+  await page.goto(root + "examples/?group=Python&q=PyTorch");
+  await page.getByRole("link", { name: "PyTorch models" }).click();
   assert.match(await finish(page), /RESUME/);
   await page.click("#guide");
   assert(page.url().endsWith("docs/python/#call-a-model-through-an-interface"));
+  await page.goto(root + "examples/?group=Packages");
+  assert.equal(await visible.count(), 4);
+  await page.getByRole("link", { name: "Standalone model search" }).click();
+  assert(page.url().endsWith("docs/standalone/#run-goo-first"));
+  await page.goto(root + "docs/");
+  await page.getByRole("link", { name: "Example projects", exact: true }).click();
+  await page.getByRole("link", { name: /^Transformer kernels/ }).click();
+  assert(page.url().endsWith("docs/transformer_kernels/"));
+  await page.locator(".related-examples").getByText("FlashAttention", { exact: true }).click();
+  assert.equal(JSON.parse(await finish(page)).name, "flash_fwd");
+  await page.goto(root + "docs/tilelang/");
+  await page.locator('a.try[href*="tab=plan"]').first().click();
+  assert.match(await finish(page), /Press Compile/);
+  assert.equal(page.workers().length, 0);
+  await page.click("#run");
+  assert.equal(JSON.parse(await finish(page)).name, "rms_norm");
+  await page.click("#guide");
+  assert(page.url().includes("docs/tilelang/#program-"));
   console.log("Checked search, pagination and filters, RFC history, contents, example navigation and guide links.");
 }
 
 async function testLayout(page: Page) {
   for (const width of [320, 390, 768, 880, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const route of ["", "playground/", "playground/?example=ssa", "playground/?example=tensors", "playground/?example=add&tab=hir", "examples/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+    for (const route of ["", "playground/", "playground/?example=ssa", "playground/?example=tensors", "playground/?example=add&tab=hir",
+      "playground/?example=rms_norm&target=b200", "playground/?example=mixed_pipeline",
+      "playground/?example=torch_layers", "examples/", "examples/?group=Packages", "docs/tilelang/",
+      "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);
       if (route.startsWith("playground")) await finish(page);
       const problems = await page.evaluate(() => {
         const issues: string[] = [];
         if (document.documentElement.scrollWidth > innerWidth) issues.push("horizontal scroll");
+        const command = document.querySelector<HTMLElement>("#python-help.shell pre");
+        if (command && command.scrollWidth > command.clientWidth) issues.push("clipped shell command");
         const tree = document.querySelector<HTMLElement>('#result[data-tab="hir"]');
         if (tree && tree.scrollWidth > tree.clientWidth + 1) issues.push("clipped HIR row");
         for (const item of document.querySelectorAll<HTMLElement>(".toolbar,.result-head,#inspector,.editing")) {
@@ -431,7 +537,7 @@ async function testLayout(page: Page) {
   await page.getByRole("link", { name: "Features" }).click();
   assert(page.url().endsWith("#features"));
   assert(!await page.locator("#navigation").isVisible());
-  console.log("Checked eleven routes at six viewport widths, mobile navigation and theme persistence.");
+  console.log("Checked page layouts at six viewport widths, mobile navigation and theme persistence.");
 }
 
 try {
@@ -448,6 +554,7 @@ try {
     await testEditor(page);
     await testHir(page);
     await testMir(page);
+    await testKernels(page);
     await testLibrary(page);
     await testLayout(page);
     assert.deepEqual(issues, []);

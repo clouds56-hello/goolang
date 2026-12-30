@@ -37,8 +37,9 @@ goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 -
 
 In the default Python module, write ordinary Goo functions for
 the Python host and select a backend on the functions that need one.
-All the functions can live in [one file](../examples/mixed_pipeline/src/main.goo).
-The package is still checked together.
+The [mixed classifier](../examples/mixed_pipeline/README.md) puts
+all four backends in [one file](../examples/mixed_pipeline/src/main.goo).
+Goo checks the whole package together.
 
 ```goo
 fn main() {

@@ -26,7 +26,8 @@ async function compare(data: string, name: string) {
 try {
   let modules = 0;
   let bytecode = 0;
-  for (const { file, id, source, python, preview } of programs) {
+  let plans = 0;
+  for (const { file, id, source, python, preview, local, kernel } of programs) {
     await Bun.write(resolve(dir, file), source);
     const ir = cli(["ir", file]);
     const mir = cli(["mir", file]);
@@ -45,6 +46,28 @@ try {
       assert.equal(data.mir.join("\n\n"), mir, "MIR mismatch for " + file);
       assert.equal(data.mir_json, graph, "MIR graph mismatch for " + file);
       assert.equal(data.ir_json, ir, "IR mismatch for " + file);
+      if (kernel && minor === 14) {
+        assert(data.tile_plans?.[kernel], "Missing plan for " + kernel);
+        for (const [name, plan] of Object.entries(data.tile_plans)) {
+          assert.equal(plan.json, cli(["tile", file, "--kernel", name]), "Plan mismatch for " + name);
+          plans++;
+        }
+        if (id === "rms_norm") {
+          for (const target of ["b200", "h100", "cann", "cpu"]) {
+            const selected = compile(source, minor, target);
+            if ("error" in selected) throw new Error(selected.error);
+            const flag = target === "cann" || target === "cpu" ? "--framework" : "--device";
+            assert.equal(selected.tile_plans?.[kernel].json, cli(["tile", file, "--kernel", kernel, flag, target]));
+            assert.equal(selected.pyc, data.pyc, "A tile preview changed the module");
+            plans++;
+          }
+        }
+      }
+      if (local) {
+        assert.equal(data.pyc, null);
+        assert.match(data.python_error!, /native target/);
+        continue;
+      }
       const pyc = `${id}_${minor}.pyc`;
       cli(["build", file, "-t", "python", "--python-version", "3." + minor, "-o", pyc]);
       await compare(data.pyc!, pyc);
@@ -58,7 +81,7 @@ try {
       }
     }
   }
-  console.log(`CLI matches the browser compiler for ${programs.length} HIR, MIR and IR listings, ${modules} Wasm modules and ${bytecode} .pyc files.`);
+  console.log(`CLI matches the browser compiler for ${programs.length} HIR, MIR and IR listings, ${plans} tile plans, ${modules} Wasm modules and ${bytecode} .pyc files.`);
   for (const interpreter of Bun.argv.slice(2)) {
     const test = resolve(import.meta.dir, "../../tests/site_bytecode.py");
     const result = Bun.spawnSync([interpreter, "-I", test], { cwd: dir, stdout: "inherit", stderr: "inherit" });

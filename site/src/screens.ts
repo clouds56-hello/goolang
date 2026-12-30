@@ -2,7 +2,7 @@ import { defaultTab, type Example } from "./examples.ts";
 import { action, icon } from "./icons.ts";
 import { motif, scene } from "./illustrations.ts";
 import { codeBlock, intro, repo } from "./layout.ts";
-import { proposalLink, proposals } from "./library.ts";
+import { projects, proposalLink, proposals } from "./library.ts";
 import { treeMarkup, typedTree } from "./listing.ts";
 import { escape, highlight, json, lineNumbers } from "./syntax.ts";
 
@@ -14,7 +14,7 @@ function editor(examples: Example[], compact = false) {
   const result = preview
     ? treeMarkup(typedTree(preview.hir, preview.declaration))
     : escape(initial.output ?? "");
-  const tabs = ["Output", "HIR", "MIR", "IR", "Bytecode"];
+  const tabs = ["Output", "Plan", "HIR", "MIR", "IR", "Bytecode"];
   const select = (id: string, label: string, options: string) =>
     `<label class="choice"><select id="${id}" aria-label="${label}">${options}</select>${icon("chevron", 16)}</label>`;
   return `<div class="editor ${compact ? "compact" : "full"}" data-editor>
@@ -47,7 +47,7 @@ function editor(examples: Example[], compact = false) {
         <div role="tablist" aria-label="Compiler output">
           ${tabs.map(tab => {
             const id = tab.toLowerCase();
-            return `<button type="button" id="tab-${id}" role="tab" aria-controls="result" aria-selected="${id === active}" tabindex="${id === active ? "0" : "-1"}">${tab}</button>`;
+            return `<button type="button" id="tab-${id}"${id === "plan" ? " hidden" : ""} role="tab" aria-controls="result" aria-selected="${id === active}" tabindex="${id === active ? "0" : "-1"}">${tab}</button>`;
           }).join("")}
         </div>
         <div class="actions">
@@ -57,10 +57,17 @@ function editor(examples: Example[], compact = false) {
       </div>
       <div id="inspector" hidden>
         ${select("function", "Function", "")}
+        ${select("kernel", "Tile kernel", "")}
+        ${select("target", "Preview target", [
+          ["cuda", "CUDA"], ["b200", "B200"], ["b100", "B100"], ["h200", "H200"],
+          ["h100", "H100"], ["a100", "A100"], ["rtx_3080_ti", "RTX 3080 Ti"],
+          ["cann", "CANN"], ["cpu", "CPU"],
+        ].map(([id, label]) => `<option value="${id}">${label}</option>`).join(""))}
         ${select("version", "CPython bytecode version", [14, 13, 12].map(n =>
           `<option value="${n}">CPython 3.${n}</option>`).join(""))}
         ${select("format", "IR format", '<option value="steps">Instructions</option><option value="json">Raw JSON</option>')}
       </div>
+      <div id="schedule" hidden></div>
       <div id="result" role="tabpanel" aria-labelledby="tab-${active}" data-tab="${active}" tabindex="0">
         <span id="prompt"${preview ? " hidden" : ""}>${icon("prompt", 18)}</span>
         <pre id="result-text">${result}</pre>
@@ -73,9 +80,12 @@ function editor(examples: Example[], compact = false) {
 }
 
 const features = [
-  ["python", "Python interop", "Import Python libraries in Goo and call compiled Goo functions from your existing Python code.", "python/"],
-  ["types", "Gradual typing", "Use Python’s dynamic behavior for untyped parameters. Add annotations to check inputs and results.", "python/#start-without-annotations"],
-  ["layers", "Multiple targets", "Emit CPython bytecode, or compile portable code to WebAssembly and native machine code.", "targets/"],
+  ["python", "Python interop", "Import Python libraries, pass live objects between languages and define a PyTorch <code>nn.Module</code> in Goo.", "python/#define-a-python-subclass", "torch_layers", "Train a PyTorch layer"],
+  ["chip", "TileLang kernels", "Write parallel loops and reductions over tensors. Give one GPU its own schedule while keeping a default for other devices.", "tilelang/", "rms_norm", "Compare RMSNorm schedules"],
+  ["layers", "Mixed targets", "Goo compiles to CPython bytecode by default. Choose native code or WebAssembly for individual functions in the same module.", "targets/#choose-a-backend-for-one-function", "mixed_pipeline", "Inspect a mixed pipeline"],
+  ["types", "Gradual typing", "Start with untyped parameters. Add a type such as <code>List&lt;int&gt;</code> to check Python values as you read them.", "python/#read-live-python-containers", "live_batch", "Read a live batch"],
+  ["dispatch", "Multiple dispatch", "Use <code>multi fn</code> to choose an implementation from the values in a union or the Python objects passed at runtime.", "language/#unions-and-overloads", "array_dispatch", "Dispatch on NumPy arrays"],
+  ["shield", "Typed exceptions", "Capture a failing operation with <code>#try</code>, match the error in a <code>Result</code> or propagate it with <code>!</code>.", "language/#capturing-a-runtime-exception", "exceptions", "Handle a missing setting"],
   ["chain", "Uniform calls", "Use <code>x.sum()</code> to prefer a method, <code>x.::sum()</code> for the function in scope or <code>x.std::iter::sum()</code> for the standard operation.", "language/#uniform-calls"],
   ["puzzle", "Structural interfaces", "Describe the operations a function needs. A Goo value or Python object can satisfy the same interface.", "language/#structural-interfaces"],
   ["package", "Package compilation", "Declare functions in any order across a package. Use explicit imports to bring names into each module.", "language/#packages-and-names"],
@@ -90,7 +100,7 @@ export function home(examples: Example[], version: string) {
     <div class="wrap hero-grid">
       <div class="intro-copy">
         <div class="headline"><h1 id="headline">Goo</h1><span class="version">v${escape(version)}</span></div>
-        <p>A language for the Python ecosystem. Add types as you go and compile to CPython bytecode, WebAssembly, or native code.</p>
+        <p>A language for the Python ecosystem. Add types as you go, train PyTorch models and write GPU kernels with TileLang.</p>
         <div class="cta">
           <a class="button blue" href="./start/">${icon("book")}Get started</a>
           <a class="button" href="./playground/">${icon("terminal")}Playground</a>
@@ -101,11 +111,14 @@ export function home(examples: Example[], version: string) {
   </section>
   <section id="features" class="wrap front-block">
     <div class="block-head"><h2>Core features</h2><a href="./docs/language/">${icon("book", 18)}Language guide</a></div>
-    <div class="features">${features.map(([art, name, description, path]) =>
-      `<a href="./docs/${path}">
-        <div class="feature-title">${motif(art)}<h3>${name}</h3></div>
-        <p>${description}</p>
-      </a>`).join("")}
+    <div class="features">${features.map(([art, name, description, path, example, label]) =>
+      `<div>
+        <a href="./docs/${path}">
+          <div class="feature-title">${motif(art)}<h3>${name}</h3></div>
+          <p>${description}</p>
+        </a>
+        ${example ? `<a class="inline-link" href="./playground/?example=${example}">${icon("code", 17)}${label}</a>` : ""}
+      </div>`).join("")}
     </div>
   </section>
   <section class="wrap front-block">
@@ -134,6 +147,7 @@ export function playground(examples: Example[]) {
     <details class="more">
       <summary>How the playground works</summary>
       <p>Run executes a single Goo file as WebAssembly. The browser captures standard output and error. It has no Python interpreter, file access or command-line arguments. Python modules can still be compiled here.</p>
+      <p>Plan shows the same JSON as <code>goo tile</code> for the default dimensions and flags. Select a framework or GPU to preview which schedule Goo chooses. This leaves the downloadable module unchanged. Try <a href="?example=rms_norm">RMSNorm</a> or <a href="?example=flash_attention">FlashAttention</a>.</p>
       <p>HIR stands for high-level intermediate representation. Its tree shows expressions with their types, conversions and resolved calls. Select a row to locate its source. Functions removed during linking remain visible here.</p>
       <p>MIR shows control flow before the compiler reuses local slots. Each value such as <code>%3</code> has a single definition. Select a value to find its definition or a block such as <code>bb2</code> to follow a branch. Try <a href="?example=ssa">Branches and loops</a>.</p>
       <p>IR shows the instructions after slot allocation. In HIR, MIR and IR you can choose a function or select Raw JSON for the whole package.</p>
@@ -143,25 +157,48 @@ export function playground(examples: Example[]) {
   </section>`;
 }
 
+function gallerySample(item: Example | typeof projects[number]) {
+  const lines = item.source.split("\n");
+  let start = 0;
+  if ("kernel" in item && item.kernel && !item.local) {
+    start = Math.max(0, lines.findIndex(line => line.includes("fn " + item.kernel)) - 1);
+  } else if (lines[0].startsWith("use ") || lines[0].startsWith("//")) {
+    start = Math.max(0, lines.findIndex(line => line && !line.startsWith("use ") && !line.startsWith("//")));
+  }
+  return highlight(lines.slice(start, start + 6).join("\n"));
+}
+
+function galleryAction(item: Example | typeof projects[number]) {
+  if (!("id" in item)) return icon("book", 17) + "Open package guide";
+  switch (defaultTab(item)) {
+    case "plan": return icon("cpu", 17) + "Inspect tile plan";
+    case "mir": return icon("cpu", 17) + "Inspect MIR";
+    case "hir": return icon("cpu", 17) + "Inspect HIR";
+    case "bytecode": return icon("cpu", 17) + "Inspect bytecode";
+    case "output": return icon("terminal", 17) + "Open in playground";
+  }
+}
+
 export function gallery(examples: Example[]) {
-  const groups = [...new Set(examples.map(item => item.group))].sort();
+  const items = [...examples, ...projects];
+  const groups = [...new Set(items.map(item => item.group))].sort();
   return `<section class="wrap primary">
-    ${intro("Examples", "Run Goo in your browser or explore typed expressions and CPython bytecode. Open any example to edit it.")}
+    ${intro("Examples", 'Run Goo in the browser, inspect tile schedules or download Python bytecode. For projects with multiple files, open a <a href="?group=Packages">package guide</a>.')}
     <div class="filters library-filters">
       <div class="group-filters" role="group" aria-label="Filter examples">
         ${["All", ...groups].map(group => `<button type="button" aria-pressed="${group === "All"}">${group}</button>`).join("")}
       </div>
       <label class="search">${icon("search")}<input type="search" id="query" aria-label="Search examples" placeholder="Search examples"></label>
     </div>
-    <div id="gallery">${examples.map(item => `<article data-group="${item.group}">
+    <div id="gallery">${items.map(item => `<article data-group="${item.group}">
       <div class="sample-preview" aria-hidden="true">
-        <pre>${highlight(item.source.split("\n").slice(0, 6).join("\n"))}</pre>
+        <pre>${gallerySample(item)}</pre>
       </div>
       <div class="sample-info">
         <div class="sample-label">${item.group} <span>${item.file}</span></div>
-        <h2><a class="sample-link" href="../playground/?example=${item.id}">${escape(item.title)}</a></h2>
+        <h2><a class="sample-link" href="${"id" in item ? "../playground/?example=" + item.id : "../docs/" + item.guide}">${escape(item.title)}</a></h2>
         <p>${escape(item.summary)}</p>
-        <span class="open">${defaultTab(item) === "mir" ? icon("cpu", 17) + "Inspect MIR" : item.preview ? icon("cpu", 17) + "Inspect HIR" : item.python ? icon("cpu", 17) + "Inspect bytecode" : icon("terminal", 17) + "Open in playground"}</span>
+        <span class="open">${galleryAction(item)}</span>
       </div>
     </article>`).join("")}</div>
     <div id="none" class="empty" hidden>No matching examples. <button type="button" class="text-link">Clear filters</button></div>
@@ -190,7 +227,13 @@ export PATH="$PWD/target/release:$PATH"`), "Shell")}
     ${codeBlock(escape(`goo build add.goo --python-version 3.14 -o add.pyc
 python3.14 -c 'import add; print(add.add(20, 22))'`), "Shell")}
     <p>Python prints <code>42</code>. Try passing two strings, or <a href="../playground/?example=add&amp;tab=hir">compare the three additions in HIR</a>.</p>
-    <h2>Keep exploring</h2>
-    <p>Learn about <a href="../docs/language/#packages-and-names">packages and modules</a>, call <a href="../docs/python/">a Python library</a> from Goo or browse <a href="../examples/">more examples</a>.</p>
+    <h2>Choose a project</h2>
+    <ul>
+      <li><a href="../playground/?example=numpy_polars">Rank nearby points</a> with NumPy and Polars, then try <a href="../docs/#packages">the data packages</a>.</li>
+      <li><a href="../docs/torch_layers/">Train a PyTorch layer</a> in Goo and import it from Python.</li>
+      <li><a href="../playground/?example=rms_norm&amp;target=b200">Preview a B200 kernel</a> in the browser. For the same plan in a checkout, run the command below. No GPU or Python installation is required.</li>
+    </ul>
+    ${codeBlock("goo tile examples/tile_ops --kernel rms_norm --device b200", "Shell")}
+    <p>Look for <code>"selected": "b200"</code> and <code>"threads": 256</code>. The <a href="../docs/tilelang/#try-it">TileLang guide</a> shows how to execute the kernel with PyTorch tensors on CPU or CUDA. The <a href="../docs/mixed_pipeline/">mixed classifier</a> adds native and WebAssembly functions to the same Python module.</p>
   </section>`;
 }

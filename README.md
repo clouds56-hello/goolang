@@ -26,10 +26,14 @@ a subset of NumPy and Polars, with optional modules for Python callers.
 
 ## Try it
 
-The [Goo site and playground](site/README.md) include editable examples,
-the language guides and a searchable RFC reader. Run Goo in your browser
-and inspect typed expressions, [SSA control flow](docs/compiler.md#typed-ssa-mir),
-linked IR and CPython bytecode for each function.
+Open the [Goo playground](https://clouds56-hello.github.io/goolang/playground/)
+to run a portable program, inspect [typed SSA](docs/compiler.md#typed-ssa-mir)
+or download CPython bytecode. Try a
+[PyTorch layer](https://clouds56-hello.github.io/goolang/playground/?example=torch_layers)
+or compare [TileLang schedules](https://clouds56-hello.github.io/goolang/playground/?example=rms_norm)
+without a GPU. The [website](https://clouds56-hello.github.io/goolang/)
+also includes examples, guides and a searchable RFC reader.
+You can [build the site locally](site/README.md).
 
 Build from this checkout with a recent stable Rust toolchain supporting
 the 2024 edition. The compiler embeds a managed runtime built for

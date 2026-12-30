@@ -171,7 +171,14 @@
   background: #1a273d;
 }
 #inspector select { padding: .44rem 1.9rem .44rem .6rem; }
-#inspector .choice:nth-child(n+2) { flex: none; margin-left: auto; }
+#inspector .choice:has(#target, #version, #format) { flex: none; margin-left: auto; }
+#schedule {
+  padding: .65rem 1.2rem;
+  border-bottom: 1px solid var(--panel-rule);
+  font: 500 .875rem/1.5 var(--mono);
+  color: #8fe0cf;
+  overflow-wrap: anywhere;
+}
 #inspector .choice svg { right: .5rem; }
 #result {
   display: flex;
@@ -254,10 +261,11 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
 .explain, .more { max-width: 50rem; }
 .explain h2 { font-size: 1.65rem; }
 .explain p, .more p { margin-top: .65rem; }
-.explain a { margin-top: .9rem; }
+.explain .inline-link { margin-top: .9rem; }
 .more { margin-top: 2rem; padding-top: 1.6rem; border-top: 1px solid var(--rule); }
 .more summary { font-weight: 600; }
 #python-help .code-block { max-width: 39rem; }
+#python-help.shell pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1160px) {
   .toolbar, .result-head { padding-inline: 1.12rem .85rem; }
   .code-area { grid-template-columns: 3.25em minmax(0, 1fr); }
@@ -303,7 +311,7 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
   .result-head [role="tablist"] { gap: clamp(.5rem, 2.3vw, .9rem); }
   .result-head button[role="tab"] { font-size: .875rem; }
   #result { padding: .95rem .85rem; gap: .4rem; }
-  #inspector { padding: .58rem .7rem; }
+  #inspector, #schedule { padding: .58rem .7rem; }
   #inspector .choice { font-size: .82rem; }
   .full #result:not([data-tab="output"]) { font-size: .82rem; }
   .editor-help p { font-size: .85rem; }

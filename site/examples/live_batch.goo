@@ -1,0 +1,9 @@
+use python::{Dict, List};
+
+pub fn token(batch: Dict<str, List<int>>, index: i32) -> int? {
+  let ids = batch["ids"];
+  match ids[index].#try(TypeError) {
+    Result::Ok(id) => id,
+    Result::Err(_) => None,
+  }
+}

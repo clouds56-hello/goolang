@@ -1,0 +1,6 @@
+pub fn count_steps(step) -> int {
+  let state: dict<str, int> = {"steps": 0};
+  step(state);
+  step(state);
+  state["steps"]
+}

@@ -1,0 +1,10 @@
+use python::{PyObject, numpy as np};
+
+multi fn array(x: np::ndarray) -> np::ndarray { x }
+multi fn array(x: PyObject) -> np::ndarray {
+  np::asarray(x)$np::ndarray
+}
+
+pub fn add(a, b) {
+  np::add(array(a), array(b))
+}

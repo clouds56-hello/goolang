@@ -1292,5 +1292,14 @@ on a live PyTorch model. The same optimizer and projections exercise
 both implementations. Tests compare losses, gradients, weights and
 optimizer moments and replay the forward pass during backward.
 
+### 131. Define and train a Python subclass in Goo
+
+The [projection layer](../examples/torch_layers/README.md) subclasses
+`torch.nn.Module` in Goo. PyTorch registers its child module, parameter
+and buffer. A Python caller can train the layer, attach hooks and
+restore its state into a Python subclass. See
+[the class guide](python.md#define-a-python-subclass) and
+[RFC 0318](../rfcs/0318-python-classes.md).
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

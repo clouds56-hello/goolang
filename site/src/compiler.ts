@@ -37,6 +37,7 @@ interface TypeRequirements {
   inferred: string[];
 }
 export interface Artifacts {
+  tile_plans?: Record<string, { source: SourceSpan | null; json: string }>;
   hir: {
     files: Record<number, string>;
     functions: {
@@ -72,6 +73,7 @@ export type Compilation = Artifacts | { error: string };
 export interface Request {
   source: string;
   minor: number;
+  target?: string;
   execute: boolean;
 }
 export interface Response {
@@ -83,7 +85,7 @@ export interface Response {
 interface CompilerExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   prepare: (size: number) => number;
-  compile: (minor: number) => number;
+  compile: () => number;
   result: () => number;
 }
 
@@ -94,12 +96,12 @@ export function compiler(module: WebAssembly.Module) {
   const api = new WebAssembly.Instance(module).exports as CompilerExports;
   const encode = new TextEncoder();
   const decode = new TextDecoder();
-  return (source: string, minor = 14): Compilation => {
-    const input = encode.encode(source);
-    if (input.length > sourceLimit) return { error: "The playground accepts up to 32 KiB of Goo source." };
+  return (source: string, minor = 14, target = "cuda"): Compilation => {
+    if (encode.encode(source).length > sourceLimit) return { error: "The playground accepts up to 32 KiB of Goo source." };
+    const input = encode.encode(JSON.stringify({ source, minor, target }));
     const pointer = api.prepare(input.length);
     new Uint8Array(api.memory.buffer, pointer, input.length).set(input);
-    const size = api.compile(minor);
+    const size = api.compile();
     if (size > 12 * 1024 * 1024) return { error: "Compiler output is too large. Try a smaller program." };
     const result = JSON.parse(decode.decode(new Uint8Array(api.memory.buffer, api.result(), size)));
     if (result.ir_json) {

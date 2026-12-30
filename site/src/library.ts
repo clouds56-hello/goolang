@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { posix as path } from "node:path";
+import { examples } from "./examples.ts";
 import { icon } from "./icons.ts";
 import { codeBlock, intro, repo, root } from "./layout.ts";
 import { escape, highlight } from "./syntax.ts";
@@ -19,23 +20,60 @@ export interface Proposal extends Document {
   opened: string;
 }
 
-export const guides = [
-  ["language", "Language guide", "Values, functions, interfaces, modules and packages."],
-  ["python", "Python interop", "Call Python libraries and expose Goo modules to Python."],
-  ["primitives", "Python primitives", "Numbers, strings, bytes and collections."],
-  ["standard_library", "Standard library", "Files, iterators, JSON, statistics and more."],
-  ["targets", "Compilation targets", "Build, run and embed a Goo package."],
-  ["native", "Native code", "Build native executables and shared libraries."],
-  ["kernels", "CPU and CUDA kernels", "Write and launch numeric kernels."],
-  ["tilelang", "TileLang kernels", "Write tiled kernels in Goo and call them from a Python module."],
-  ["macros", "Macros", "Expand syntax at compile time."],
-  ["compiler", "Compiler development", "Build, test and understand the compiler."],
-  ["roadmap", "Roadmap", "Explore priorities for Python migration and training."],
+type Guide = [id: string, title: string, summary: string, folder?: string];
+const sections: { id: string; title: string; guides: Guide[] }[] = [
+  { id: "language", title: "Language and compiler", guides: [
+    ["language", "Language guide", "Learn about types, multiple dispatch, error handling and packages."],
+    ["python", "Python interop", "Work with live Python containers, callbacks, libraries and subclasses."],
+    ["primitives", "Python primitives", "Use numbers, strings, bytes and collections."],
+    ["standard_library", "Standard library", "Explore files, iterators, JSON, statistics and more."],
+    ["targets", "Compilation targets", "Choose Python, WebAssembly or native code for a package or a function."],
+    ["native", "Native code", "Call Rust and C++ libraries and build native executables."],
+    ["kernels", "CPU and CUDA kernels", "Write numeric kernels that work with buffers and tensors."],
+    ["tilelang", "TileLang kernels", "Choose tile sizes, pipeline loops and override a schedule by device."],
+    ["macros", "Macros", "Expand syntax at compile time."],
+    ["compiler", "Compiler development", "Build, test and understand the compiler."],
+    ["roadmap", "Roadmap", "Explore priorities for Python migration and training."],
+  ] },
+  { id: "projects", title: "Example projects", guides: [
+    ["torch_layers", "A PyTorch layer", "Train a Goo subclass of nn.Module and import it from Python.", "examples/torch_layers"],
+    ["mixed_pipeline", "A mixed classifier", "Combine CPython, native functions, TileLang and Wasm in one file.", "examples/mixed_pipeline"],
+    ["transformer_kernels", "Transformer kernels", "Follow matrix multiplication, DeepSeek operations and FlashAttention through training.", "examples/transformer_kernels"],
+    ["byte_lm", "A byte-level language model", "Prepare training data, swap in Goo attention and check a complete step against PyTorch.", "workloads/byte_lm"],
+  ] },
+  { id: "packages", title: "Data and model packages", guides: [
+    ["numpy", "NumPy bindings", "Check live arrays, convert inputs and solve linear systems.", "packages/numpy"],
+    ["polars", "Polars bindings", "Select columns and pass data between a DataFrame and NumPy.", "packages/polars"],
+    ["native_bindings", "Native bindings", "Use Rust Polars and the NumPy C API from Goo.", "packages/native"],
+    ["standalone", "Standalone arrays and data frames", "Run supported operations in native Goo or try the same packages from Python.", "packages/standalone"],
+    ["tensors", "PyTorch tensors", "Check shape, dtype and device while keeping the original tensor.", "packages/tensors"],
+    ["datasets", "Datasets", "Use dataset manifests and token files.", "packages/datasets"],
+    ["bpe", "Byte-pair encoding", "Train a tokenizer and use it from Goo or Python.", "packages/bpe"],
+  ] },
+  { id: "training", title: "Training and profiling", guides: [
+    ["byte_predictor", "PyTorch data loaders", "Move a model and its batch collator into Goo.", "workloads/byte_predictor"],
+    ["causal_epoch", "Training loops", "Train an existing Python model from a Goo loop.", "workloads/causal_epoch"],
+    ["rotary_lm", "Rotary decoder", "Train a decoder using a Python data loader.", "workloads/rotary_lm"],
+    ["rotary_train", "Rotary training", "Start an experiment and resume it from saved state.", "workloads/rotary_train"],
+    ["attention_profile", "Attention on padded inputs", "Measure the effect of padding on attention.", "workloads/attention_profile"],
+    ["loss_profile", "Vocabulary projection", "Measure the memory cost of projecting hidden states into logits.", "workloads/loss_profile"],
+  ] },
 ];
 
 function read(file: string) {
   return readFileSync(new URL("../../" + file, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 }
+
+// These examples depend on other Goo files or native archives. Their
+// guides show the complete build, including the package dependencies.
+export const projects = [
+  ["examples/batch_fit/src/fit.goo", "Fit training batches", "Filter a lazy Polars query and fit seconds per token with the NumPy and Polars bindings.", "python/#use-the-numpy-and-polars-bindings"],
+  ["examples/native_statistics/src/main.goo", "Native statistics", "Link two Rust libraries. Compare a median from Rust Polars with a rate computed through the NumPy C API.", "native/#run-native-polars-and-numpy"],
+  ["examples/model_neighbors/src/main.goo", "Standalone model search", "Rank models by latency and memory using native arrays and data frames. Run this example without Python.", "standalone/#run-goo-first"],
+  ["workloads/byte_lm/src/attention.goo", "Train with Goo attention", "Replace attention in Byte LM and compare training with the original PyTorch model.", "byte_lm/#train-with-a-goo-attention-kernel"],
+].map(([file, title, summary, guide]) => ({
+  group: "Packages", file: file.split("/")[1], title, summary, guide, source: read(file),
+}));
 
 function files(folder: string) {
   return readdirSync(new URL("../../" + folder, import.meta.url)).filter(name => name.endsWith(".md"));
@@ -50,14 +88,18 @@ export const processDoc: Document = {
   summary: "How to propose and review a language change.",
 };
 
-export const documents: Document[] = files("docs").sort().map(name => {
-  const file = "docs/" + name;
-  const slug = name.slice(0, -3);
-  const guide = guides.find(([id]) => id === slug);
-  if (!guide) throw new Error("Add a guide link for " + file);
-  const text = read(file);
-  return { route: `docs/${slug}/`, file, title: text.split("\n")[0].slice(2), text, summary: guide[2] };
-});
+export const documents: Document[] = sections.flatMap(section =>
+  section.guides.map(([id, , summary, folder]) => {
+    const file = folder ? folder + "/README.md" : "docs/" + id + ".md";
+    const text = read(file);
+    return { route: `docs/${id}/`, file, title: text.split("\n")[0].slice(2), text, summary };
+  })
+);
+const guideFiles = new Set(documents.map(doc => doc.file));
+if (new Set(documents.map(doc => doc.route)).size !== documents.length) throw new Error("Duplicate guide route");
+for (const name of files("docs")) {
+  if (!guideFiles.has("docs/" + name)) throw new Error("Add a guide link for docs/" + name);
+}
 
 export const proposals: Proposal[] = Array.from(
   index.matchAll(/^\| \[(\d{4})\]\(([\w-]+\.md)\) \| (.+?) \| (.+?) \|$/gm),
@@ -94,7 +136,7 @@ function link(doc: Document, href: string) {
   const fragment = anchor ? "#" + anchor : "";
   if (file === processDoc.file && anchor === "index") return root(doc.route) + "rfcs/#index";
   if (file === doc.file && fragment) return fragment;
-  const local = routes.get(file);
+  const local = routes.get(file) ?? routes.get(path.join(file, "README.md"));
   if (local) return root(doc.route) + local + fragment;
   const stat = statSync(new URL("../../" + file, import.meta.url));
   return repo + (stat.isDirectory() ? "/tree/main/" : "/blob/main/") + file + fragment;
@@ -105,7 +147,7 @@ function unescape(source: string) {
     .replaceAll("&#39;", "'").replaceAll("&amp;", "&");
 }
 
-type Preview = (source: string) => "output" | "bytecode" | undefined;
+type Preview = (source: string) => "output" | "bytecode" | "mir" | "plan" | undefined;
 
 function render(doc: Document, markdown: string, preview?: Preview) {
   let block = 0;
@@ -113,10 +155,11 @@ function render(doc: Document, markdown: string, preview?: Preview) {
     .replace(/href="([^"]+)"/g, (_, href) => `href="${escape(link(doc, unescape(href)))}"`)
     .replace(/<pre><code(?: class="language-(\w+)")?>([\s\S]*?)<\/code><\/pre>/g, (_, lang, encoded) => {
       const source = unescape(encoded.trimEnd());
-      const tab = lang === "rust" && /\b(?:fn main|pub fn \w+)\s*\(/.test(source) ? preview?.(source) : undefined;
+      const goo = lang === "rust" || lang === "goo";
+      const tab = goo && /\b(?:fn main|pub fn \w+|pub type \w+:)/.test(source) ? preview?.(source) : undefined;
       const number = ++block;
       const url = tab ? `${root(doc.route)}playground/?from=${doc.route}&block=${number}&tab=${tab}#code=${encodeURIComponent(source)}` : "";
-      const body = lang === "rust" ? highlight(source)
+      const body = goo ? highlight(source)
         : lang === "python" || lang === "pyi" ? highlight(source, "python") : escape(source);
       return codeBlock(body, "", url, tab ? number : 0);
     })
@@ -126,9 +169,14 @@ function render(doc: Document, markdown: string, preview?: Preview) {
 export function listGuides() {
   return `<section class="wrap primary">
     ${intro("Documentation", "New to Goo? " + '<a href="../start/">Get started</a> with the compiler and a first program.')}
-    <div class="guide-list">${guides.map(([id, title, summary]) => `<a href="./${id}/">
-      ${icon("book", 22)}<div><h2>${title}</h2><p>${summary}</p></div>
-    </a>`).join("")}</div>
+    <nav class="guide-nav" aria-label="Documentation topics">${sections.map(section =>
+      `<a href="#${section.id}">${section.title}</a>`).join("")}</nav>
+    ${sections.map(({ id, title, guides }) => `<section class="guide-group" aria-labelledby="${id}">
+      <h2 id="${id}">${title}</h2>
+      <div class="guide-list">${guides.map(([slug, name, summary]) => `<a href="./${slug}/">
+        ${icon("book", 22)}<div><h3>${name}</h3><p>${summary}</p></div>
+      </a>`).join("")}</div>
+    </section>`).join("")}
   </section>`;
 }
 
@@ -166,6 +214,48 @@ export function listProposals() {
   </section>`;
 }
 
+// Keep design notes connected to complete, current programs. Some RFC
+// snippets are intentionally incomplete or show rejected syntax.
+const related: Record<string, string[]> = {
+  "0304": ["exceptions"],
+  "0305": ["shared_dict"],
+  "0306": ["live_batch"],
+  "0307": ["dispatch", "array_dispatch"],
+  "0308": ["numpy_polars"],
+  "0309": ["batch_fit"],
+  "0310": ["native_statistics"],
+  "0311": ["model_neighbors"],
+  "0312": ["model_neighbors"],
+  "0313": ["rms_norm"],
+  "0314": ["tile_matmul", "deepseek"],
+  "0315": ["mixed_pipeline"],
+  "0316": ["tile_matmul"],
+  "0317": ["flash_attention"],
+  "0318": ["torch_layers"],
+  numpy: ["array_dispatch", "numpy_polars"],
+  polars: ["numpy_polars", "batch_fit"],
+  tilelang: ["rms_norm", "tile_matmul", "flash_attention"],
+  targets: ["mixed_pipeline"],
+  transformer_kernels: ["tile_matmul", "deepseek", "flash_attention"],
+  byte_lm: ["flash_attention"],
+  torch_layers: ["torch_layers"],
+  mixed_pipeline: ["mixed_pipeline"],
+};
+
+function relatedExamples(doc: Document) {
+  const ids = related[doc.route.split("/")[1]];
+  if (!ids) return "";
+  const links = ids.map(id => {
+    const project = projects.find(p => p.file === id);
+    const example = examples.find(([name]) => name === id);
+    if (!project && !example) throw new Error("Missing example " + id);
+    const label = project ? project.title : example![1];
+    const path = project ? "docs/" + project.guide : "playground/?example=" + id;
+    return `<a href="${root(doc.route) + path}">${icon(project ? "book" : "code", 17)}${escape(label)}</a>`;
+  });
+  return `<nav class="related-examples" aria-label="Related examples">${links.join("")}</nav>`;
+}
+
 export function article(doc: Document | Proposal, preview?: Preview) {
   const proposal = "number" in doc ? doc : null;
   const isGuide = doc.route.startsWith("docs/");
@@ -194,7 +284,7 @@ export function article(doc: Document | Proposal, preview?: Preview) {
   const html = render(doc, text, preview);
   const sections = Array.from(html.matchAll(/<h2 id="([^"]+)">(.*?)<\/h2>/g),
     ([, id, name]) => `<a href="#${id}">${name.replace(/<[^>]+>/g, "")}</a>`).join("");
-  const toc = `<nav aria-label="On this page" class="contents">
+  const toc = sections && `<nav aria-label="On this page" class="contents">
     <div>On this page</div>${sections}
   </nav>`;
   const label = isGuide ? "Docs" : "RFCs";
@@ -202,7 +292,8 @@ export function article(doc: Document | Proposal, preview?: Preview) {
     <article class="prose">
       <div class="crumbs"><a href="../">${label}</a><span>/</span>${proposal ? "RFC " + proposal.number : isGuide ? "Guide" : "Process"}</div>
       <h1>${escape(doc.title)}</h1>${meta}
-      <details class="contents-compact"><summary>On this page</summary>${sections}</details>
+      ${relatedExamples(doc)}
+      ${sections ? `<details class="contents-compact"><summary>On this page</summary>${sections}</details>` : ""}
       ${html}
       <a class="source" href="${file}">${icon("github", 18)} View source on GitHub</a>
       ${adjacent ? `<nav aria-label="Related RFCs" class="adjacent">${adjacent}</nav>` : ""}

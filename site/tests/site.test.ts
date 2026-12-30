@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { examples } from "../src/examples.ts";
-import { documents, proposals } from "../src/library.ts";
+import { documents, projects, proposals } from "../src/library.ts";
 import { highlight } from "../src/syntax.ts";
 
 const dist = resolve(import.meta.dir, "../dist");
@@ -17,7 +17,13 @@ test("the site includes each guide, RFC and example from the checkout", async ()
     expect(files.has(item.route + "index.html")).toBeTrue();
     expect(list).toContain('href="../' + item.route + '"');
   }
+  const guides = await Bun.file(resolve(dist, "docs/index.html")).text();
+  for (const doc of documents) {
+    expect(files.has(doc.route + "index.html")).toBeTrue();
+    expect(guides).toContain('href="' + doc.route.replace("docs/", "./") + '"');
+  }
   const gallery = await Bun.file(resolve(dist, "examples/index.html")).text();
+  for (const project of projects) expect(gallery).toContain('href="../docs/' + project.guide + '"');
   for (const [id] of examples) expect(gallery).toContain('href="../playground/?example=' + id + '"');
 });
 
@@ -34,6 +40,8 @@ test("all local links, resources, guide references and fragments resolve under a
   const prefix = "https://example.invalid/projects/goo/";
   const ids = new Map<string, Set<string>>();
   const links: [string, string][] = [];
+  const exampleIds = new Set(examples.map(([id]) => id));
+  expect(exampleIds.size).toBe(examples.length);
   const errors: string[] = [];
   let programs = 0;
   for (const file of pages) {
@@ -59,11 +67,15 @@ test("all local links, resources, guide references and fragments resolve under a
     const url = new URL(path.replaceAll("&amp;", "&").replaceAll("&#39;", "'"), prefix + file);
     const relative = url.pathname.slice(new URL(prefix).pathname.length);
     const key = relative + (url.pathname.endsWith("/") ? "index.html" : "");
+    const example = url.searchParams.get("example");
+    if (key === "playground/index.html" && example && !exampleIds.has(example)) {
+      errors.push(file + " -> missing playground example " + example);
+    }
     if (key === "playground/index.html" && url.hash.startsWith("#code=")) {
       const snippet = new URLSearchParams(url.hash.slice(1)).get("code")!;
       expect(url.searchParams.get("from") + "index.html").toBe(file);
       expect(ids.get(file)!.has("program-" + url.searchParams.get("block"))).toBeTrue();
-      expect(["output", "bytecode"]).toContain(url.searchParams.get("tab") ?? "");
+      expect(["output", "bytecode", "plan", "mir"]).toContain(url.searchParams.get("tab") ?? "");
       expect(snippet).toContain("fn ");
       expect(new TextEncoder().encode(snippet).length).toBeLessThanOrEqual(32768);
       programs++;
@@ -77,6 +89,17 @@ test("all local links, resources, guide references and fragments resolve under a
   expect(links.length).toBeGreaterThan(pages.length * 10);
   expect(programs).toBeGreaterThan(0);
   expect([...new Set(errors)]).toEqual([]);
+});
+
+test("published project guides and RFCs lead to current examples", async () => {
+  const read = (route: string) => Bun.file(resolve(dist, route, "index.html")).text();
+  expect(await read("docs/roadmap")).toContain('href="../../docs/torch_layers/"');
+  expect(await read("docs/targets")).toContain('href="../../docs/mixed_pipeline/"');
+  expect(await read("docs/targets")).toContain("from=docs/targets/&amp;block=");
+  expect(await read("rfcs/0318")).toContain('href="../../playground/?example=torch_layers"');
+  expect(await read("rfcs/0317")).toContain('href="../../playground/?example=flash_attention"');
+  expect(await read("rfcs/0310")).toContain('href="../../docs/native/#run-native-polars-and-numpy"');
+  expect(await read("docs/tilelang")).toContain("&amp;tab=plan#code=");
 });
 
 test("highlighted code and interpolation cannot become markup", () => {
@@ -93,6 +116,8 @@ test("Goo macro calls and Python comments use different highlighting", () => {
   expect(highlight(code)).toContain('<span class="syn-call">#debug</span>');
   expect(highlight(code)).toContain('<span class="syn-num">42</span>');
   expect(highlight("#[trace]")).not.toContain("syn-comment");
+  expect(highlight("multi fn read(x) { x$List<int> }")).toContain('<span class="syn-kw">multi</span>');
+  expect(highlight("x$List<int>")).toContain('<span class="syn-op">$</span>');
   expect(highlight(code, "python")).toBe('<span class="syn-comment">#debug(42) + 1</span>');
 });
 

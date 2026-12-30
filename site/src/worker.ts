@@ -15,9 +15,9 @@ self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
   try {
     compile ??= await load();
     self.postMessage({ ready: true });
-    const compilation = compile(request.source, request.minor);
+    const compilation = compile(request.source, request.minor, request.target);
     const response: Response = { compilation };
-    if (!("error" in compilation) && request.execute) {
+    if (!("error" in compilation) && request.execute && !compilation.tile_plans) {
       try {
         response.output = await run(compilation);
       } catch (error) {

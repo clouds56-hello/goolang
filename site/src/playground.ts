@@ -5,8 +5,15 @@ import { bytecode, entryDeclaration, instructions, mirMarkup, treeMarkup, typedT
 import { escape, highlight, lineNumbers } from "./syntax.ts";
 import { copy, get, notice } from "./ui.ts";
 
-const tabs = ["output", "hir", "mir", "ir", "bytecode"] as const;
+const tabs = ["output", "plan", "hir", "mir", "ir", "bytecode"] as const;
 type Tab = typeof tabs[number];
+
+function planSummary(body: string) {
+  const { selected, implementation, const_parameters } = JSON.parse(body);
+  const label = selected === "default" ? "Default" : selected.toUpperCase() + " override";
+  const sizes = const_parameters.map((key: string) => key + " " + implementation.constants[key]);
+  return [label, implementation.threads + " threads", ...sizes].join(" · ");
+}
 
 function download(name: string, body: BlobPart) {
   const a = document.createElement("a");
@@ -23,6 +30,9 @@ export function playground() {
   const version = get<HTMLSelectElement>("version");
   const func = get<HTMLSelectElement>("function");
   const format = get<HTMLSelectElement>("format");
+  const kernel = get<HTMLSelectElement>("kernel");
+  const target = get<HTMLSelectElement>("target");
+  const schedule = get("schedule");
   const expand = get<HTMLAnchorElement>("expand");
   const result = get("result");
   const text = get("result-text");
@@ -38,6 +48,9 @@ export function playground() {
   const articleAnchor = Number.isSafeInteger(block) && block > 0 ? "#program-" + block : "";
   const fromArticle = /^(?:docs\/[a-z_]+|rfcs\/\d{4})\/$/.test(from);
   let selected = examplesById.get(params.get("example") ?? "") || examples[0];
+  let selectedKernel = params.get("kernel") ?? selected.kernel;
+  const device = params.get("target");
+  if (device && [...target.options].some(option => option.value === device)) target.value = device;
   let active: Tab = "output";
   let output: string | null = null;
   let runtimeError = "";
@@ -63,6 +76,10 @@ export function playground() {
     }
     if (active !== defaultTab(selected)) url.searchParams.set("tab", active);
     if (version.value !== "14") url.searchParams.set("python", version.value);
+    if (active === "plan") {
+      if (target.value !== "cuda") url.searchParams.set("target", target.value);
+      if (selectedKernel && selectedKernel !== selected.kernel) url.searchParams.set("kernel", selectedKernel);
+    }
     if (edited || selected.id === "snippet") url.hash = "code=" + encodeURIComponent(source.value);
     return url;
   }
@@ -153,8 +170,11 @@ export function playground() {
   };
 
   function render() {
-    const python = selected.python && !edited;
-    const inspect = python || active !== "output";
+    const host = (selected.python || selected.local) && !edited;
+    const plan = active === "plan";
+    const hasPlans = !!artifacts?.tile_plans || (!edited && !!selected.kernel);
+    const tile = artifacts?.tile_plans?.[kernel.value]?.json;
+    const inspect = host || active !== "output";
     const hir = active === "hir";
     const hasFunctions = (hir ? tree : artifacts) && func.options.length > 0;
     const chosen = Number(func.value);
@@ -167,17 +187,29 @@ export function playground() {
     run.title = label + " (Ctrl or ⌘ + Enter)";
     run.classList.toggle("stop", busy);
     get("inspector").hidden = active === "output";
-    func.parentElement!.hidden = !hasFunctions || raw;
+    get("tab-plan").hidden = !plan && !hasPlans;
+    get("tab-output").hidden = active !== "output" && (plan || hasPlans);
+    func.parentElement!.hidden = plan || !hasFunctions || raw;
+    kernel.parentElement!.hidden = !plan || !kernel.options.length;
+    target.parentElement!.hidden = !plan;
+    schedule.hidden = !plan || busy || !!failure || !tile;
+    if (!schedule.hidden) schedule.textContent = planSummary(tile!);
     version.parentElement!.hidden = !assembly;
     format.parentElement!.hidden = !listing;
     result.setAttribute("aria-busy", String(busy));
     result.dataset.tab = active;
-    const error = failure || (assembly ? artifacts?.python_error : listing ? "" : runtimeError);
+    const localBuild = assembly && selected.local && !edited && artifacts && !artifacts.pyc;
+    const error = failure || (assembly && !localBuild ? artifacts?.python_error
+      : active === "output" ? runtimeError : "");
     let body: string;
     let rows: TypedRow[] | undefined;
     let info = false;
     if (busy) body = loading;
     else if (error) body = error;
+    else if (localBuild) {
+      info = true;
+      body = "Build this module with the Goo CLI to create its companion libraries. You can inspect the tile plan, HIR, MIR and IR here.";
+    } else if (plan && tile) body = tile;
     else if (active === "output" && output !== null) body = output || "Program finished without output.";
     else if (tree && hir && raw) body = JSON.stringify(tree, null, 2);
     else if (tree && active !== "output" && hasFunctions && !func.value && !raw) {
@@ -193,8 +225,8 @@ export function playground() {
     else if (artifacts && assembly) body = artifacts.bytecode[chosen]?.body ?? "No functions to display.";
     else {
       info = true;
-      body = python && active === "output"
-        ? "Run this module in Python. Inspect its types in HIR or its instructions in Bytecode."
+      body = host && active === "output"
+        ? "Run this module locally. Inspect its types in HIR or its instructions in Bytecode."
         : active === "output" ? "Press Run to see output." : "Press Compile to inspect your code.";
     }
     text.className = busy || info ? "hint" : error ? "diagnostic" : "";
@@ -202,7 +234,7 @@ export function playground() {
     if (showCode && assembly) text.innerHTML = bytecode(body);
     else if (showCode && rows) text.innerHTML = treeMarkup(rows);
     else if (showCode && mir && !raw) text.innerHTML = mirMarkup(body);
-    else if (showCode && listing) text.innerHTML = highlight(body);
+    else if (showCode && (listing || plan)) text.innerHTML = highlight(body);
     else text.textContent = body;
     get("prompt").hidden = !!error || active !== "output";
     result.scrollTo(0, 0);
@@ -211,10 +243,11 @@ export function playground() {
       get("editor-hint").textContent = showCode && rows && text.querySelector(".hir-source")
         ? "Select a row to highlight its source."
         : showCode && mir && !raw ? "Select a value or block to find its definition."
+        : plan ? "Preview a schedule without running the kernel."
         : "Compiles in this tab. Your code stays here.";
       get("shortcut-action").textContent = "to " + label.toLowerCase();
-      const extension = hir ? "hir.json" : mir ? "mir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
-      const available = listing ? (hir ? tree : artifacts) : assembly ? artifacts?.pyc : artifacts?.wasm;
+      const extension = plan ? "plan.json" : hir ? "hir.json" : mir ? "mir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
+      const available = plan ? tile : listing ? (hir ? tree : artifacts) : assembly ? artifacts?.pyc : artifacts?.wasm;
       save.hidden = busy || !!failure || !available;
       save.title = "Download ." + extension;
       save.setAttribute("aria-label", save.title);
@@ -245,10 +278,28 @@ export function playground() {
     } else {
       artifacts = data;
       tree = data.hir;
+      const names = Object.keys(data.tile_plans ?? {});
+      kernel.replaceChildren(...names.map(name => new Option(name, name)));
+      selectedKernel = names.find(name => name === selectedKernel) ?? names[0];
+      if (selectedKernel) kernel.value = selectedKernel;
       if (declaration === undefined && linked === undefined) {
-        if (tree.functions.length) declaration = entryDeclaration(data);
-        linked = data.ir.functions.length ? data.ir.entry ?? 0 : undefined;
+        const focus = edited ? selectedKernel : selected.focus ?? selectedKernel;
+        const index = tree.functions.findIndex(fn => fn.name === focus && fn.span.file === 0);
+        if (tree.functions.length) declaration = index < 0 ? entryDeclaration(data) : index;
+        linked = index < 0 ? (data.ir.functions.length ? data.ir.entry ?? 0 : undefined)
+          : tree.functions[index].linked_function ?? undefined;
       }
+      // Replacing the editor contents can change which view is available.
+      // Switching from a plan to portable code never runs the new source.
+      if (active === "output" && selectedKernel) {
+        status.textContent = "Compilation complete. Showing the tile plan.";
+        return activate("plan", false);
+      }
+      if (active === "plan" && !selectedKernel) {
+        status.textContent = "Compilation complete. No tile kernels in this program.";
+        return activate(data.wasm && data.ir.entry !== null ? "output" : "hir", false);
+      }
+      if (active === "plan") selectKernel();
       rebuildFunctionOptions();
       if (response.output !== undefined) output = response.output;
       if (response.runtimeError) runtimeError = response.runtimeError;
@@ -261,7 +312,7 @@ export function playground() {
     if (busy) return;
     busy = true;
     failure = runtimeError = "";
-    const task: Request = { source: source.value, minor: Number(version.value), execute };
+    const task: Request = { source: source.value, minor: Number(version.value), target: target.value, execute };
     loading = worker ? "Compiling…" : "Loading the Goo compiler…";
     status.textContent = loading;
     render();
@@ -287,8 +338,27 @@ export function playground() {
     }
   }
 
+  function selectKernel() {
+    selectedKernel = kernel.value;
+    const fn = tree?.functions.find(f => f.span.file === 0 && f.name === selectedKernel);
+    if (fn?.linked_function != null) chooseFunction(fn.linked_function);
+    const span = artifacts?.tile_plans?.[selectedKernel]?.source;
+    if (span?.file === 0 && document.activeElement !== source) {
+      // Keep the kernel attribute and its leading comments in view.
+      const bytes = new TextEncoder().encode(source.value);
+      const lines = new TextDecoder().decode(bytes.subarray(0, span.start)).split("\n");
+      let top = Math.max(0, lines.length - 2);
+      while (top > 0 && lines[top - 1].trimStart().startsWith("//")) top--;
+      source.scrollTo(0, top * parseFloat(getComputedStyle(source).lineHeight));
+      syncScroll();
+    }
+    syncUrl();
+  }
+
   function activate(tab: Tab, inspect = true) {
+    if (tab === "output" && (artifacts?.tile_plans || (!edited && selected.kernel))) tab = "plan";
     active = tab;
+    if (active === "plan" && kernel.value) selectKernel();
     if (active === "hir" || active === "mir" || active === "ir") {
       format.options[0].text = active === "hir" ? "Typed tree" : active === "mir" ? "Basic blocks" : "Instructions";
       format.setAttribute("aria-label", active.toUpperCase() + " format");
@@ -314,11 +384,12 @@ export function playground() {
     output = null;
     failure = runtimeError = "";
     func.replaceChildren();
+    kernel.replaceChildren();
   }
 
   function submit() {
     if (busy) return stopped("Stopped.");
-    if (selected.python && !edited && active === "output") activate(defaultTab(selected), false);
+    if ((selected.python || selected.local) && !edited && active === "output") activate(defaultTab(selected), false);
     compile(active === "output");
   }
 
@@ -331,18 +402,31 @@ export function playground() {
     link.href = article ? "../" + from + articleAnchor : "../docs/" + selected.guide;
     link.innerHTML = icon("book", 18) + (article ? "Back to the article" : "Read the guide");
     const help = get("python-help");
-    help.hidden = !selected.python;
-    if (selected.python) {
+    help.hidden = !selected.python && !selected.local;
+    help.classList.toggle("shell", !!selected.local);
+    let instructions = "";
+    let example = "";
+    if (selected.local) {
+      instructions = escape(selected.local.requires);
+      example = escape(selected.local.command);
+    } else if (selected.python) {
       const { code, packages } = selected.python;
       const requires = packages ? ` and ${escape(packages)} installed` : "";
-      help.innerHTML = `<p>Download <code>${selected.id}.pyc</code> from Bytecode. In the same folder, run this with CPython 3.${version.value}${requires}.</p>
-        <div class="code-block"><button class="icon-button" data-copy title="Copy code" aria-label="Copy code">${icon("copy", 18)}</button>
-          <pre tabindex="0"><code>${highlight(code, "python")}</code></pre></div>`;
+      const setup = selected.kernel ? ' See the <a href="../docs/tilelang/#try-it">TileLang setup</a> for the C++ compiler and Python environment.' : "";
+      instructions = `Download <code>${selected.id}.pyc</code> from Bytecode. In the same folder, run this with CPython 3.${version.value}${requires}.${setup}`;
+      example = highlight(code, "python");
     }
+    help.innerHTML = example ? `<p>${instructions}</p>
+      <div class="code-block"><button class="icon-button" data-copy title="Copy code" aria-label="Copy code">${icon("copy", 18)}</button>
+        <pre tabindex="0"><code>${example}</code></pre></div>` : "";
   }
 
   function open(example: Example, tab?: Tab, code?: string) {
     invalidate();
+    if (selected.id !== example.id) {
+      selectedKernel = example.kernel;
+      target.value = "cuda";
+    }
     selected = example;
     sample.value = selected.id;
     source.value = code ?? selected.source;
@@ -360,18 +444,19 @@ export function playground() {
     activate(tab ?? defaultTab(example, !!expand), code === undefined && example.id !== "snippet");
   }
 
-  tabs.forEach((name, index) => {
+  tabs.forEach(name => {
     const button = get("tab-" + name);
     button.onclick = () => activate(name);
     button.onkeydown = event => {
-      let next = index;
+      const visible = tabs.filter(tab => !get("tab-" + tab).hidden);
+      let next = visible.indexOf(name);
       if (event.key === "ArrowRight") next++;
       else if (event.key === "ArrowLeft") next--;
       else if (event.key === "Home") next = 0;
-      else if (event.key === "End") next = tabs.length - 1;
+      else if (event.key === "End") next = visible.length - 1;
       else return;
       event.preventDefault();
-      const tab = tabs[(next + tabs.length) % tabs.length];
+      const tab = visible[(next + visible.length) % visible.length];
       get("tab-" + tab).focus();
       activate(tab);
     };
@@ -398,6 +483,9 @@ export function playground() {
     save.onclick = () => {
       if (active === "hir" && tree) download(selected.id + ".hir.json", JSON.stringify(tree, null, 2) + "\n");
       if (!artifacts) return;
+      if (active === "plan" && artifacts.tile_plans?.[kernel.value]) {
+        download(kernel.value + ".plan.json", artifacts.tile_plans[kernel.value].json + "\n");
+      }
       if (active === "mir") download(selected.id + ".mir.json", artifacts.mir_json + "\n");
       if (active === "ir") download(selected.id + ".json", artifacts.ir_json + "\n");
       if (active === "bytecode" && artifacts.pyc) download(selected.id + ".pyc", decode(artifacts.pyc));
@@ -412,7 +500,11 @@ export function playground() {
     if (active === "hir" || active === "mir" || active === "ir") formats[active] = format.value;
     render();
   };
-  version.onchange = () => {
+  kernel.onchange = () => {
+    selectKernel();
+    render();
+  };
+  target.onchange = version.onchange = () => {
     if (busy) clearWorker();
     artifacts = undefined;
     syncUrl();
@@ -430,7 +522,7 @@ export function playground() {
   if (fromArticle && custom !== undefined) {
     selected = {
       id: "snippet", file: "main.goo", title: from.startsWith("rfcs/") ? "RFC " + from.split("/")[1] + " example" : "Guide example",
-      source: custom, summary: "Edit the example here. Run portable programs as WebAssembly or inspect their HIR, MIR, IR and CPython bytecode.",
+      source: custom, summary: "Edit this example and compile it to inspect the results. Portable programs can run in the browser. Python modules and tile kernels run locally.",
       guide: "", group: "", output: null,
     };
     examplesById.set(selected.id, selected);
