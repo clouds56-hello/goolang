@@ -565,7 +565,16 @@ async function testLibrary(page: Page) {
   await page.getByRole("link", { name: /^Transformer kernels/ }).click();
   assert(page.url().endsWith("docs/transformer_kernels/"));
   await page.locator(".related-examples").getByText("FlashAttention", { exact: true }).click();
-  assert.match(await finish(page), /kernel @flash_fwd/);
+  const forward = await finish(page);
+  assert.match(forward, /kernel @flash_fwd[\s\S]*bq in reverse\(ceildiv\(m, 32\)\)/);
+  assert.match(forward, /store out in order \[batch, m, heads, dim\]/);
+  await page.goto(root + "docs/transformer_kernels/");
+  await page.locator(".related-examples").getByText("FlashAttention backward", { exact: true }).click();
+  assert.match(await finish(page), /kernel @flash_dq[\s\S]*tile::reduce_sum[\s\S]*return dq, delta/);
+  await page.selectOption("#kernel", "flash_dq::<64, 64, 128, 2>");
+  assert.match(await finish(page), /const BM = 64, BN = 64, THREADS = 128, STAGES = 2/);
+  await page.selectOption("#kernel", "flash_dkv");
+  assert.match(await finish(page), /kernel @flash_dkv[\s\S]*return dk, dv/);
   await page.goto(root + "docs/tilelang/");
   await page.locator('a.try[href*="tab=plan"]').first().click();
   assert.match(await finish(page), /Press Compile/);
@@ -582,7 +591,7 @@ async function testLayout(page: Page) {
     await page.setViewportSize({ width, height: 900 });
     for (const route of ["", "playground/", "playground/?example=ssa", "playground/?example=tensors", "playground/?example=add&tab=hir",
       "playground/?example=rms_norm&target=b200", "playground/?example=tile_matmul&tab=ir",
-      "playground/?example=flash_attention&tab=hir", "playground/?example=mixed_pipeline",
+      "playground/?example=flash_attention&tab=hir", "playground/?example=flash_backward", "playground/?example=mixed_pipeline",
       "playground/?example=torch_layers", "playground/?example=torch_autograd", "rfcs/0320/", "examples/", "examples/?group=Packages", "docs/tilelang/",
       "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0319/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);

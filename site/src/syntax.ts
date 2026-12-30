@@ -14,7 +14,7 @@ const keywords = new Set((
 const types = new Set(("bool bytes bytearray char complex dict f32 f64 float int list set str tuple " +
   "i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 usize isize None Some Ok Err True False").split(" "));
 const common = /(?:b|f|r)?"(?:\\[^\n]|[^"\\\n])*"?|'(?:\\[^\n]|[^'\\\n])*'?|\b(?:0x[\da-fA-F_]+|\d[\d_]*(?:\.[\d_]+)?)\b|[a-zA-Z_]\w*|=>|->|::|[+*=!%&|~-]/;
-const tileKeywords = new Set("kernel target variant grid threads candidate parallel pipelined stages serial clip call read write".split(" "));
+const tileKeywords = new Set("kernel target variant grid reverse order threads candidate parallel pipelined stages serial clip call read write".split(" "));
 const tileOps = new Set(("alloc_fragment alloc_shared load store bind scalar index copy clear fill gemm " +
   "reduce_sum reduce_mean reduce_min reduce_max").split(" "));
 const tokens = {

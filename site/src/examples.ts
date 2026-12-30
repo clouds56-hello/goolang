@@ -157,18 +157,35 @@ x = torch.randn(32, 64)
 w = torch.randn(32, 64)
 torch.testing.assert_close(gemm_nt(x, w), x @ w.T)`,
   }, { path: "transformer_kernels/src/deepseek.goo", kernel: "gemm_nt" }],
-  ["flash_attention", "FlashAttention", "Kernels", "Stream key and value tiles through a block of queries. Follow the causal bound on the pipeline and the running softmax.", "tilelang/#stream-a-sequence", {
+  ["flash_attention", "FlashAttention", "Kernels", "Start with the longest causal blocks and stream key tiles through the softmax. See how the output packs all heads for each token.", "tilelang/#stream-a-sequence", {
     packages: "PyTorch and TileLang",
     code: `import torch
 from flash_attention import flash_fwd
 
-q, k, v = torch.randn(3, 1, 2, 32, 64)
+q, k, v = torch.randn(3, 1, 2, 65, 64)
 y, _ = flash_fwd(q, k, v, 0.125, True)
+assert y.transpose(1, 2).is_contiguous()
 ref = torch.nn.functional.scaled_dot_product_attention(
   q, k, v, is_causal=True,
 )
 torch.testing.assert_close(y, ref, atol=1e-4, rtol=1e-4)`,
   }, { path: "transformer_kernels/src/flash.goo", kernel: "flash_fwd" }],
+  ["flash_backward", "FlashAttention backward", "Kernels", "Compute the query gradient and a dot product per row in one launch. Switch to flash_dkv to see how the key and value gradients reuse those dot products.", "tilelang/#train-with-the-attention-kernels", {
+    packages: "PyTorch and TileLang",
+    code: `import torch
+from flash_backward import flash_bwd
+
+q, k, v = torch.randn(3, 1, 2, 65, 64, requires_grad=True).unbind()
+scores = (q @ k.transpose(-2, -1)) * 0.125
+future = torch.ones(65, 65, dtype=torch.bool).triu(1)
+scores = scores.masked_fill(future, -torch.inf)
+out = scores.softmax(-1) @ v
+grad = torch.randn_like(out)
+ref = torch.autograd.grad(out, (q, k, v), grad)
+with torch.no_grad():
+  got = flash_bwd(q, k, v, out, scores.logsumexp(-1), grad, 0.125, True)
+torch.testing.assert_close(got, ref, atol=1e-4, rtol=1e-4)`,
+  }, { path: "transformer_kernels/src/flash_backward.goo", kernel: "flash_dq" }],
   ["tensors", "PyTorch models", "Python", "Describe a model with a forward method and return the original tensor.", "python/#call-a-model-through-an-interface",
     { packages: "PyTorch", code: "import tensors, torch\nx = torch.tensor([1.0])\nassert tensors.run(torch.nn.Identity(), x) is x" }],
   ["records", "Binary records", "Collections", "Split UTF-8 labels from a binary payload and handle an absent separator.", "language/#ranges-slices-and-buffers"],
