@@ -405,6 +405,34 @@ Test that your variants agree with a reference before measuring them.
 
 ## Inspect the generated code
 
+The playground opens a tile example on **Kernel**. Choose a device
+to see the checked operations for that implementation. Select a value
+such as `%3` to find its definition and uses. **Raw JSON** shows the
+exact plan. **HIR** shows the authored body. Select a row there to
+highlight its source. **MIR**, **IR** and **Bytecode**
+show the generated host launcher. Use **View kernel** to return to
+the device operations.
+
+Run the same checks locally without Python or a GPU.
+
+```sh
+goo tile examples/tile_ops --kernel rms_norm --device b200 --emit schedule
+goo tile examples/transformer_kernels --kernel matmul --const BM=_ --emit schedule
+```
+
+The B200 schedule copies `x[row, ..]` to `values`, then reuses
+that fragment in two parallel loops. The second command lists both
+matrix schedules eligible for automatic selection. Physical dimensions
+remain symbolic. No timing takes place during inspection.
+
+The launcher loads a checked plan by name, such as `TilePlan @rms_norm`.
+The host decodes the module's private plan data once at initialization.
+The plan contains operations and buffer layouts. Goo never evaluates
+kernel source text at runtime. A live call selects a variant from the
+input device and compiles it for the input shape when needed.
+
+To see the generated TileLang IR, use the Python environment above.
+
 ```sh
 goo tile examples/tile_ops --kernel rms_norm --width 1024 --emit tir
 goo tile examples/tile_ops --kernel rms_norm --width 1024 --device b200 --emit tir
@@ -425,7 +453,8 @@ goo tile examples/tile_ops --kernel rms_norm --framework cann --emit source
 goo tile examples/tile_ops --kernel rms_norm --framework cpu --emit source
 ```
 
-The default `--emit plan` requires only Goo. `--emit tir` prints a
+The default `--emit plan` prints JSON and requires only Goo.
+`--emit tir` prints a
 TileLang `PrimFunc`. `--emit source` prints CUDA, AscendC or CPU source.
 These two modes use the Python environment above. Inspection builds
 a separate driver and never runs the package's `main` or launches the

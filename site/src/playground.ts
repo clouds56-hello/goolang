@@ -1,7 +1,7 @@
 import { decode, type Artifacts, type Request, type Response } from "./compiler.ts";
 import { defaultTab, type Example } from "./examples.ts";
 import { icon } from "./icons.ts";
-import { bytecode, entryDeclaration, instructions, mirMarkup, treeMarkup, typedTree, type TypedRow } from "./listing.ts";
+import { bytecode, entryDeclaration, instructions, symbolMarkup, treeMarkup, typedTree, type TypedRow } from "./listing.ts";
 import { escape, highlight, lineNumbers } from "./syntax.ts";
 import { copy, get, notice } from "./ui.ts";
 
@@ -9,10 +9,22 @@ const tabs = ["output", "plan", "hir", "mir", "ir", "bytecode"] as const;
 type Tab = typeof tabs[number];
 
 function planSummary(body: string) {
-  const { selected, implementation, const_parameters } = JSON.parse(body);
-  const label = selected === "default" ? "Default" : selected.toUpperCase() + " override";
-  const sizes = const_parameters.map((key: string) => key + " " + implementation.constants[key]);
-  return [label, implementation.threads + " threads", ...sizes].join(" · ");
+  const { selected, framework, implementation, const_parameters } = JSON.parse(body);
+  const parts = [selected === "default" ? "Default" : selected.toUpperCase() + " override"];
+  if (implementation.candidates?.length) {
+    parts.push((implementation.candidates.length + 1) + " candidates");
+  } else {
+    if (framework === "cuda") parts.push((implementation.threads ?? 128) + " threads");
+    for (const key of const_parameters) parts.push(key + " " + implementation.constants[key]);
+  }
+  return parts.join(" · ");
+}
+
+// Keep the source spelling in the picker. Avoid path punctuation in downloads.
+function planFile(key: string) {
+  const [name, sizes] = key.split("::<");
+  const suffix = sizes?.slice(0, -1).split(", ").map(size => size === "_" ? "auto" : size);
+  return [name.replaceAll("::", "_"), ...(suffix ?? [])].join("_") + ".plan.json";
 }
 
 function download(name: string, body: BlobPart) {
@@ -33,6 +45,7 @@ export function playground() {
   const kernel = get<HTMLSelectElement>("kernel");
   const target = get<HTMLSelectElement>("target");
   const schedule = get("schedule");
+  const tileSwitch = get<HTMLButtonElement>("tile-switch");
   const expand = get<HTMLAnchorElement>("expand");
   const result = get("result");
   const text = get("result-text");
@@ -49,6 +62,8 @@ export function playground() {
   const fromArticle = /^(?:docs\/[a-z_]+|rfcs\/\d{4})\/$/.test(from);
   let selected = examplesById.get(params.get("example") ?? "") || examples[0];
   let selectedKernel = params.get("kernel") ?? selected.kernel;
+  let preferKernel = params.has("kernel");
+  let rawPlan = params.get("plan") === "json";
   const device = params.get("target");
   if (device && [...target.options].some(option => option.value === device)) target.value = device;
   let active: Tab = "output";
@@ -76,9 +91,10 @@ export function playground() {
     }
     if (active !== defaultTab(selected)) url.searchParams.set("tab", active);
     if (version.value !== "14") url.searchParams.set("python", version.value);
-    if (active === "plan") {
+    if (active === "plan" || focusedPlan()) {
       if (target.value !== "cuda") url.searchParams.set("target", target.value);
-      if (selectedKernel && selectedKernel !== selected.kernel) url.searchParams.set("kernel", selectedKernel);
+      if (selectedKernel && (selectedKernel !== selected.kernel || selected.focus)) url.searchParams.set("kernel", selectedKernel);
+      if (active === "plan" && rawPlan) url.searchParams.set("plan", "json");
     }
     if (edited || selected.id === "snippet") url.hash = "code=" + encodeURIComponent(source.value);
     return url;
@@ -105,6 +121,16 @@ export function playground() {
     syncUrl();
   }
 
+  function focusedPlan() {
+    const tile = artifacts?.tile_plans?.[kernel.value];
+    if (!tile || active === "plan") return tile;
+    if (active === "hir") {
+      const fn = declaration === undefined ? undefined : tree?.functions[declaration];
+      return fn?.body.kind === "TileKernel" && fn.name === JSON.parse(tile.json).name ? tile : undefined;
+    }
+    return tile.host === linked ? tile : undefined;
+  }
+
   function chooseFunction(index: number) {
     if (!tree) return;
     const functions = tree.functions;
@@ -115,6 +141,16 @@ export function playground() {
       linked = index;
       const match = functions.findIndex(fn => fn.linked_function === index);
       declaration = match < 0 ? undefined : match;
+    }
+    const plans = artifacts?.tile_plans;
+    if (plans) {
+      const key = active === "hir" ? functions[index].name
+        : Object.keys(plans).find(name => plans[name].host === index);
+      if (key && Object.hasOwn(plans, key)) {
+        kernel.value = key;
+        selectKernel();
+      }
+      syncUrl();
     }
   }
 
@@ -137,15 +173,31 @@ export function playground() {
       missing.disabled = true;
       options.unshift(missing);
     }
-    func.replaceChildren(...options);
+    const plans = artifacts?.tile_plans;
+    if (plans) {
+      const keys = new Map(Object.entries(plans).map(([key, tile]) => [tile.host, key]));
+      const groups = ["Kernels", "Host functions", "Runtime"].map(label => {
+        const group = document.createElement("optgroup");
+        group.label = label;
+        return group;
+      });
+      for (const option of options) {
+        const id = Number(option.value);
+        const key = !option.value ? undefined : typed
+          ? tree.functions[id].body.kind === "TileKernel" && tree.functions[id].name : keys.get(id);
+        if (key) option.text = key;
+        groups[key ? 0 : option.text.startsWith("@std::") ? 2 : 1].append(option);
+      }
+      func.replaceChildren(...groups.filter(group => group.childElementCount));
+    } else func.replaceChildren(...options);
     func.value = index === undefined ? "" : String(index);
   }
 
   text.onclick = event => {
-    const symbol = (event.target as Element).closest<HTMLButtonElement>("[data-mir]")?.dataset.mir;
+    const symbol = (event.target as Element).closest<HTMLButtonElement>("[data-symbol]")?.dataset.symbol;
     if (symbol) {
-      for (const token of text.querySelectorAll<HTMLButtonElement>("[data-mir]")) {
-        const selected = token.dataset.mir === symbol;
+      for (const token of text.querySelectorAll<HTMLButtonElement>("[data-symbol]")) {
+        const selected = token.dataset.symbol === symbol;
         token.classList.toggle("marked", selected);
         if (selected && token.hasAttribute("data-definition")) {
           token.focus({ preventScroll: true });
@@ -173,7 +225,7 @@ export function playground() {
     const host = (selected.python || selected.local) && !edited;
     const plan = active === "plan";
     const hasPlans = !!artifacts?.tile_plans || (!edited && !!selected.kernel);
-    const tile = artifacts?.tile_plans?.[kernel.value]?.json;
+    const tile = focusedPlan();
     const inspect = host || active !== "output";
     const hir = active === "hir";
     const hasFunctions = (hir ? tree : artifacts) && func.options.length > 0;
@@ -192,8 +244,16 @@ export function playground() {
     func.parentElement!.hidden = plan || !hasFunctions || raw;
     kernel.parentElement!.hidden = !plan || !kernel.options.length;
     target.parentElement!.hidden = !plan;
-    schedule.hidden = !plan || busy || !!failure || !tile;
-    if (!schedule.hidden) schedule.textContent = planSummary(tile!);
+    schedule.hidden = !tile || busy || !!failure || raw;
+    if (tile && !schedule.hidden) {
+      get("schedule-label").textContent = plan ? planSummary(tile.json)
+        : hir ? "Kernel source · " + planSummary(tile.json) : "Generated host launcher";
+      tileSwitch.textContent = plan ? (rawPlan ? "Kernel IR" : "Raw JSON") : "View kernel";
+    }
+    if (listing) {
+      format.options[0].text = hir ? (tile ? "Kernel tree" : "Typed tree")
+        : mir ? (tile ? "Host blocks" : "Basic blocks") : (tile ? "Host IR" : "Instructions");
+    }
     version.parentElement!.hidden = !assembly;
     format.parentElement!.hidden = !listing;
     result.setAttribute("aria-busy", String(busy));
@@ -209,7 +269,7 @@ export function playground() {
     else if (localBuild) {
       info = true;
       body = "Build this module with the Goo CLI to create its companion libraries. You can inspect the tile plan, HIR, MIR and IR here.";
-    } else if (plan && tile) body = tile;
+    } else if (plan && tile) body = rawPlan ? tile.json : tile.listing;
     else if (active === "output" && output !== null) body = output || "Program finished without output.";
     else if (tree && hir && raw) body = JSON.stringify(tree, null, 2);
     else if (tree && active !== "output" && hasFunctions && !func.value && !raw) {
@@ -218,7 +278,7 @@ export function playground() {
         : mir && linked !== undefined ? "This function was generated after MIR lowering."
         : "This declaration was removed during linking.";
     } else if (tree && hir) {
-      rows = typedTree(tree, chosen);
+      rows = typedTree(tree, chosen, tile && JSON.parse(tile.json).selected);
       body = rows.map(row => row.text).join("\n");
     } else if (artifacts && mir) body = raw ? artifacts.mir_json : artifacts.mir[chosen];
     else if (artifacts && active === "ir") body = raw ? artifacts.ir_json : instructions(artifacts.ir, chosen);
@@ -233,8 +293,11 @@ export function playground() {
     const showCode = !error && !busy && !info && body.length <= 100_000;
     if (showCode && assembly) text.innerHTML = bytecode(body);
     else if (showCode && rows) text.innerHTML = treeMarkup(rows);
-    else if (showCode && mir && !raw) text.innerHTML = mirMarkup(body);
-    else if (showCode && (listing || plan)) text.innerHTML = highlight(body);
+    else if (showCode && mir && !raw) text.innerHTML = symbolMarkup(body);
+    else if (showCode && plan && !rawPlan) {
+      text.className = "kernel-ir";
+      text.innerHTML = symbolMarkup(body, "tile");
+    } else if (showCode && (listing || plan)) text.innerHTML = highlight(body);
     else text.textContent = body;
     get("prompt").hidden = !!error || active !== "output";
     result.scrollTo(0, 0);
@@ -243,7 +306,8 @@ export function playground() {
       get("editor-hint").textContent = showCode && rows && text.querySelector(".hir-source")
         ? "Select a row to highlight its source."
         : showCode && mir && !raw ? "Select a value or block to find its definition."
-        : plan ? "Preview a schedule without running the kernel."
+        : showCode && plan && !rawPlan && text.querySelector("[data-symbol]") ? "Select a value to find its definition in the kernel."
+        : plan ? "Preview only. Download the selected plan as JSON."
         : "Compiles in this tab. Your code stays here.";
       get("shortcut-action").textContent = "to " + label.toLowerCase();
       const extension = plan ? "plan.json" : hir ? "hir.json" : mir ? "mir.json" : active === "ir" ? "json" : assembly ? "pyc" : "wasm";
@@ -280,10 +344,14 @@ export function playground() {
       tree = data.hir;
       const names = Object.keys(data.tile_plans ?? {});
       kernel.replaceChildren(...names.map(name => new Option(name, name)));
-      selectedKernel = names.find(name => name === selectedKernel) ?? names[0];
+      const preferred = [selectedKernel, selectedKernel?.split("::<")[0], selected.kernel];
+      selectedKernel = preferred.find(name => name && names.includes(name)) ?? names[0];
       if (selectedKernel) kernel.value = selectedKernel;
-      if (declaration === undefined && linked === undefined) {
-        const focus = edited ? selectedKernel : selected.focus ?? selectedKernel;
+      const initialSelection = declaration === undefined && linked === undefined;
+      if (selectedKernel && (active === "plan" || (initialSelection && (edited || preferKernel || !selected.focus)))) {
+        selectKernel();
+      } else if (initialSelection) {
+        const focus = selected.focus ?? selectedKernel;
         const index = tree.functions.findIndex(fn => fn.name === focus && fn.span.file === 0);
         if (tree.functions.length) declaration = index < 0 ? entryDeclaration(data) : index;
         linked = index < 0 ? (data.ir.functions.length ? data.ir.entry ?? 0 : undefined)
@@ -299,8 +367,9 @@ export function playground() {
         status.textContent = "Compilation complete. No tile kernels in this program.";
         return activate(data.wasm && data.ir.entry !== null ? "output" : "hir", false);
       }
-      if (active === "plan") selectKernel();
       rebuildFunctionOptions();
+      // Version changes need the rebuilt host-to-kernel mapping for the URL.
+      syncUrl();
       if (response.output !== undefined) output = response.output;
       if (response.runtimeError) runtimeError = response.runtimeError;
       status.textContent = runtimeError || (response.output !== undefined ? "Run complete. " + output!.slice(0, 180) : "Compilation complete.");
@@ -339,11 +408,15 @@ export function playground() {
   }
 
   function selectKernel() {
+    const tile = artifacts?.tile_plans?.[kernel.value];
+    if (!tile || !tree) return;
     selectedKernel = kernel.value;
-    const fn = tree?.functions.find(f => f.span.file === 0 && f.name === selectedKernel);
-    if (fn?.linked_function != null) chooseFunction(fn.linked_function);
-    const span = artifacts?.tile_plans?.[selectedKernel]?.source;
-    if (span?.file === 0 && document.activeElement !== source) {
+    const name = JSON.parse(tile.json).name;
+    const index = tree.functions.findIndex(fn => fn.name === name && fn.body.kind === "TileKernel");
+    declaration = index < 0 ? undefined : index;
+    linked = tile.host ?? undefined;
+    const span = tile.source;
+    if (span.file === 0 && document.activeElement !== source) {
       // Keep the kernel attribute and its leading comments in view.
       const bytes = new TextEncoder().encode(source.value);
       const lines = new TextDecoder().decode(bytes.subarray(0, span.start)).split("\n");
@@ -360,7 +433,6 @@ export function playground() {
     active = tab;
     if (active === "plan" && kernel.value) selectKernel();
     if (active === "hir" || active === "mir" || active === "ir") {
-      format.options[0].text = active === "hir" ? "Typed tree" : active === "mir" ? "Basic blocks" : "Instructions";
       format.setAttribute("aria-label", active.toUpperCase() + " format");
       format.value = formats[active];
     }
@@ -425,6 +497,8 @@ export function playground() {
     invalidate();
     if (selected.id !== example.id) {
       selectedKernel = example.kernel;
+      preferKernel = false;
+      rawPlan = false;
       target.value = "cuda";
     }
     selected = example;
@@ -484,7 +558,7 @@ export function playground() {
       if (active === "hir" && tree) download(selected.id + ".hir.json", JSON.stringify(tree, null, 2) + "\n");
       if (!artifacts) return;
       if (active === "plan" && artifacts.tile_plans?.[kernel.value]) {
-        download(kernel.value + ".plan.json", artifacts.tile_plans[kernel.value].json + "\n");
+        download(planFile(kernel.value), artifacts.tile_plans[kernel.value].json + "\n");
       }
       if (active === "mir") download(selected.id + ".mir.json", artifacts.mir_json + "\n");
       if (active === "ir") download(selected.id + ".json", artifacts.ir_json + "\n");
@@ -500,6 +574,16 @@ export function playground() {
     if (active === "hir" || active === "mir" || active === "ir") formats[active] = format.value;
     render();
   };
+  tileSwitch.onclick = () => {
+    if (active !== "plan") {
+      rawPlan = false;
+      activate("plan");
+      return;
+    }
+    rawPlan = !rawPlan;
+    syncUrl();
+    render();
+  };
   kernel.onchange = () => {
     selectKernel();
     render();
@@ -507,7 +591,6 @@ export function playground() {
   target.onchange = version.onchange = () => {
     if (busy) clearWorker();
     artifacts = undefined;
-    syncUrl();
     describe();
     compile(false);
   };

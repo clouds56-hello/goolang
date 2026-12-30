@@ -173,12 +173,26 @@
 #inspector select { padding: .44rem 1.9rem .44rem .6rem; }
 #inspector .choice:has(#target, #version, #format) { flex: none; margin-left: auto; }
 #schedule {
-  padding: .65rem 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem;
+  padding: .55rem 1.2rem;
   border-bottom: 1px solid var(--panel-rule);
   font: 500 .875rem/1.5 var(--mono);
   color: #8fe0cf;
   overflow-wrap: anywhere;
 }
+#tile-switch {
+  flex: none;
+  padding: .22rem .5rem;
+  color: #9fcaff;
+  background: #1a2e49;
+  border: 1px solid #395474;
+  border-radius: .35rem;
+  font: 500 .8rem/1.35 var(--mono);
+}
+#tile-switch:hover { background: #264366; color: #fff; }
 #inspector .choice svg { right: .5rem; }
 #result {
   display: flex;
@@ -200,7 +214,7 @@
 }
 #result-text.diagnostic { color: #ffabb3; }
 #result-text.hint { color: #aec0d7; }
-#result-text:has(.hir-source) {
+#result-text:has(.hir-source), #result-text.kernel-ir {
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -218,17 +232,18 @@
   outline-offset: -1px;
 }
 .hir-source:hover, .hir-source:focus-visible { background: #293e5c; }
-[data-mir] {
+[data-symbol] {
   font: inherit;
   padding: 0;
   color: #ffc277;
   border-radius: .2rem;
   outline-offset: 1px;
 }
-[data-mir^="bb"] { color: #79c7ff; }
-[data-mir]:hover, [data-mir]:focus-visible { text-decoration: underline; }
-[data-mir].marked { background: #354c70; color: white; }
-[data-mir].marked[data-definition] { box-shadow: 0 0 0 1px #85bfff; }
+.kernel-ir [data-symbol] { color: #65ded1; }
+[data-symbol^="bb"] { color: #79c7ff; }
+[data-symbol]:hover, [data-symbol]:focus-visible { text-decoration: underline; }
+[data-symbol].marked { background: #354c70; color: white; }
+[data-symbol].marked[data-definition] { box-shadow: 0 0 0 1px #85bfff; }
 .compact #result[data-tab="output"] { padding-block: .97rem; }
 .playground { --wide: 85rem; --gutter: 4vw; padding-top: 2.65rem; }
 .playground h1 { font-size: 2.55rem; }
@@ -313,6 +328,7 @@ kbd { padding: .1rem .38rem; border: 1px solid var(--outline); border-radius: .3
   #result { padding: .95rem .85rem; gap: .4rem; }
   #inspector, #schedule { padding: .58rem .7rem; }
   #inspector .choice { font-size: .82rem; }
+  #schedule, #tile-switch { font-size: .78rem; }
   .full #result:not([data-tab="output"]) { font-size: .82rem; }
   .editor-help p { font-size: .85rem; }
 }

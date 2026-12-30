@@ -130,7 +130,7 @@ async function testEditor(page: Page) {
       assert.equal(await page.textContent("#python-help pre code"), example.local.command);
     } else if (example.python) {
       if (example.kernel) {
-        assert.equal(JSON.parse(await finish(page)).name, example.kernel);
+        assert((await finish(page)).startsWith("kernel @" + example.kernel + "("));
         await page.click("#tab-bytecode");
       }
       assert.match(await finish(page), /RESUME/, example.file);
@@ -296,10 +296,10 @@ async function testMir(page: Page) {
   const loop = listing.match(/(bb\d+)\((%\d+): i32, %\d+: i32\):/)!;
   assert.equal(await page.locator("#tab-mir").getAttribute("aria-selected"), "true");
   for (const symbol of loop.slice(1)) {
-    const tokens = page.locator('[data-mir="' + symbol + '"]');
+    const tokens = page.locator('[data-symbol="' + symbol + '"]');
     await tokens.last().click();
-    assert.equal(await page.locator("[data-mir][data-definition]:focus").textContent(), symbol);
-    assert.equal(await page.locator("[data-mir].marked").count(), await tokens.count());
+    assert.equal(await page.locator("[data-symbol][data-definition]:focus").textContent(), symbol);
+    assert.equal(await page.locator("[data-symbol].marked").count(), await tokens.count());
   }
   await page.selectOption("#format", "json");
   const json = await finish(page);
@@ -346,42 +346,79 @@ fn main() { println(even(4)); }`);
   assert.equal(page.workers().length, 0);
   await page.click("#run");
   assert.match(await finish(page), /"<img> bb2 %4"/);
-  assert.equal(await page.locator('#result-text img, [data-mir="bb2"]').count(), 0);
+  assert.equal(await page.locator('#result-text img, [data-symbol="bb2"]').count(), 0);
   console.log("Checked MIR definitions, control flow, JSON, tail workers and propagation.");
 }
 
 async function testKernels(page: Page) {
   await page.goto(root + "playground/?example=rms_norm");
-  const initial = JSON.parse(await finish(page));
-  assert.equal(initial.implementation.threads, 128);
-  assert.equal(initial.selected, "default");
+  assert.match(await finish(page), /kernel @rms_norm[\s\S]*threads 128[\s\S]*reduce_sum squares/);
   assert(await page.locator("#tab-output").isHidden());
   await page.selectOption("#target", "b200");
-  const override = JSON.parse(await finish(page));
-  assert.equal(override.implementation.threads, 256);
-  assert.equal(override.selected, "b200");
+  const listing = await finish(page);
+  assert.match(listing, /threads 256[\s\S]*copy x\[row, \.\.\] -> values/);
+  await page.locator('[data-symbol="%3"]').last().click();
+  assert.equal(await page.locator("[data-symbol][data-definition]:focus").textContent(), "%3");
+  assert.equal(await page.locator("[data-symbol].marked").count(), 2);
   assert.match(await page.innerText("#schedule"), /B200 override · 256 threads/);
   assert(await page.locator("#source").evaluate(el => el.scrollTop > 0));
-  assert.deepEqual(JSON.parse(new TextDecoder().decode(await download(page, "rms_norm.plan.json"))), override);
+  const override = JSON.parse(new TextDecoder().decode(await download(page, "rms_norm.plan.json")));
+  assert.equal(override.implementation.threads, 256);
+  assert.equal(override.selected, "b200");
   assert(page.url().includes("target=b200"));
+  await page.click("#tile-switch");
+  assert.deepEqual(JSON.parse(await finish(page)), override);
   await page.reload();
   assert.deepEqual(JSON.parse(await finish(page)), override);
+  await page.click("#tile-switch");
+  assert.equal(await finish(page), listing);
+  await page.click("#tab-hir");
+  const tree = await finish(page);
+  assert.match(tree, /TileVariant b200[\s\S]*TileIntrinsic tile::copy/);
+  assert.doesNotMatch(tree, /TileVariant default|tile_launch/);
+  await page.locator("#result-text .hir-source").filter({ hasText: "TileIntrinsic tile::copy" }).first().click();
+  assert.equal(await page.locator("#source").evaluate((e: HTMLTextAreaElement) =>
+    e.value.slice(e.selectionStart, e.selectionEnd)), "tile::copy");
+  await page.click("#tab-mir");
+  assert.match(await finish(page), /tile\.plan @rms_norm[\s\S]*call @std::tile_launch/);
+  await page.click("#tab-ir");
+  const host = await finish(page);
+  assert.match(host, /TilePlan @rms_norm[\s\S]*Call @std::tile_launch/);
+  assert.doesNotMatch(host, /variants|Str "|PythonClass/);
+  assert.match(await page.innerText("#schedule"), /Generated host launcher/);
+  await page.click("#tab-bytecode");
+  assert.match(await finish(page), /LOAD_GLOBAL.*\$tile\.rms_norm/);
+  await page.selectOption("#version", "13");
+  assert.match(await finish(page), /LOAD_GLOBAL.*\$tile\.rms_norm/);
+  assert(page.url().includes("target=b200"));
+  assert(page.url().includes("python=13"));
+  await page.reload();
+  assert.match(await finish(page), /LOAD_GLOBAL.*\$tile\.rms_norm/);
+  await page.click("#tile-switch");
+  assert.equal(await finish(page), listing);
   await page.selectOption("#target", "cann");
-  assert.equal(JSON.parse(await finish(page)).selected, "cann");
+  assert.match(await finish(page), /variant cann[\s\S]*reduce_mean squares/);
+  assert.doesNotMatch(await page.innerText("#schedule"), /threads|undefined/);
   await page.locator("#tab-plan").press("ArrowRight");
-  assert.match(await finish(page), /fn rms_norm/);
+  assert.match(await finish(page), /fn rms_norm[\s\S]*TileVariant cann/);
   await page.locator("#tab-hir").press("Home");
-  assert.equal(JSON.parse(await finish(page)).selected, "cann");
+  assert.match(await finish(page), /variant cann/);
   await page.selectOption("#example", "tile_matmul");
-  assert.equal(JSON.parse(await finish(page)).implementation.constants.BM, 32);
+  assert.match(await finish(page), /const BM = 32[\s\S]*pipelined p[\s\S]*gemm lhs, rhs -> acc/);
   assert.equal(await page.inputValue("#target"), "cuda");
   assert(await page.locator("#source").evaluate(el => el.scrollTop > 0));
   await page.selectOption("#kernel", "add");
-  assert.equal(JSON.parse(await finish(page)).name, "add");
+  assert.match(await finish(page), /kernel @add/);
   assert.equal(await page.locator("#source").evaluate(el => el.scrollTop), 0);
   assert(page.url().includes("kernel=add"));
+  await page.click("#tab-ir");
+  await page.selectOption("#function", { label: "matmul" });
+  assert.match(await finish(page), /TilePlan @matmul/);
+  await page.selectOption("#function", { label: "add" });
   await page.reload();
-  assert.equal(JSON.parse(await finish(page)).name, "add");
+  assert.match(await finish(page), /TilePlan @add/);
+  await page.click("#tile-switch");
+  assert.match(await finish(page), /kernel @add/);
   const edited = (await page.inputValue("#source")).replace("let size = 32", "let size = 16");
   await page.fill("#source", edited);
   await page.click("#share");
@@ -391,7 +428,30 @@ async function testKernels(page: Page) {
   assert.match(await finish(page), /Press Compile/);
   assert.equal(page.workers().length, 0);
   await page.click("#run");
-  assert.equal(JSON.parse(await finish(page)).name, "add");
+  assert.match(await finish(page), /kernel @add[\s\S]*ceildiv\(n, 16\)/);
+  const wrapper = "\nuse python::torch::Tensor;\npub fn tuned(a: Tensor, b: Tensor) -> Tensor { matmul::<_>(a, b) }\n";
+  await page.fill("#source", edited + wrapper);
+  await page.click("#run");
+  await finish(page);
+  await page.selectOption("#kernel", "matmul::<_>");
+  assert.match(await finish(page), /candidate 1 of 2[\s\S]*candidate 2 of 2/);
+  const automatic = JSON.parse(new TextDecoder().decode(await download(page, "matmul_auto.plan.json")));
+  assert.equal(automatic.implementation.candidates[0].constants.BM, 64);
+  await page.click("#tab-ir");
+  assert.match(await finish(page), /TilePlan @matmul::<_>/);
+  await page.click("#tab-hir");
+  assert.match(await finish(page), /TileConst BM = 32/);
+  await page.click("#tab-mir");
+  assert.match(await finish(page), /tile\.plan @matmul::<_>/);
+  await page.click("#tab-plan");
+  await page.fill("#source", edited.replace("tile::gemm", "tile::missing"));
+  await page.click("#run");
+  assert.match(await finish(page), /missing|unsupported/);
+  assert(await page.locator("#schedule").isHidden());
+  assert(await page.locator("#download").isHidden());
+  await page.click("#reset");
+  assert.match(await finish(page), /kernel @matmul/);
+  assert.equal(await page.locator("#kernel option").count(), 2);
   await page.goto(root + "playground/?example=mixed_pipeline");
   assert.match(await finish(page), /fn predict/);
   await page.selectOption("#function", { label: "classify" });
@@ -399,7 +459,7 @@ async function testKernels(page: Page) {
   await page.selectOption("#function", { label: "tokenize" });
   assert.match(await finish(page), /#\[target\(native\)\]/);
   await page.click("#tab-plan");
-  assert.equal(JSON.parse(await finish(page)).name, "probabilities");
+  assert.match(await finish(page), /kernel @probabilities/);
 
   // A plan can be edited into an ordinary program and back again.
   const pipeline = await page.inputValue("#source");
@@ -412,7 +472,7 @@ async function testKernels(page: Page) {
   await page.selectOption("#example", "hello");
   await page.fill("#source", pipeline);
   await page.click("#run");
-  assert.equal(JSON.parse(await finish(page)).name, "probabilities");
+  assert.match(await finish(page), /kernel @probabilities/);
   assert(await page.locator("#tab-output").isHidden());
   console.log("Checked tile plans, source locations, downloads, edited links and mixed targets.");
 }
@@ -482,13 +542,13 @@ async function testLibrary(page: Page) {
   await page.getByRole("link", { name: /^Transformer kernels/ }).click();
   assert(page.url().endsWith("docs/transformer_kernels/"));
   await page.locator(".related-examples").getByText("FlashAttention", { exact: true }).click();
-  assert.equal(JSON.parse(await finish(page)).name, "flash_fwd");
+  assert.match(await finish(page), /kernel @flash_fwd/);
   await page.goto(root + "docs/tilelang/");
   await page.locator('a.try[href*="tab=plan"]').first().click();
   assert.match(await finish(page), /Press Compile/);
   assert.equal(page.workers().length, 0);
   await page.click("#run");
-  assert.equal(JSON.parse(await finish(page)).name, "rms_norm");
+  assert.match(await finish(page), /kernel @rms_norm/);
   await page.click("#guide");
   assert(page.url().includes("docs/tilelang/#program-"));
   console.log("Checked search, pagination and filters, RFC history, contents, example navigation and guide links.");
@@ -498,7 +558,8 @@ async function testLayout(page: Page) {
   for (const width of [320, 390, 768, 880, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const route of ["", "playground/", "playground/?example=ssa", "playground/?example=tensors", "playground/?example=add&tab=hir",
-      "playground/?example=rms_norm&target=b200", "playground/?example=mixed_pipeline",
+      "playground/?example=rms_norm&target=b200", "playground/?example=tile_matmul&tab=ir",
+      "playground/?example=flash_attention&tab=hir", "playground/?example=mixed_pipeline",
       "playground/?example=torch_layers", "examples/", "examples/?group=Packages", "docs/tilelang/",
       "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
@@ -511,7 +572,9 @@ async function testLayout(page: Page) {
         if (command && command.scrollWidth > command.clientWidth) issues.push("clipped shell command");
         const tree = document.querySelector<HTMLElement>('#result[data-tab="hir"]');
         if (tree && tree.scrollWidth > tree.clientWidth + 1) issues.push("clipped HIR row");
-        for (const item of document.querySelectorAll<HTMLElement>(".toolbar,.result-head,#inspector,.editing")) {
+        const kernel = document.querySelector<HTMLElement>("#result:has(.kernel-ir)");
+        if (kernel && kernel.scrollWidth > kernel.clientWidth + 1) issues.push("clipped kernel operation");
+        for (const item of document.querySelectorAll<HTMLElement>(".toolbar,.result-head,#inspector,#schedule,.editing")) {
           if (item.scrollWidth > item.clientWidth + 1) issues.push(item.className || item.id);
         }
         for (const item of document.querySelectorAll<HTMLElement>(".code-block pre,.table-wrap")) {

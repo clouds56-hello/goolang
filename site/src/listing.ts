@@ -43,9 +43,11 @@ function resolution(hir: Artifacts["hir"], node: HirNode) {
   }
 }
 
-export function typedTree(hir: Artifacts["hir"], index: number): TypedRow[] {
+export function typedTree(hir: Artifacts["hir"], index: number, variant?: string): TypedRow[] {
   const fn = hir.functions[index];
-  const rows: TypedRow[] = [{ text: shortSignature(fn.signature), span: fn.span }];
+  const selected = fn.body.kind === "TileKernel"
+    ? fn.body.children?.find(node => node.label === variant) : undefined;
+  const rows: TypedRow[] = [{ text: shortSignature(fn.signature), span: selected?.span ?? fn.span }];
   const contract = hir.type_requirements?.find(item => item.function === index);
   if (fn.linked_function === null) rows.push({ text: "  // Removed during linking" });
   if (fn.implicit_python_result) rows.push({ text: "  // Implicit Python result" });
@@ -71,17 +73,32 @@ export function typedTree(hir: Artifacts["hir"], index: number): TypedRow[] {
     rows.push({ text: "  Default " + param.pattern + ": " + param.ty, span: param.span });
     visit(param.default, "    ");
   }
-  visit(fn.body, "  ");
+  visit(selected ?? fn.body, "  ");
   return rows;
 }
 
 function value(data: unknown): string {
+  if (data && typeof data === "object") {
+    if ("PythonClass" in data) return String(data.PythonClass);
+    if ("Tuple" in data && Array.isArray(data.Tuple)) return "(" + data.Tuple.map(value).join(", ") + ")";
+  }
   return typeof data === "string" ? data : JSON.stringify(data);
 }
 
-function operation(op: unknown) {
+function operation(op: unknown, ir: Artifacts["ir"]) {
   if (typeof op !== "object" || !op) return value(op);
   const [name, args] = Object.entries(op)[0];
+  if (name === "TilePlan") return "TilePlan @" + args;
+  if (name === "ListWithCapacity" || name === "Return") return name + " v" + args;
+  if (name === "Push" && Array.isArray(args)) return "Push v" + args[0] + ", v" + args[1];
+  if (name === "Python" && args && typeof args === "object" && "Imported" in args) {
+    return "Python.Imported " + JSON.stringify(args.Imported);
+  }
+  if (name === "Call" && Array.isArray(args)) {
+    const fn = ir.functions[args[0]];
+    const regs = args[1].map((slot: number) => "v" + slot);
+    return "Call @" + fn.name.replace(/^@/, "") + "(" + regs.join(", ") + ")";
+  }
   if (name === "Scalar" && args && typeof args === "object") {
     if ("Float" in args) return "Scalar Float " + args.Float;
     if ("Complex" in args) return "Scalar Complex " + args.Complex.join(", ");
@@ -99,14 +116,14 @@ function exceptionFilter(type: unknown): string {
   return value(type);
 }
 
-function block(items: unknown[], indent: string): string {
+function block(items: unknown[], indent: string, ir: Artifacts["ir"]): string {
   return items.map(item => {
     if (!item || typeof item !== "object") return indent + value(item);
     const [name, args] = Object.entries(item)[0];
-    const nested = (code: unknown[]) => " {\n" + block(code, indent + "  ") + "\n" + indent + "}";
+    const nested = (code: unknown[]) => " {\n" + block(code, indent + "  ", ir) + "\n" + indent + "}";
     switch (name) {
       case "Set":
-        return indent + `v${args[0]} = ${operation(args[1])}`;
+        return indent + `v${args[0]} = ${operation(args[1], ir)}`;
       case "If":
         return indent + `If v${args[0]}` + nested(args[1]) + (args[2].length ? " Else" + nested(args[2]) : "");
       case "Loop":
@@ -119,7 +136,7 @@ function block(items: unknown[], indent: string): string {
         return indent + "Try" + nested(args.body) +
           ` Catch v${args.error}: ${exceptionFilter(args.filter)}` + nested(args.handler);
       default:
-        return indent + operation(item);
+        return indent + operation(item, ir);
     }
   }).join("\n");
 }
@@ -131,7 +148,7 @@ export function instructions(ir: Artifacts["ir"], index: number) {
   const results = fn.result_slots?.map(reg => "v" + reg).join(", ");
   return `${signature}
   // ${fn.locals} locals${results ? " · Result slots " + results : ""}
-${block(fn.body, "  ")}`;
+${block(fn.body, "  ", ir)}`;
 }
 
 export function bytecode(source: string) {
@@ -141,8 +158,14 @@ export function bytecode(source: string) {
 
 // Work on the compiler's plain text. Quoted data, including strings
 // that look like block labels or markup, stays a single escaped token.
-export function mirMarkup(source: string) {
+export function symbolMarkup(source: string, language: "goo" | "tile" = "goo") {
+  let scope = "";
   return source.split("\n").map(line => {
+    // The row schedule restarts numbering for each tuning candidate.
+    if (language === "tile") {
+      const candidate = line.match(/^  candidate (\d+) of \d+$/);
+      if (candidate) scope = candidate[1] + ".";
+    }
     let body = "";
     let end = 0;
     for (const token of line.matchAll(/"(?:\\.|[^"\\])*"|%\d+|(?<= )bb\d+\b/g)) {
@@ -152,13 +175,13 @@ export function mirMarkup(source: string) {
       // A type can itself be named bb1. Only a label at the start of
       // a block or a terminator can name a control-flow destination.
       if (name.startsWith('"')) continue;
-      if (block && start !== 2 && (!line.startsWith("    ") || line.startsWith("    %"))) continue;
-      body += highlight(line.slice(end, start));
+      if (block && (language === "tile" || (start !== 2 && (!line.startsWith("    ") || line.startsWith("    %"))))) continue;
+      body += highlight(line.slice(end, start), language);
       end = start + name.length;
-      const definition = block ? start === 2 : line[end] === ":";
+      const definition = block ? start === 2 : language === "tile" ? line.startsWith(" = ", end) : line[end] === ":";
       const label = block ? "Go to block" : "Find definition of";
-      body += `<button type="button" data-mir="${name}"${definition ? ' data-definition' : ''} title="${label} ${name}">${name}</button>`;
+      body += `<button type="button" data-symbol="${scope}${name}"${definition ? ' data-definition' : ''} title="${label} ${name}">${name}</button>`;
     }
-    return body + highlight(line.slice(end));
+    return body + highlight(line.slice(end), language);
   }).join("\n");
 }

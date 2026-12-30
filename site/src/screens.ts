@@ -47,7 +47,7 @@ function editor(examples: Example[], compact = false) {
         <div role="tablist" aria-label="Compiler output">
           ${tabs.map(tab => {
             const id = tab.toLowerCase();
-            return `<button type="button" id="tab-${id}"${id === "plan" ? " hidden" : ""} role="tab" aria-controls="result" aria-selected="${id === active}" tabindex="${id === active ? "0" : "-1"}">${tab}</button>`;
+            return `<button type="button" id="tab-${id}"${id === "plan" ? " hidden" : ""} role="tab" aria-controls="result" aria-selected="${id === active}" tabindex="${id === active ? "0" : "-1"}">${id === "plan" ? "Kernel" : tab}</button>`;
           }).join("")}
         </div>
         <div class="actions">
@@ -67,7 +67,10 @@ function editor(examples: Example[], compact = false) {
           `<option value="${n}">CPython 3.${n}</option>`).join(""))}
         ${select("format", "IR format", '<option value="steps">Instructions</option><option value="json">Raw JSON</option>')}
       </div>
-      <div id="schedule" hidden></div>
+      <div id="schedule" hidden>
+        <span id="schedule-label"></span>
+        <button type="button" id="tile-switch">Raw JSON</button>
+      </div>
       <div id="result" role="tabpanel" aria-labelledby="tab-${active}" data-tab="${active}" tabindex="0">
         <span id="prompt"${preview ? " hidden" : ""}>${icon("prompt", 18)}</span>
         <pre id="result-text">${result}</pre>
@@ -147,7 +150,8 @@ export function playground(examples: Example[]) {
     <details class="more">
       <summary>How the playground works</summary>
       <p>Run executes a single Goo file as WebAssembly. The browser captures standard output and error. It has no Python interpreter, file access or command-line arguments. Python modules can still be compiled here.</p>
-      <p>Plan shows the same JSON as <code>goo tile</code> for the default dimensions and flags. Select a framework or GPU to preview which schedule Goo chooses. This leaves the downloadable module unchanged. Try <a href="?example=rms_norm">RMSNorm</a> or <a href="?example=flash_attention">FlashAttention</a>.</p>
+      <p>Kernel shows the checked device operations from <code>goo tile --emit schedule</code>. Choose a framework or GPU to preview its schedule. Raw JSON shows the exact <code>goo tile</code> plan with default dimensions and flags. The preview never runs the kernel or changes the downloadable module. Try <a href="?example=rms_norm">RMSNorm</a> or <a href="?example=flash_attention">FlashAttention</a>.</p>
+      <p>For a tile kernel, HIR shows the selected Goo body. MIR, IR and Bytecode show the generated host launcher. It loads the checked plan and calls the runtime, which selects and compiles a device implementation on demand.</p>
       <p>HIR stands for high-level intermediate representation. Its tree shows expressions with their types, conversions and resolved calls. Select a row to locate its source. Functions removed during linking remain visible here.</p>
       <p>MIR shows control flow before the compiler reuses local slots. Each value such as <code>%3</code> has a single definition. Select a value to find its definition or a block such as <code>bb2</code> to follow a branch. Try <a href="?example=ssa">Branches and loops</a>.</p>
       <p>IR shows the instructions after slot allocation. In HIR, MIR and IR you can choose a function or select Raw JSON for the whole package.</p>
@@ -231,9 +235,9 @@ python3.14 -c 'import add; print(add.add(20, 22))'`), "Shell")}
     <ul>
       <li><a href="../playground/?example=numpy_polars">Rank nearby points</a> with NumPy and Polars, then try <a href="../docs/#packages">the data packages</a>.</li>
       <li><a href="../docs/torch_layers/">Train a PyTorch layer</a> in Goo and import it from Python.</li>
-      <li><a href="../playground/?example=rms_norm&amp;target=b200">Preview a B200 kernel</a> in the browser. For the same plan in a checkout, run the command below. No GPU or Python installation is required.</li>
+      <li><a href="../playground/?example=rms_norm&amp;target=b200">Preview a B200 kernel</a> in the browser. For the same schedule in a checkout, run the command below. No GPU or Python installation is required.</li>
     </ul>
-    ${codeBlock("goo tile examples/tile_ops --kernel rms_norm --device b200", "Shell")}
-    <p>Look for <code>"selected": "b200"</code> and <code>"threads": 256</code>. The <a href="../docs/tilelang/#try-it">TileLang guide</a> shows how to execute the kernel with PyTorch tensors on CPU or CUDA. The <a href="../docs/mixed_pipeline/">mixed classifier</a> adds native and WebAssembly functions to the same Python module.</p>
+    ${codeBlock("goo tile examples/tile_ops --kernel rms_norm --device b200 --emit schedule", "Shell")}
+    <p>Look for <code>threads 256</code> and <code>copy x[row, ..] -&gt; values</code>. The <a href="../docs/tilelang/#try-it">TileLang guide</a> shows how to execute the kernel with PyTorch tensors on CPU or CUDA. The <a href="../docs/mixed_pipeline/">mixed classifier</a> adds native and WebAssembly functions to the same Python module.</p>
   </section>`;
 }

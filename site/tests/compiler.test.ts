@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { compiler, decode, run, sourceLimit, type Artifacts } from "../src/compiler.ts";
-import { instructions, mirMarkup, typedTree } from "../src/listing.ts";
+import { instructions, symbolMarkup, typedTree } from "../src/listing.ts";
 
 const path = new URL("../dist/assets/compiler.wasm", import.meta.url);
 const module = await WebAssembly.compile(await Bun.file(path).arrayBuffer());
@@ -31,12 +31,22 @@ test("MIR and its JSON agree about the branch and loop parameters", async () => 
   expect(main).toMatch(/bb\d+\(%\d+: i32, %\d+: i32\):/);
   expect(blocks.filter((b: { params: number[] }) => b.params.length === 2)).toHaveLength(1);
   expect(data.mir).toEqual(checked(source, 12).mir);
-  const marked = mirMarkup('    %2: str = const "bb2 %1 <img src=x>"');
-  expect(marked).toContain('data-mir="%2" data-definition');
+  const marked = symbolMarkup('    %2: str = const "bb2 %1 <img src=x>"');
+  expect(marked).toContain('data-symbol="%2" data-definition');
   expect(marked.match(/<button/g)).toHaveLength(1);
   expect(marked).toContain("&lt;img src=x&gt;");
-  const names = mirMarkup("  bb1(%2: bb1):\n    %3: bb1 = copy %2\n    goto bb1(%3)");
-  expect(names.match(/data-mir="bb1"/g)).toHaveLength(2);
+  const names = symbolMarkup("  bb1(%2: bb1):\n    %3: bb1 = copy %2\n    goto bb1(%3)");
+  expect(names.match(/data-symbol="bb1"/g)).toHaveLength(2);
+});
+
+test("device value links stay within a single tile schedule", () => {
+  const first = "  candidate 1 of 2\n    %0 = load x[i, j]\n    store %0 -> y[j]";
+  const second = first.replace("candidate 1", "candidate 2");
+  const markup = symbolMarkup(first + "\n" + second, "tile");
+  expect(markup.match(/data-symbol="1\.%0"/g)).toHaveLength(2);
+  expect(markup.match(/data-symbol="2\.%0"/g)).toHaveLength(2);
+  expect(markup.match(/data-definition/g)).toHaveLength(2);
+  expect(symbolMarkup("  grid bb1 in width", "tile")).not.toContain("data-symbol");
 });
 
 test("public Python functions support inspection without a Wasm runtime", () => {
@@ -54,8 +64,23 @@ test("tile plan chooses the source variant and keeps the full Python module", as
   const base = checked(source);
   for (const [target, expected] of [["cuda", "default"], ["h100", "default"], ["b200", "b200"], ["cann", "cann"]]) {
     const data = checked(source, 14, target);
-    const { json, source: span } = data.tile_plans!.rms_norm;
+    const { json, source: span, listing, host } = data.tile_plans!.rms_norm;
     const plan = JSON.parse(json);
+    expect(listing).toContain("kernel @rms_norm");
+    expect(listing).toContain("target " + target + "  variant " + expected);
+    expect(listing).toContain(expected === "cann" ? "reduce_mean squares" : "reduce_sum squares");
+    expect(listing.includes("copy x[row, ..] -> values")).toBe(expected === "b200");
+    expect(listing).not.toContain("undefined");
+    const id = data.hir.functions.findIndex(fn => fn.name === "rms_norm");
+    const tree = typedTree(data.hir, id, expected);
+    expect(tree[0].span).toEqual(span);
+    expect(tree.filter(row => row.text.includes("TileVariant"))).toHaveLength(1);
+    expect(tree.some(row => row.text.includes("TileIntrinsic tile::parallel"))).toBeTrue();
+    expect(host).toBe(data.hir.functions[id].linked_function);
+    expect(instructions(data.ir, host!)).toContain("TilePlan @rms_norm");
+    expect(data.mir[host!]).toContain("tile.plan @rms_norm");
+    expect(data.bytecode[host!].body).toContain("$tile.rms_norm");
+    expect(data.ir_json).not.toContain('\\"variants\\"');
     expect(plan.selected).toBe(expected);
     expect(plan.framework).toBe(target === "cann" ? "cann" : "cuda");
     expect(plan.width).toBe(1024);
@@ -67,6 +92,27 @@ test("tile plan chooses the source variant and keeps the full Python module", as
     else expect(prefix.at(-2)).toContain('"' + expected + '"');
   }
   expect(checked("fn main() {}").tile_plans).toBeUndefined();
+});
+
+test("kernel inspection associates each set of tile sizes with the correct host", async () => {
+  const file = new URL("../../examples/transformer_kernels/src/matrix.goo", import.meta.url);
+  const source = await Bun.file(file).text() + `
+use python::torch::Tensor;
+pub fn tuned(a: Tensor, b: Tensor) -> Tensor { matmul::<_>(a, b) }
+pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<64>(a, b) }
+`;
+  const data = checked(source);
+  const plans = data.tile_plans!;
+  expect(plans.matmul.listing).toContain("BM = 32");
+  expect(plans.matmul.listing).not.toContain("candidate");
+  expect(plans["matmul::<64>"].listing).toContain("BM = 64");
+  expect(plans["matmul::<64>"].listing).not.toContain("candidate");
+  expect(plans["matmul::<_>"].listing).toContain("candidate 2 of 2");
+  for (const [key, plan] of Object.entries(plans)) {
+    expect(instructions(data.ir, plan.host!)).toContain("TilePlan @" + key);
+    expect(data.mir[plan.host!]).toContain("tile.plan @" + key);
+    expect(data.bytecode[plan.host!].body).toContain("$tile." + key);
+  }
 });
 
 test("multiple dispatch links possible declarations and lowers to the selected call", async () => {
