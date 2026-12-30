@@ -124,6 +124,7 @@ pub(crate) fn prelude_module(name: &str) -> Option<&'static str> {
 
 struct Declarations {
   functions: Vec<Function>,
+  tile_specializations: BTreeMap<String, crate::tilelang::Kernel>,
   inference: Option<requirements::Inference>,
   inspection: Option<Box<inspect::Facts>>,
 }
@@ -194,6 +195,7 @@ fn declarations(
   functions.extend(generated.functions);
   Ok(Declarations {
     functions,
+    tile_specializations: generated.tile_specializations,
     inference: generated.inference,
     inspection: generated.inspection,
   })
@@ -250,6 +252,7 @@ fn lower(
   let mut program = Program {
     functions,
     tiles: module.tiles.clone(),
+    tile_specializations: pass.tile_specializations,
     python_classes: env.python.classes.clone(),
     type_requirements: contracts::collect(env, module)?,
     entry: env.entry,
@@ -807,6 +810,7 @@ impl<'p, 'a> Builder<'p, 'a> {
       E::Literal(v) => Ok(self.literal(v.clone())),
       E::Bool(b) => Ok(self.value(Ty::Bool, Op::Bool(*b))),
       E::Str(s) => Ok(self.value(Ty::Str, Op::Str(s.clone()))),
+      E::TilePlan(name) => Ok(self.value(Ty::PyObject, Op::TilePlan(name.clone()))),
       E::Interpolate(parts) => self.interpolate(parts),
       E::Var(ident) => self.read_with_hint(ident, hint),
       E::Selector(..) => Err(span.error("a function selector requires a call")),

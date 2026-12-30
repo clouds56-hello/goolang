@@ -88,10 +88,23 @@ GOO_DEVICE=cuda cargo test --locked --test cli tilelang:: -- --include-ignored
 The [row checker](../src/tilelang/schedule.rs) infers a last-axis view
 from accesses. The [block checker](../src/tilelang/blocks.rs) matches
 physical dimensions, tile origins, matrix products and output coverage.
-Both check initialization. `goo ir` includes the checked `tiles`
-alongside host functions. `goo tile` selects a single implementation
-from the same data. Inspection and execution share the [row](../src/tilelang/runtime.goo)
-and [block](../src/tilelang/blocks.goo) builders.
+Both check initialization. A tile kernel has two views in the compiler.
+
+- `goo hir` retains the expanded Goo syntax and spans for each
+  `TileVariant`. The tile checker handles the launch and intrinsics.
+  `goo tile --emit schedule` lists its checked device operations.
+  `goo tile --emit plan` gives the selected plan as JSON.
+- `goo mir` and `goo ir` show the generated host launcher. Its `TilePlan`
+  load names an entry in the linked `tiles` or `tile_specializations`
+  table. For example, `tile.plan @rms_norm` loads a Python object.
+  Both host emitters store the checked data for reachable plans as
+  JSON bytes. Module setup decodes each plan once. The Goo adapter
+  receives the object and prepares the device program on first use.
+
+Device selection still depends on the actual tensors. The module
+caches compiled kernels separately from its plans. Inspection and
+execution share the [row](../src/tilelang/runtime.goo) and
+[block](../src/tilelang/blocks.goo) builders.
 
 The [schedule checker](../src/tilelang/parameters.rs) instantiates each
 set of tile constants and checks the tensor layout. The

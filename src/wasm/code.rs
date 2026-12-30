@@ -262,6 +262,7 @@ impl<'code> Codegen<'_, 'code> {
         self.arguments(w, dest, args);
         w.call(helpers[&Helper::Host(*kind)]);
       }
+      Op::TilePlan(_) => unreachable!("tile kernels require a CPython host"),
       Op::Python(_) => unreachable!("Python imports were rejected before Wasm emission"),
       Op::ExceptionIs(error, kind) => exceptions::matches(w, *error, &[*kind]),
       Op::ExceptionName(error) | Op::ExceptionMessage(error) => {

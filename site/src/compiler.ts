@@ -37,7 +37,7 @@ interface TypeRequirements {
   inferred: string[];
 }
 export interface Artifacts {
-  tile_plans?: Record<string, { source: SourceSpan | null; json: string }>;
+  tile_plans?: Record<string, { source: SourceSpan; host: number | null; listing: string; json: string }>;
   hir: {
     files: Record<number, string>;
     functions: {

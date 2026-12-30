@@ -13,6 +13,7 @@ use crate::{Diagnostic, Source, Span, syntax::*};
 use launch::{Launch, intrinsic, plain};
 pub use parameters::Declaration;
 use parameters::{Constants, Overrides, Variant};
+pub use preview::Selection;
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::LazyLock};
 pub use target::{Device, Framework, Options};
@@ -77,6 +78,44 @@ pub struct Kernel {
   signature: Signature,
   layout: Layout,
   variants: BTreeMap<&'static str, Variant>,
+}
+
+/// The launcher and the module initializer share this private binding.
+pub(crate) fn plan_binding(key: &str) -> String {
+  format!("$tile.{key}")
+}
+
+/// Encode only plans referenced by the linked host. Each becomes a private
+/// Python object at module initialization, separate from the bounded JIT cache.
+pub(crate) fn runtime_plans(program: &crate::ir::Program) -> BTreeMap<String, Vec<u8>> {
+  #[derive(Serialize)]
+  struct Data<'a> {
+    key: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tile: Option<usize>,
+    #[serde(flatten)]
+    kernel: &'a Kernel,
+  }
+  let mut plans = BTreeMap::new();
+  if program.tiles.is_empty() {
+    return plans;
+  }
+  program.visit_ops(|op| {
+    if let crate::ir::Op::TilePlan(key) = op {
+      plans.entry(plan_binding(key)).or_insert_with(|| {
+        let kernel = program
+          .tiles
+          .get(key)
+          .unwrap_or_else(|| &program.tile_specializations[key]);
+        let tile = match &kernel.layout {
+          Layout::Rows(rows) => Some(rows.anchor()),
+          Layout::Blocks(_) => None,
+        };
+        serde_json::to_vec(&Data { key, tile, kernel }).expect("checked tile plan")
+      });
+    }
+  });
+  plans
 }
 
 impl Input {
@@ -210,11 +249,12 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
           .help("Declare one implementation with `#[kernel(tile)]` in the same module."),
       );
     };
-    let original = &items[base];
-    let signature = signature(original)?;
+    let mut host = items[base].clone();
+    let signature = signature(&host)?;
+    let first_span = items[0].name.span;
     let mut layout = None;
     let mut variants = BTreeMap::<&str, Variant>::new();
-    for item in &items {
+    for item in items {
       let key = item.tile().unwrap().options.key();
       if let Some(first) = variants.get(key) {
         return Err(
@@ -225,7 +265,7 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
             .previous(first.span),
         );
       }
-      if item.public != original.public || self::signature(item)? != signature {
+      if item.public != host.public || self::signature(&item)? != signature {
         return Err(
           item
             .name
@@ -233,19 +273,18 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
             .error(format!(
               "tile variant `{key}` must match the visibility, parameters and result of `{name}`"
             ))
-            .previous(original.name.span),
+            .previous(host.name.span),
         );
       }
       let (access, variant) = Variant::check(item, &signature)?;
       if layout.get_or_insert(access.clone()) != &access {
         return Err(
-          item
-            .name
+          variant
             .span
             .error(format!(
               "all variants of `{name}` must agree on tensor input and output shapes"
             ))
-            .previous(items[0].name.span),
+            .previous(first_span),
         );
       }
       variants.insert(key, variant);
@@ -258,7 +297,6 @@ pub(crate) fn expand(module: &mut Module) -> Result<()> {
       layout: layout.unwrap(),
       variants,
     };
-    let mut host = items.into_iter().nth(base).unwrap();
     host_function(&mut host, &kernel, runtime)?;
     module.items.push(host);
     module.tiles.insert(name, kernel);
@@ -292,13 +330,14 @@ fn host_function(item: &mut Item, plan: &Kernel, runtime: Span) -> Result<()> {
       *ty = tensor.clone();
     }
   }
-  *body = host_body(params, plan, runtime, body.span)?;
+  *body = host_body(params, plan, &plan.name, runtime, body.span)?;
   Ok(())
 }
 
 fn host_body(
   params: &[(Pattern, Type)],
   plan: &Kernel,
+  key: &str,
   runtime: Span,
   span: Span,
 ) -> Result<Block> {
@@ -326,10 +365,9 @@ fn host_body(
     None,
     runtime.at(format!("$tilelang::{adapter}")),
   ));
-  let spec = serde_json::to_string(plan).expect("checked tile plan");
   let mut args = vec![
     runtime.at(ExprKind::Var(runtime.at(CACHE.to_owned()))),
-    span.at(ExprKind::Str(spec)),
+    span.at(ExprKind::TilePlan(key.to_owned())),
     span.at(ExprKind::List(inputs)),
     span.at(ExprKind::List(scalars)),
   ];
@@ -350,54 +388,13 @@ impl Kernel {
     self.variants.get(selected).map(|variant| variant.span)
   }
 
-  /// A cross-target preview never changes the dispatch of the live module.
+  /// Select a checked variant once for both the schedule listing and the
+  /// exact preview data. This never changes dispatch in the live module.
   pub fn select(
     &self,
     framework: Framework,
     device: Option<Device>,
-  ) -> std::result::Result<serde_json::Value, String> {
+  ) -> std::result::Result<Selection<'_>, String> {
     self.preview(framework, device, &Overrides::new())
-  }
-
-  fn preview(
-    &self,
-    target: Framework,
-    device: Option<Device>,
-    constants: &Overrides,
-  ) -> std::result::Result<serde_json::Value, String> {
-    Options {
-      framework: Some(target),
-      device,
-    }
-    .validate()?;
-    let framework = target.name();
-    let selected = device
-      .map(Device::name)
-      .filter(|name| self.variants.contains_key(name))
-      .or_else(|| self.variants.contains_key(framework).then_some(framework))
-      .unwrap_or("default");
-    let specialized;
-    let mut implementation = &self.variants[selected];
-    if !constants.is_empty() {
-      specialized = implementation
-        .specialize(
-          &self.signature,
-          &self.layout,
-          constants,
-          Span::default(),
-          Some(target),
-        )
-        .map_err(|e| e.message)?;
-      implementation = &specialized;
-    }
-    Ok(serde_json::json!({
-      "name": self.name, "symbol": self.symbol, "framework": framework,
-      "device": device.map(Device::name), "arch": device.map(Device::arch),
-      "selected": selected, "parameters": self.signature.parameters,
-      "const_parameters": self.signature.const_parameters,
-      "const_defaults": self.variants[selected].defaults(),
-      "result": self.signature.result, "layout": self.layout,
-      "implementation": implementation,
-    }))
   }
 }

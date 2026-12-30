@@ -105,6 +105,10 @@ pub(super) fn expression(op: &Op, hosted: bool) -> String {
     Op::Bool(v) => v.to_string(),
     Op::Int(v) => format!("{}u", *v as u32),
     Op::Str(s) => constant(&Scalar::Str(s.clone())),
+    Op::TilePlan(key) => format!(
+      "py_imported({})",
+      escape(crate::tilelang::plan_binding(key).as_bytes())
+    ),
     Op::Scalar(v) => constant(v),
     Op::Copy(r) | Op::Entries(_, r) | Op::FinishBytes(r) | Op::FinishText(r) => format!("r[{r}]"),
     Op::Unary(Unary::Neg, a) => format!("0u - r[{a}]"),

@@ -101,6 +101,18 @@ pub fn by_cols(a: Tensor, b: Tensor) -> Tensor { matmul::<64, _>(a, b) }
 pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<96>(a, b) }
 "#;
   write(root, "ops.goo", &format!("{host}\n{matrix}"));
+  let listing = success(
+    root,
+    &[
+      "tile", "ops.goo", "--kernel", "matmul", "--emit", "schedule", "--const", "BN=128",
+      "--const", "BK=_",
+    ],
+  );
+  assert!(listing.contains("candidate 2 of 2"));
+  assert!(listing.contains("const BM = 64, BN = 128, BK = 32"));
+  assert!(listing.contains("const BM = 32, BN = 128, BK = 16"));
+  assert!(listing.contains("pipelined p in ceildiv(k, 32) stages 2"));
+  assert!(listing.contains("gemm lhs, rhs -> acc"));
   let ordinary = preview(root, &["--kernel", "matmul"]);
   assert_eq!(
     ordinary["const_defaults"],
@@ -148,19 +160,19 @@ pub fn fixed(a: Tensor, b: Tensor) -> Tensor { matmul::<96>(a, b) }
     .unwrap()
     .iter()
     .filter(|f| f["name"].as_str().unwrap().starts_with("matmul$tile_"))
-    .map(|f| {
-      let spec = f["body"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find_map(|op| op["Set"][1]["Str"].as_str())
-        .unwrap();
-      serde_json::from_str::<Value>(spec).unwrap()["variants"]["default"].take()
-    })
+    .map(tile_key)
     .collect::<Vec<_>>();
   assert_eq!(plans.len(), 3);
-  for plan in [by_rows, by_cols, fixed] {
-    assert!(plans.contains(&plan["implementation"]));
+  for (key, plan) in [
+    ("matmul::<_, 128>", by_rows),
+    ("matmul::<64, _>", by_cols),
+    ("matmul::<96>", fixed),
+  ] {
+    assert!(plans.contains(&key), "{plans:?}");
+    assert_eq!(
+      ir["tile_specializations"][key]["variants"]["default"],
+      plan["implementation"]
+    );
   }
   fails(
     root,
@@ -259,13 +271,11 @@ pub fn another(a: Tensor, b: Tensor) -> Tensor { a.products::matmul::<32, 128, 1
   for host in fixed {
     assert_eq!(host["public"], false);
     assert_eq!(host["params"].as_array().unwrap().len(), 2);
-    let spec = host["body"]
-      .as_array()
-      .unwrap()
-      .iter()
-      .find_map(|op| op["Set"][1]["Str"].as_str())
-      .unwrap();
-    let plan: Value = serde_json::from_str(spec).unwrap();
+    let key = tile_key(host);
+    let plan = &ir["tile_specializations"][key];
+    let name = plan["name"].as_str().unwrap();
+    assert!(ir["tiles"].get(name).is_some());
+    assert!(key.starts_with(&format!("{name}::<")), "{key}");
     let schedule = &plan["variants"]["default"];
     assert!(schedule.get("candidates").is_none());
     let buffers = &schedule["scratch"];

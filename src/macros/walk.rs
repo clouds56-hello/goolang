@@ -387,7 +387,7 @@ impl Expansion<'_, '_> {
           IsTarget::Bool(_) => (),
         }
       }
-      E::Literal(_) | E::Int(_) | E::Bool(_) | E::Str(_) => (),
+      E::Literal(_) | E::Int(_) | E::Bool(_) | E::Str(_) | E::TilePlan(_) => (),
       E::Macro(_) | E::Capture(_) => unreachable!("expanded before visiting children"),
     }
     Ok(())

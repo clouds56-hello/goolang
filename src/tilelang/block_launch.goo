@@ -142,13 +142,13 @@ fn block_ir(
 }
 
 fn block_run(
-  cache: PyObject, spec: str, plan: PyObject, x: Tensor, shapes: PyObject,
+  cache: PyObject, plan: PyObject, x: Tensor, shapes: PyObject,
   dtype: str, flags: PyObject, args: PyObject, aligned: bool, strides: PyObject,
 ) -> PyObject {
   // Keep each input shape in the key. Flattening to the distinct
   // dimension names would hide a mismatched axis on a later tensor.
   let key = py::tuple((
-    spec, x.device, py::tuple(shapes), dtype,
+    plan["key"], x.device, py::tuple(shapes), dtype,
     py::tuple(flags), aligned, py::tuple(strides.items()),
   ));
   let mut entry = cache.get(key);
@@ -221,13 +221,8 @@ fn block_dimensions(tensors: PyObject, shapes: PyObject, strides: PyObject) -> (
 }
 
 fn block_apply(
-  cache: PyObject, spec: str, inputs: [Tensor], scalars: [float], flags: [bool],
+  cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float], flags: [bool],
 ) -> PyObject {
-  let mut plan = cache.get(spec);
-  if plan is None {
-    plan = json::loads(spec);
-    tile_cache(cache, py::str(spec), plan);
-  }
   let tensors = plan["layout"]["tensors"];
   let mut anchor = 0;
   while bool(tensors[anchor]["f32"]) { anchor = anchor + 1; }
@@ -268,14 +263,14 @@ fn block_apply(
   let switches = py::list(flags);
   let mut raw = py::object();
   if device == "cpu" {
-    raw = block_run(cache, spec, plan, x, shapes, dtype, switches, args, aligned, strides);
+    raw = block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides);
   } else {
     let accelerator = py::getattr(torch, device);
     let index = int(location.index);
     let stream = accelerator.current_stream(index);
     for data in inputs { data.record_stream(stream); }
     with accelerator.device(index) {
-      raw = block_run(cache, spec, plan, x, shapes, dtype, switches, args, aligned, strides);
+      raw = block_run(cache, plan, x, shapes, dtype, switches, args, aligned, strides);
     }
   }
   let results = if str(plan["result"]) == "pair" { py::list(raw) } else { py::list([raw]) };
@@ -290,14 +285,14 @@ fn block_apply(
 }
 
 fn block_launch(
-  cache: PyObject, spec: str, inputs: [Tensor], scalars: [float], flags: [bool],
+  cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float], flags: [bool],
 ) -> Tensor {
-  block_apply(cache, spec, inputs, scalars, flags)[0]$Tensor
+  block_apply(cache, plan, inputs, scalars, flags)[0]$Tensor
 }
 
 fn block_pair(
-  cache: PyObject, spec: str, inputs: [Tensor], scalars: [float], flags: [bool],
+  cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float], flags: [bool],
 ) -> (Tensor, Tensor) {
-  let out = block_apply(cache, spec, inputs, scalars, flags);
+  let out = block_apply(cache, plan, inputs, scalars, flags);
   (out[0]$Tensor, out[1]$Tensor)
 }

@@ -5,6 +5,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 mod expressions;
+mod listing;
 mod operations;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

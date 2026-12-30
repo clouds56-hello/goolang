@@ -224,7 +224,13 @@ impl Builder {
             && !matches!(
               operation,
               Operation::Eval(
-                Op::Unit | Op::Bool(_) | Op::Int(_) | Op::Str(_) | Op::Copy(_) | Op::ResultTag(_)
+                Op::Unit
+                  | Op::Bool(_)
+                  | Op::Int(_)
+                  | Op::Str(_)
+                  | Op::TilePlan(_)
+                  | Op::Copy(_)
+                  | Op::ResultTag(_)
               )
             )
           {

@@ -24,6 +24,9 @@ pub struct Program {
   /// Target variants use the same checked plan for inspection and JIT compilation.
   #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
   pub tiles: std::collections::BTreeMap<String, crate::tilelang::Kernel>,
+  /// Call-site shapes that differ from the declaration, including explicit `_`.
+  #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+  pub tile_specializations: std::collections::BTreeMap<String, crate::tilelang::Kernel>,
   pub entry: Option<usize>,
   /// Source contracts survive even when linking drops all callers.
   #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -590,6 +593,8 @@ pub enum Op {
   Bool(bool),
   Int(i32),
   Str(String),
+  /// Load the checked schedule by its key in `tiles` or `tile_specializations`.
+  TilePlan(String),
   Scalar(goo_runtime::Scalar),
   Apply(goo_runtime::Primitive, Reg, Option<Reg>),
   Divmod(goo_runtime::Divmod, Reg, Reg),

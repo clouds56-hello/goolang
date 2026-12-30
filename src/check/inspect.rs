@@ -259,6 +259,7 @@ impl Facts {
     contracts: &[TypeRequirements],
   ) -> hir::Program {
     let mut tree = Tree {
+      tile: false,
       facts: self,
       package,
       files: BTreeMap::new(),
@@ -303,7 +304,10 @@ impl Facts {
         result: value_type(&sig.result, sig.generics),
         implicit_python_result: sig.implicit_python_result,
         linked_function: None,
-        body: tree.block(sig.body),
+        body: match env.tiles.get(&sig.name.value) {
+          Some(kernel) => tree.tile_kernel(kernel, sig.body.span),
+          None => tree.block(sig.body),
+        },
       });
     }
     hir::Program {
@@ -315,6 +319,7 @@ impl Facts {
 }
 
 struct Tree<'a> {
+  tile: bool,
   package: &'a Package,
   facts: &'a Facts,
   files: BTreeMap<usize, String>,

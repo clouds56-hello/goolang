@@ -164,6 +164,7 @@ fn operation_type(op: &Op, hints: &[Option<Ty>], signatures: &[Signature]) -> Op
     | Op::FinishText(_)
     | Op::Format(..)
     | Op::JoinScalars { .. } => Ty::Str,
+    Op::TilePlan(_) => Ty::PyObject,
     Op::BytesFromList(_) | Op::FinishBytes(_) => Ty::Bytes,
     Op::ArrayFromList(_) | Op::ArrayWithPrefix(..) => Ty::ByteArray,
     Op::Unit => Ty::NoneType,

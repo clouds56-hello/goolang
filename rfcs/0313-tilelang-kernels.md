@@ -168,11 +168,18 @@ results across implementations.
 1. Check each launch in source order. Record allocations, copies,
   reductions, scalar value IDs and stores in an ordered program.
   Preserve each parallel loop with its index and body. Use the same
-  checked program for target inspection and execution.
-2. Compile the host as ordinary Goo with a private adapter. The linked
-  IR records the checked variants. `#[kernel(tile)]` selects TileLang for that
-  function. The default `goo build` emits CPython
-  bytecode without invoking Python.
+  checked program for target inspection and execution. Keep the expanded
+  syntax of each implementation for source inspection. In HIR a
+  `TileKernel` groups the `TileVariant` bodies and their source spans.
+2. Compile the host as ordinary Goo with a private adapter. Its MIR and
+  linked IR use a `TilePlan` reference to the checked kernel. The linked
+  `tiles` table holds the variants. [Explicit tile arguments](0316-tile-parameters.md)
+  can add entries to `tile_specializations`. The default `goo build`
+  emits CPython bytecode without invoking Python. The Python and native
+  emitters encode reachable plans as private module data. Module
+  initialization decodes each plan once. The launch passes the resulting
+  object to the adapter. Source text and the compiler AST stay out of the
+  runtime plan.
   The adapter builds TileLang IR directly using its
   [builder API](https://tilelang.com/autoapi/tilelang/language/eager/builder/index.html).
 3. Validate that tensors share device and dtype and have ordinary
@@ -193,8 +200,9 @@ results across implementations.
   Ascend use serial column loops. CPU launches reuse temporary storage
   across rows and pass large buffers as workspace to the compiled C
   function to limit stack usage.
-5. The module caches plans and compiled functions, up to 128 entries.
-  Kernel identity, device including its index, flattened row count,
+5. The module owns its plans for its lifetime. A separate cache holds
+  up to 128 compiled entries. The kernel and its tile arguments, device
+  including its index, flattened row count,
   width, dtype and alignment determine reuse. Scalar values and input
   identities do not. Use the input device and its current stream. Keep
   input storage alive on that stream. Compilation and launch errors
@@ -246,7 +254,9 @@ GOO_DEVICE=cuda cargo test --locked --test cli tilelang::run_with_real -- --igno
 ```
 
 Set `GOO_TEST_NATIVE=1` to include the native extension and executable.
-`goo tile --emit plan` checks selection without the backend. The optional
+`goo tile --emit schedule` lists the selected operations in execution
+order. `goo tile --emit plan` prints the full preview as JSON. Both
+work without the backend. The optional
 TIR and source checks use the real TileLang compiler without running
 the input program.
 
@@ -258,6 +268,14 @@ function automatically? Which schedules should be selected by measurement?
 ## Decision and evidence
 
 Use explicit launches and column loops for last-axis computations.
+An earlier host expansion serialized the entire program as a string
+literal with the source span of the kernel body. That made inspection
+report a `str` and put decoding on the launch path. The
+[inspection tests](../tests/cli/tilelang.rs) check the retained device
+syntax, symbolic host load and ordinary string literals. The
+[playground checks](../site/tests/cli.ts) compare the listing and
+the JSON preview with the CLI.
+
 The [front end](../src/tilelang/schedule.rs) checks the schedule. The
 [Goo adapter](../src/tilelang/runtime.goo) builds the target IR. The
 default RMSNorm emits two parallel loops with a reduction between them,

@@ -50,6 +50,7 @@ try {
         assert(data.tile_plans?.[kernel], "Missing plan for " + kernel);
         for (const [name, plan] of Object.entries(data.tile_plans)) {
           assert.equal(plan.json, cli(["tile", file, "--kernel", name]), "Plan mismatch for " + name);
+          assert.equal(plan.listing, cli(["tile", file, "--kernel", name, "--emit", "schedule"]), "Schedule mismatch for " + name);
           plans++;
         }
         if (id === "rms_norm") {
@@ -58,6 +59,8 @@ try {
             if ("error" in selected) throw new Error(selected.error);
             const flag = target === "cann" || target === "cpu" ? "--framework" : "--device";
             assert.equal(selected.tile_plans?.[kernel].json, cli(["tile", file, "--kernel", kernel, flag, target]));
+            assert.equal(selected.tile_plans?.[kernel].listing,
+              cli(["tile", file, "--kernel", kernel, flag, target, "--emit", "schedule"]));
             assert.equal(selected.pyc, data.pyc, "A tile preview changed the module");
             plans++;
           }

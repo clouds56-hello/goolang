@@ -41,6 +41,32 @@ impl Tree<'_> {
     }
   }
 
+  // The tile checker validates the device syntax before the host checker
+  // sees a launcher. Preserve those source nodes and their real spans here.
+  pub(super) fn tile_kernel(&mut self, kernel: &crate::tilelang::Kernel, span: Span) -> Node {
+    self.tile = true;
+    let mut node = self.node("TileKernel", span, None);
+    for (key, item) in kernel.sources() {
+      let ItemKind::Function { body, .. } = &item.kind else {
+        unreachable!()
+      };
+      let mut variant = self.node("TileVariant", item.name.span, Some(key.into()));
+      for (name, default) in &item.tile().unwrap().parameters {
+        let label = match default {
+          Some(n) => format!("{} = {n}", name.value),
+          None => name.value.clone(),
+        };
+        let mut constant = self.node("TileConst", name.span, Some(label));
+        constant.ty = Some("i32".into());
+        variant.children.push(constant);
+      }
+      variant.children.push(self.block(body));
+      node.children.push(variant);
+    }
+    self.tile = false;
+    node
+  }
+
   pub(super) fn block(&mut self, block: &Block) -> Node {
     let mut node = self.node("Block", block.span, None);
     node.ty = self.facts.blocks.get(&std::ptr::from_ref(block)).cloned();
@@ -152,11 +178,19 @@ impl Tree<'_> {
     let (kind, label) = match &expr.value {
       E::Macro(_) | E::Capture(_) => unreachable!("checked syntax has no unexpanded expressions"),
       E::Bool(_) | E::Int(_) | E::Literal(_) | E::Str(_) => ("Literal", Some(self.text(expr.span))),
+      E::TilePlan(name) => ("TilePlan", Some(name.clone())),
       E::Interpolate(_) => ("Interpolate", None),
       E::Var(name) if name.value == SAFE_RECEIVER => ("Receiver", None),
+      E::Var(name) if self.tile && name.value.starts_with("tile::") => {
+        ("TileIntrinsic", Some(name.value.clone()))
+      }
       E::Var(name) => ("Name", Some(name.value.clone())),
       E::Variant(path, name) => (
-        "Variant",
+        if self.tile && path.name.value == "tile" {
+          "TileIntrinsic"
+        } else {
+          "Variant"
+        },
         Some(format!("{}::{}", path.name.value, name.value)),
       ),
       E::Record(path, ..) => ("Record", Some(path.name.value.clone())),

@@ -158,14 +158,14 @@ pub(super) fn union_input(
 
 pub(super) fn imports(
   out: &mut String,
-  paths: &BTreeSet<String>,
+  program: &Program,
   conversions: &mut Conversions,
   dictionaries: &BTreeSet<Ty>,
 ) -> Result<(), String> {
   out.push_str(include_str!("python.c"));
   conversions.prepare_dictionaries(out, dictionaries)?;
   out.push_str("static void py_imports(void) {\n");
-  for path in paths {
+  for path in program.python_imports.iter().flatten() {
     let full = escape(path.as_bytes());
     if path == crate::tilelang::CACHE {
       writeln!(
@@ -186,6 +186,24 @@ pub(super) fn imports(
     } else {
       writeln!(out, "  py_bind({full}, {full}, NULL);").unwrap();
     }
+  }
+  let plans = crate::tilelang::runtime_plans(program);
+  if !plans.is_empty() {
+    out.push_str("  PyObject *json = checked(PyImport_ImportModule(\"json\"));\n");
+    for (binding, data) in plans {
+      writeln!(
+        out,
+        "  {{
+    PyObject *plan = checked(PyObject_CallMethod(json, \"loads\", \"y\", {}));
+    if (PyDict_SetItemString(imports, {}, plan) < 0) py_error();
+    drop(plan);
+  }}",
+        escape(&data),
+        escape(binding.as_bytes())
+      )
+      .unwrap();
+    }
+    out.push_str("  drop(json);\n");
   }
   if !conversions.dictionaries.is_empty() {
     out.push_str("  load_dictionaries();\n");

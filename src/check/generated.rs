@@ -35,6 +35,7 @@ pub(super) struct Generated {
   bound_entries: BTreeMap<usize, usize>,
   methods: BTreeMap<usize, usize>,
   tile_functions: BTreeMap<(usize, Vec<Option<u32>>), usize>,
+  pub(super) tile_specializations: BTreeMap<String, crate::tilelang::Kernel>,
   // Recover a method signature when exposing its bound value to Python.
   pub(super) method_sources: BTreeMap<usize, usize>,
   prelude: BTreeMap<Adapter, usize>,
@@ -61,7 +62,8 @@ impl Builder<'_, '_> {
     let sig = &self.env.functions[id];
     let kernel = &self.env.tiles[&sig.name.value];
     let runtime = self.env.scopes.tile_runtime.expect("tile adapter");
-    let body = kernel.specialize(sig.source, runtime, sizes, span)?;
+    let (key_name, plan, body) = kernel.specialize(sig.source, runtime, sizes, span)?;
+    self.generated.tile_specializations.insert(key_name, plan);
     let mut b = Builder::new(self.env, self.generated, &[], Some(sig.result.clone()));
     b.bind_inputs(id, sig)?;
     let result = b.block(&body, Hint::returning(Some(&sig.result)), true)?;

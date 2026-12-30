@@ -699,6 +699,7 @@ impl Builder {
       Op::Bool(b) => self.literal(Literal::Bool(*b)),
       Op::Int(i) => self.int(i64::from(*i)),
       Op::Str(s) => self.text(s),
+      Op::TilePlan(key) => self.global(&crate::tilelang::plan_binding(key), false),
       Op::Scalar(v) => self.scalar(v),
       Op::Format(format, value) => self.format_field(*format, *value, dest),
       Op::Apply(p, a, b) => self.primitive(*p, *a, *b, dest),

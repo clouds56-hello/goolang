@@ -96,15 +96,22 @@ fn duplicate<const SIZE: i32>(x: Tensor) -> Tensor {
   calls with CUDA events on the current stream. Choose the lowest median
   time, retaining declaration order on ties. Surface errors and cache a
   winner only after validation and timing succeed.
-- Reuse the module's bounded specialization cache including the plan,
-  device, dtype, extents, alignment and, for physical grids, flags and
-  strides. Eviction may lead to new measurements. CPU and CANN use the
+- Use the resolved kernel name and canonical argument prefix as the
+  plan key. Trim a trailing argument only if every variant treats it
+  like omission. For example, `matmul::<_>` has its own plan when the
+  first size has a default. A function reference and a direct call
+  share that plan. Host instructions use the key to load the checked
+  object. The module's bounded JIT cache uses the same key together
+  with device, dtype, extents, alignment and, for physical grids, flags
+  and strides. Eviction may lead to new measurements. CPU and CANN use the
   first matching tuple. Fully fixed calls bypass timing everywhere. Standalone
   Wasm and native functions retain the existing tensor boundary rules.
 - `goo tile` reports declared defaults, the first matching configuration
   and any additional matches without profiling. `--const NAME=SIZE` fixes
   a size and `--const NAME=_` requests automatic selection. Set runtime
-  dimensions separately with `--dim`.
+  dimensions separately with `--dim`. The symbolic `--emit schedule`
+  view lists each matching configuration in order. It reports no
+  timing winner.
 
 ## Alternatives and costs
 

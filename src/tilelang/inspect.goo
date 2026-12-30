@@ -1,4 +1,5 @@
 // This entry point is linked only into the CLI inspection driver.
+use python::json;
 use python::sys;
 
 fn main() {

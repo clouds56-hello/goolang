@@ -89,7 +89,7 @@ macro_rules! input_visitor {
             }
           }
         },
-        Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) | Op::Scalar(_) => (),
+        Op::Unit | Op::Int(_) | Op::Bool(_) | Op::Str(_) | Op::TilePlan(_) | Op::Scalar(_) => (),
         Op::Sorted {
           items,
           keys,

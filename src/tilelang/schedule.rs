@@ -5,6 +5,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 mod expressions;
+mod listing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,6 +19,16 @@ enum Shape {
 pub(super) struct Layout {
   inputs: Vec<Shape>,
   output: Shape,
+}
+
+impl Layout {
+  pub(super) fn anchor(&self) -> usize {
+    self
+      .inputs
+      .iter()
+      .position(|s| *s == Shape::Matrix)
+      .expect("checked row input")
+  }
 }
 
 #[derive(Clone, Debug, Serialize)]

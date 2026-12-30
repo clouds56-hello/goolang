@@ -1,8 +1,138 @@
 //! Shape and flag bindings for inspecting the same plan without tensors.
 use super::*;
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet, fmt::Write};
+
+pub(super) fn threads(framework: Framework, count: u16) -> String {
+  match framework {
+    Framework::Cuda => format!("  threads {count}"),
+    Framework::Cpu | Framework::Cann => String::new(),
+  }
+}
+
+pub struct Selection<'a> {
+  kernel: &'a Kernel,
+  framework: Framework,
+  device: Option<Device>,
+  selected: &'static str,
+  implementation: Cow<'a, Variant>,
+}
+
+impl Selection<'_> {
+  pub fn source(&self) -> Span {
+    self.implementation.span
+  }
+
+  pub fn plan(&self) -> serde_json::Value {
+    let kernel = self.kernel;
+    serde_json::json!({
+      "name": kernel.name, "symbol": kernel.symbol, "framework": self.framework.name(),
+      "device": self.device.map(Device::name), "arch": self.device.map(Device::arch),
+      "selected": self.selected, "parameters": kernel.signature.parameters,
+      "const_parameters": kernel.signature.const_parameters,
+      "const_defaults": kernel.variants[self.selected].defaults(),
+      "result": kernel.signature.result, "layout": kernel.layout,
+      "implementation": self.implementation,
+    })
+  }
+
+  /// Symbolic Goo device instructions in execution order. Keep every
+  /// candidate visible. Only a live launch can choose a timing winner.
+  pub fn listing(&self) -> String {
+    let kernel = self.kernel;
+    let params = kernel
+      .signature
+      .parameters
+      .iter()
+      .map(|(name, ty)| {
+        let ty = match ty {
+          Input::Tensor => "Tensor",
+          Input::Float => "float",
+          Input::Bool => "bool",
+        };
+        format!("{name}: {ty}")
+      })
+      .collect::<Vec<_>>()
+      .join(", ");
+    let result = match kernel.signature.result {
+      Output::Tensor => "Tensor",
+      Output::Pair => "(Tensor, Tensor)",
+    };
+    let target = self.device.map_or(self.framework.name(), Device::name);
+    let mut out = format!(
+      "kernel @{}({params}) -> {result}\n  target {target}  variant {}\n",
+      kernel.name, self.selected
+    );
+    let choices = self.implementation.schedules().count();
+    for (i, (constants, schedule)) in self.implementation.schedules().enumerate() {
+      if choices > 1 {
+        writeln!(out, "\n  candidate {} of {choices}", i + 1).unwrap();
+      }
+      if !constants.is_empty() {
+        let sizes = kernel
+          .signature
+          .const_parameters
+          .iter()
+          .map(|name| format!("{name} = {}", constants[name]))
+          .collect::<Vec<_>>()
+          .join(", ");
+        writeln!(out, "  const {sizes}").unwrap();
+      }
+      match (&kernel.layout, schedule) {
+        (Layout::Rows(layout), Schedule::Rows(rows)) => {
+          rows.listing(&mut out, &kernel.signature, layout, self.framework)
+        }
+        (Layout::Blocks(_), Schedule::Blocks(blocks)) => blocks.listing(&mut out, self.framework),
+        _ => unreachable!("schedule matches its checked layout"),
+      }
+    }
+    out.pop();
+    out
+  }
+}
 
 impl Kernel {
+  pub(super) fn preview(
+    &self,
+    target: Framework,
+    device: Option<Device>,
+    constants: &Overrides,
+  ) -> std::result::Result<Selection<'_>, String> {
+    Options {
+      framework: Some(target),
+      device,
+    }
+    .validate()?;
+    let framework = target.name();
+    let selected = device
+      .map(Device::name)
+      .filter(|name| self.variants.contains_key(name))
+      .or_else(|| self.variants.contains_key(framework).then_some(framework))
+      .unwrap_or("default");
+    let variant = &self.variants[selected];
+    let implementation = if constants.is_empty() {
+      Cow::Borrowed(variant)
+    } else {
+      Cow::Owned(
+        variant
+          .specialize(
+            &self.signature,
+            &self.layout,
+            constants,
+            Span::default(),
+            Some(target),
+          )
+          .map_err(|e| e.message)?,
+      )
+    };
+    Ok(Selection {
+      kernel: self,
+      framework: target,
+      device,
+      selected,
+      implementation,
+    })
+  }
+
   pub fn specialize_preview(
     &self,
     plan: &mut serde_json::Value,

@@ -2,7 +2,7 @@
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use goolang::{
-  Package, Span, hir, python,
+  Package, Span, hir, ir, python,
   tilelang::{Device, Framework},
   wasm,
 };
@@ -47,7 +47,9 @@ struct Request {
 
 #[derive(Serialize)]
 struct TilePlan {
-  source: Option<Span>,
+  source: Span,
+  host: Option<usize>,
+  listing: String,
   json: String,
 }
 
@@ -97,14 +99,25 @@ fn compile_source(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Err(_) => (Framework::Cuda, Some(Device::parse(&target)?)),
   };
   let mut tile_plans = BTreeMap::new();
-  for (name, kernel) in &program.tiles {
-    let mut plan = kernel.select(framework, device)?;
+  let mut hosts = BTreeMap::new();
+  if !program.tiles.is_empty() {
+    for (index, function) in program.functions.iter().enumerate() {
+      for inst in &function.body {
+        if let ir::Inst::Set(_, ir::Op::TilePlan(key)) = inst {
+          hosts.insert(key, index);
+        }
+      }
+    }
+  }
+  for (name, kernel) in program.tiles.iter().chain(&program.tile_specializations) {
+    let selection = kernel.select(framework, device)?;
+    let mut plan = selection.plan();
     kernel.specialize_preview(&mut plan, None, None, &[], &[])?;
     plan["dtype"] = "float32".into();
     let preview = TilePlan {
-      source: plan["selected"]
-        .as_str()
-        .and_then(|key| kernel.variant_span(key)),
+      source: selection.source(),
+      host: hosts.get(name).copied(),
+      listing: selection.listing(),
       json: serde_json::to_string_pretty(&plan).unwrap(),
     };
     tile_plans.insert(name.clone(), preview);

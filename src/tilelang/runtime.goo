@@ -6,7 +6,6 @@ use python::importlib;
 use python::importlib::util;
 use python::torch::cuda;
 use python::torch::autograd::forward_ad;
-use python::json;
 use python::torch;
 use python::torch::Tensor;
 
@@ -453,10 +452,10 @@ fn tile_compile(
 }
 
 fn tile_run(
-  cache: PyObject, spec: str, plan: PyObject, x: Tensor, args: PyObject,
+  cache: PyObject, plan: PyObject, x: Tensor, args: PyObject,
   rows: int, width: int, dtype: str, aligned: bool,
 ) -> Tensor {
-  let key = py::tuple((spec, x.device, rows, width, dtype, aligned));
+  let key = py::tuple((plan["key"], x.device, rows, width, dtype, aligned));
   let mut entry = cache.get(key);
   if entry is None {
     entry = tile_compile(plan, x, rows, width, dtype, aligned, args);
@@ -479,13 +478,7 @@ fn tile_primal(value: Tensor, dual: bool) -> Tensor {
   } else { value }
 }
 
-fn tile_launch(cache: PyObject, spec: str, inputs: [Tensor], scalars: [float]) -> Tensor {
-  let mut plan = cache.get(spec);
-  if plan is None {
-    plan = json::loads(spec);
-    plan["tile"] = plan["layout"]["inputs"].index("matrix");
-    tile_cache(cache, py::str(spec), plan);
-  }
+fn tile_launch(cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float]) -> Tensor {
   let anchor = i32(plan["tile"]);
   let x = inputs[anchor];
   let location = x.device;
@@ -536,18 +529,18 @@ fn tile_launch(cache: PyObject, spec: str, inputs: [Tensor], scalars: [float]) -
   }
   args.extend(scalars);
   let result = if device == "cpu" {
-    tile_run(cache, spec, plan, x, args, rows, width, dtype, aligned)
+    tile_run(cache, plan, x, args, rows, width, dtype, aligned)
   } else {
     let accelerator = py::getattr(torch, device);
     let index = int(location.index);
     let stream = accelerator.current_stream(index);
     for value in inputs { value.record_stream(stream); }
     if int(accelerator.current_device()) == index {
-      tile_run(cache, spec, plan, x, args, rows, width, dtype, aligned)
+      tile_run(cache, plan, x, args, rows, width, dtype, aligned)
     } else {
       let mut out = py::object();
       with accelerator.device(index) {
-        out = tile_run(cache, spec, plan, x, args, rows, width, dtype, aligned);
+        out = tile_run(cache, plan, x, args, rows, width, dtype, aligned);
       }
       out$Tensor
     }

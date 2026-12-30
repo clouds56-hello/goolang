@@ -56,6 +56,19 @@ fn operations(ops: &Value) -> Vec<&str> {
     .collect()
 }
 
+fn tile_key(host: &Value) -> &str {
+  let ops = host["body"].as_array().unwrap();
+  assert!(ops.iter().all(|op| op["Set"][1].get("Str").is_none()));
+  let mut keys = ops
+    .iter()
+    .filter_map(|op| op["Set"][1]["TilePlan"].as_str());
+  let key = keys
+    .next()
+    .expect("generated host loads a checked tile plan");
+  assert!(keys.next().is_none());
+  key
+}
+
 fn preview(root: &Path, args: &[&str]) -> Value {
   let mut cmd = vec!["tile", "ops.goo"];
   cmd.extend_from_slice(args);
@@ -124,6 +137,97 @@ fn dispatch_is_order_independent_and_model_specific() {
 }
 
 #[test]
+fn inspection_keeps_the_kernel_source_and_loads_its_plan_by_name() {
+  let mut source = variants().join("\n");
+  source.push_str(
+    r#"
+pub fn message() -> str { "{\"name\":\"step\",\"variants\":{}}" }
+"#,
+  );
+  source.push_str(&variant("", "", 1).replace("pub fn step", "fn unused"));
+  let package = Package::single(&source);
+  let (ir, hir, mir) = package
+    .check_with_mir()
+    .map_err(|e| package.render(&e))
+    .unwrap();
+  let step = hir.functions.iter().find(|f| f.name == "step").unwrap();
+  assert_eq!(step.body.kind, "TileKernel");
+  assert_eq!(step.body.children.len(), 4);
+  for variant in &step.body.children {
+    assert_eq!(variant.kind, "TileVariant");
+    let key = variant.label.as_deref().unwrap();
+    assert_eq!(Some(variant.span), ir.tiles["step"].variant_span(key));
+    let block = variant.children.last().unwrap();
+    let launch = block.children.iter().find(|n| n.kind == "With").unwrap();
+    assert_eq!(launch.label.as_deref(), Some("row"));
+    let body = &source[launch.span.start..launch.span.end];
+    assert!(body.contains("tile::kernel(m"));
+    assert!(body.contains("tile::parallel(n)"));
+  }
+  let id = step.linked_function.unwrap();
+  let listing = mir.listing(id);
+  assert!(listing.contains("PyObject = tile.plan @step"), "{listing}");
+  assert!(listing.contains("call @std::tile_launch("));
+  assert!(!listing.contains("str = const"));
+  assert_eq!(
+    tile_key(&serde_json::to_value(&ir.functions[id]).unwrap()),
+    "step"
+  );
+  let message = ir.functions.iter().find(|f| f.name == "message").unwrap();
+  assert!(message.body.iter().any(|op| matches!(
+    op, goolang::ir::Inst::Set(_, goolang::ir::Op::Str(s))
+      if s == r#"{"name":"step","variants":{}}"#
+  )));
+  // The unlinked declaration is inspectable but creates no module data.
+  assert!(ir.tiles.contains_key("unused"));
+  let (bytes, functions) = python::inspect(&ir, python::Version::default()).unwrap();
+  assert!(
+    !bytes
+      .windows(b"$tile.unused".len())
+      .any(|w| w == b"$tile.unused")
+  );
+  let code = &functions.iter().find(|f| f.name == "step").unwrap().body;
+  assert!(
+    code
+      .lines()
+      .any(|line| line.contains("LOAD_GLOBAL") && line.contains("$tile.step"))
+  );
+  assert!(!code.contains("<str of") && !code.contains(" bytes>"));
+}
+
+#[test]
+fn schedule_output_is_device_code_in_checked_order_without_a_backend() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  write(root, "ops.goo", &variants().join("\n"));
+  let listing = |args: &[&str]| {
+    let mut cmd = vec!["tile", "ops.goo", "--emit", "schedule"];
+    cmd.extend_from_slice(args);
+    success(root, &cmd)
+  };
+  let b200 = listing(&["--device", "b200"]);
+  assert!(b200.starts_with("kernel @step(x: Tensor) -> Tensor"));
+  assert!(b200.contains("target b200  variant b200"));
+  assert!(b200.contains("threads 256"));
+  let mut remaining = b200.as_str();
+  for op in [
+    "parallel j in n",
+    "load x[row, j]",
+    "const 3.0",
+    "add %0, %1",
+    "store %2 -> @output[row, j]",
+  ] {
+    remaining = remaining
+      .split_once(op)
+      .unwrap_or_else(|| panic!("missing {op} in {remaining}"))
+      .1;
+  }
+  assert!(listing(&["--device", "a100"]).contains("threads 128"));
+  assert!(!listing(&["--framework", "cpu"]).contains("threads"));
+  assert!(!listing(&["--framework", "cann"]).contains("threads"));
+}
+
+#[test]
 fn two_modules_can_override_the_same_name_independently() {
   let dir = tempdir().unwrap();
   let root = dir.path();
@@ -155,6 +259,8 @@ fn two_modules_can_override_the_same_name_independently() {
     // The generated call must stay direct even when an input shares
     // the name of the private adapter.
     let host = functions.iter().find(|f| f["name"] == name).unwrap();
+    assert_eq!(tile_key(host), name);
+    assert_eq!(ir["tiles"][name]["variants"]["cpu"], plan["implementation"]);
     assert!(
       host["body"]
         .as_array()

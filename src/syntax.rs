@@ -504,6 +504,8 @@ pub enum ExprKind {
   Literal(goo_runtime::Scalar),
   Bool(bool),
   Str(String),
+  /// Compiler-generated reference to a checked kernel or one of its specializations.
+  TilePlan(String),
   Interpolate(Vec<FormatPart>),
   Var(Ident),
   Variant(Box<TypePath>, Ident),
@@ -688,6 +690,7 @@ impl ExprKind {
       | E::Int(_)
       | E::Bool(_)
       | E::Str(_)
+      | E::TilePlan(_)
       | E::Variant(..)
       | E::Var(_)
       | E::Block(_)

@@ -13,8 +13,10 @@ use std::{
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Emit {
-  /// Show the selected Goo operations. Works without Python or TileLang.
+  /// Show the selected Goo operations as JSON. Works without Python or TileLang.
   Plan,
+  /// List the symbolic device instructions in execution order.
+  Schedule,
   /// Build a real TileLang PrimFunc and print its TIR.
   Tir,
   /// Lower the PrimFunc to backend source without launching a kernel.
@@ -75,9 +77,14 @@ impl Inspect {
         .join(", ");
       return Err(format!("select a kernel with --kernel from {names}"));
     };
-    let mut plan = kernel.select_with_constants(self.framework, self.device, &self.constants)?;
+    let selection = kernel.select_with_constants(self.framework, self.device, &self.constants)?;
+    let mut plan = selection.plan();
     kernel.specialize_preview(&mut plan, self.rows, self.width, &self.dim, &self.flag)?;
     plan["dtype"] = self.dtype.into();
+    if matches!(self.emit, Emit::Schedule) {
+      println!("{}", selection.listing());
+      return Ok(());
+    }
     if matches!(self.emit, Emit::Plan) {
       println!("{}", serde_json::to_string_pretty(&plan).unwrap());
       return Ok(());

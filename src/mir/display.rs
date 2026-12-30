@@ -174,10 +174,12 @@ impl Program {
   fn operation(&self, op: &Operation) -> String {
     let mnemonic = match op {
       Operation::Eval(Op::Call(id, args)) => {
-        return format!("call @{}({})", self.functions[*id].name, operands(args));
+        let name = self.functions[*id].name.trim_start_matches('@');
+        return format!("call @{name}({})", operands(args));
       }
       Operation::Eval(Op::Closure(id, args)) => {
-        return format!("closure @{}({})", self.functions[*id].name, operands(args));
+        let name = self.functions[*id].name.trim_start_matches('@');
+        return format!("closure @{name}({})", operands(args));
       }
       Operation::Eval(Op::Invoke(f, args)) => {
         return format!("call_indirect %{f}({})", operands(args));
@@ -248,6 +250,7 @@ fn mnemonic(op: &Op) -> String {
     Int(n) => format!("const {n}"),
     Bool(b) => format!("const {b}"),
     Str(s) => format!("const {s:?}"),
+    TilePlan(name) => format!("tile.plan @{name}"),
     Scalar(goo_runtime::Scalar::Int(n)) => format!("const {n}"),
     Scalar(s) => format!("const {s:?}"),
     Apply(op, ..) => opcode(op.op),

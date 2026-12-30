@@ -536,10 +536,7 @@ pub(super) fn source(program: &Program, mode: Mode<'_>) -> Result<String, String
   let (start, finish) = if hosted {
     python::imports(
       &mut out,
-      program
-        .python_imports
-        .as_ref()
-        .unwrap_or(&Default::default()),
+      program,
       &mut conversions,
       &crate::python::dictionaries::types(program, python_source),
     )?;

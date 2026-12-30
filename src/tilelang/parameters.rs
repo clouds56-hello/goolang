@@ -80,8 +80,8 @@ impl Declaration {
   }
 }
 
-// Only the selected schedules are emitted. Keep every checked choice
-// available to the compiler for callers that reopen a default with `_`.
+// Keep the expanded source for HIR and the choices for callers that reopen
+// defaults with `_`. Neither the AST nor unused choices enter the payload.
 #[derive(Debug)]
 struct Template {
   item: Item,
@@ -93,7 +93,7 @@ pub(super) struct Variant {
   #[serde(skip)]
   pub span: Span,
   #[serde(skip)]
-  template: Option<Arc<Template>>,
+  template: Arc<Template>,
   #[serde(flatten)]
   base: Configuration,
   #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -164,7 +164,13 @@ impl Configuration {
 }
 
 impl Variant {
-  pub fn check(item: &Item, signature: &Signature) -> Result<(Layout, Self)> {
+  pub(super) fn schedules(&self) -> impl Iterator<Item = (&Constants, &Schedule)> {
+    std::iter::once(&self.base)
+      .chain(&self.candidates)
+      .map(|config| (&config.constants, &config.schedule))
+  }
+
+  pub fn check(item: Item, signature: &Signature) -> Result<(Layout, Self)> {
     let declaration = item.tile().unwrap();
     let names = &signature.const_parameters;
     let default = declaration.validate_choices()?;
@@ -175,14 +181,17 @@ impl Variant {
     // Check all choices, including those reached only through an explicit `_`.
     let target = (!declaration.candidates.is_empty()).then_some(Framework::Cuda);
     let bind = |values: &[u32]| names.iter().cloned().zip(values.iter().copied()).collect();
-    let (layout, base) = Configuration::check(item, signature, bind(first), target)?;
+    let (layout, base) = Configuration::check(&item, signature, bind(first), target)?;
     let span = item.name.span;
     if names.is_empty() {
       return Ok((
         layout,
         Self {
           span,
-          template: None,
+          template: Arc::new(Template {
+            item,
+            choices: vec![],
+          }),
           base,
           candidates: vec![],
         },
@@ -191,7 +200,7 @@ impl Variant {
     let mut choices = vec![base];
     for args in tuples {
       choices.push(Configuration::alternative(
-        item,
+        &item,
         signature,
         &layout,
         bind(&args.value),
@@ -200,16 +209,11 @@ impl Variant {
       )?);
     }
     let defaults = declaration.bindings(&Overrides::new());
-    let template = Arc::new(Template {
-      item: item.clone(),
-      choices,
-    });
-    let mut ordinary = Self::matching(&template, &defaults, span)?;
-    ordinary.template = Some(template);
-    Ok((layout, ordinary))
+    let template = Arc::new(Template { item, choices });
+    Ok((layout, Self::matching(&template, &defaults, span)?))
   }
 
-  fn matching(template: &Template, bindings: &Constants, span: Span) -> Result<Self> {
+  fn matching(template: &Arc<Template>, bindings: &Constants, span: Span) -> Result<Self> {
     let mut matches = template.choices.iter().filter(|config| {
       bindings
         .iter()
@@ -230,7 +234,7 @@ impl Variant {
     };
     Ok(Self {
       span: template.item.name.span,
-      template: None,
+      template: Arc::clone(template),
       base: base.clone(),
       candidates: matches.cloned().collect(),
     })
@@ -238,21 +242,15 @@ impl Variant {
 
   pub(super) fn defaults(&self) -> BTreeMap<&str, Option<u32>> {
     self
-      .template
+      .declaration()
+      .parameters
       .iter()
-      .flat_map(|template| &template.item.tile().unwrap().parameters)
       .map(|(name, default)| (name.value.as_str(), *default))
       .collect()
   }
 
   fn declaration(&self) -> &Declaration {
-    self
-      .template
-      .as_ref()
-      .expect("parameterized kernel")
-      .item
-      .tile()
-      .unwrap()
+    self.template.item.tile().unwrap()
   }
 
   pub(super) fn specialize(
@@ -263,7 +261,7 @@ impl Variant {
     span: Span,
     target: Option<Framework>,
   ) -> Result<Self> {
-    let template = self.template.as_ref().expect("parameterized kernel");
+    let template = &self.template;
     let constants = self.declaration().bindings(values);
     if constants.len() < signature.const_parameters.len() {
       return Self::matching(template, &constants, span);
@@ -280,7 +278,7 @@ impl Variant {
     };
     Ok(Self {
       span: self.span,
-      template: None,
+      template: Arc::clone(template),
       base,
       candidates: vec![],
     })
@@ -288,6 +286,13 @@ impl Variant {
 }
 
 impl Kernel {
+  pub(crate) fn sources(&self) -> impl Iterator<Item = (&'static str, &Item)> {
+    self
+      .variants
+      .iter()
+      .map(|(&target, v)| (target, &v.template.item))
+  }
+
   fn with_arguments(&self, values: &Overrides, span: Span) -> Result<Self> {
     let mut variants = BTreeMap::new();
     for (key, variant) in &self.variants {
@@ -355,7 +360,7 @@ impl Kernel {
     runtime: Span,
     values: &[Option<u32>],
     span: Span,
-  ) -> Result<Block> {
+  ) -> Result<(String, Self, Block)> {
     let constants = self
       .signature
       .const_parameters
@@ -367,7 +372,14 @@ impl Kernel {
     let ItemKind::Function { params, body, .. } = &source.kind else {
       unreachable!()
     };
-    host_body(params, &plan, runtime, body.span)
+    let args = values
+      .iter()
+      .map(|v| v.map_or_else(|| "_".to_owned(), |n| n.to_string()))
+      .collect::<Vec<_>>()
+      .join(", ");
+    let key = format!("{}::<{args}>", self.name);
+    let host = host_body(params, &plan, &key, runtime, body.span)?;
+    Ok((key, plan, host))
   }
 
   /// A preview can pin any named subset, even when earlier parameters
@@ -377,7 +389,7 @@ impl Kernel {
     framework: Framework,
     device: Option<Device>,
     constants: &[String],
-  ) -> std::result::Result<serde_json::Value, String> {
+  ) -> std::result::Result<Selection<'_>, String> {
     if constants.is_empty() {
       return self.select(framework, device);
     }

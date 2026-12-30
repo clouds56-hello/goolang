@@ -174,6 +174,13 @@ fn emit_module(
       module.import_python("functools.partial");
     }
   }
+  for (binding, data) in crate::tilelang::runtime_plans(program) {
+    module.require_import("json.loads");
+    module.callable(|m| m.load_name("$python.json.loads"));
+    module.literal(Literal::Bytes(data));
+    module.asm.op(Call, 1);
+    module.store_name(&binding);
+  }
   module.define("$write", emit::write_function(version)?);
   module.link_dictionaries(&dictionaries::types(program, python_source))?;
 
