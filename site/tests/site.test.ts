@@ -96,6 +96,8 @@ test("published project guides and RFCs lead to current examples", async () => {
   expect(await read("docs/roadmap")).toContain('href="../../docs/torch_layers/"');
   expect(await read("docs/targets")).toContain('href="../../docs/mixed_pipeline/"');
   expect(await read("docs/targets")).toContain("from=docs/targets/&amp;block=");
+  expect(await read("rfcs/0320")).toContain('href="../../playground/?example=torch_autograd"');
+  expect(await read("docs/torch_layers")).toContain('href="../../playground/?example=torch_autograd"');
   expect(await read("rfcs/0319")).toContain('href="../../playground/?example=tile_matmul"');
   expect(await read("rfcs/0318")).toContain('href="../../playground/?example=torch_layers"');
   expect(await read("rfcs/0317")).toContain('href="../../playground/?example=flash_attention"');

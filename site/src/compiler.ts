@@ -63,6 +63,11 @@ export interface Artifacts {
     constants: Record<string, unknown>;
     type_requirements?: TypeRequirements[];
     python_imports?: string[];
+    python_classes?: Record<string, {
+      name: string;
+      base: string;
+      methods: Record<string, { function: number; is_static: boolean; decorators?: string[] }>;
+    }>;
   };
   bytecode: { name: string; bytes: number; body: string }[];
   wasm: string | null;

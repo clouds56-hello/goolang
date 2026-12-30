@@ -57,6 +57,18 @@ assert layer.gain.grad is not None
 optimizer.step()
 print(loss.item())`,
   }, { path: "torch_layers/src/layers.goo", focus: "Projection::forward" }],
+  ["torch_autograd", "Write a custom backward pass", "Python", "Save the input to a Goo square function. Follow the gradient through Square::backward when PyTorch runs autograd.", "python/#write-a-custom-backward-pass", {
+    packages: "PyTorch",
+    code: `import torch
+from torch_autograd import square
+
+x = torch.tensor(3.0, requires_grad=True)
+y = square(x)
+y.backward()
+assert y.item() == 9.0
+assert x.grad.item() == 6.0
+print(x.grad.item())`,
+  }, { path: "torch_layers/src/autograd.goo", focus: "Square::backward" }],
   ["rms_norm", "RMSNorm with TileLang", "Kernels", "Compare the default CUDA schedule with the B200 and CANN overrides. Watch the thread count and the reduction change.", "tilelang/#override-a-target", {
     packages: "PyTorch and TileLang",
     code: `import torch

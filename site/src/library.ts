@@ -36,7 +36,7 @@ const sections: { id: string; title: string; guides: Guide[] }[] = [
     ["roadmap", "Roadmap", "Explore priorities for Python migration and training."],
   ] },
   { id: "projects", title: "Example projects", guides: [
-    ["torch_layers", "A PyTorch layer", "Train a Goo subclass of nn.Module and import it from Python.", "examples/torch_layers"],
+    ["torch_layers", "A PyTorch layer", "Train an nn.Module and write a custom autograd function in Goo.", "examples/torch_layers"],
     ["mixed_pipeline", "A mixed classifier", "Combine CPython, native functions, TileLang and Wasm in one file.", "examples/mixed_pipeline"],
     ["transformer_kernels", "Transformer kernels", "Follow matrix multiplication, DeepSeek operations and FlashAttention through training.", "examples/transformer_kernels"],
     ["byte_lm", "A byte-level language model", "Prepare training data, swap in Goo attention and check a complete step against PyTorch.", "workloads/byte_lm"],
@@ -233,13 +233,14 @@ const related: Record<string, string[]> = {
   "0317": ["flash_attention"],
   "0318": ["torch_layers"],
   "0319": ["tile_matmul", "rms_norm"],
+  "0320": ["torch_autograd"],
   numpy: ["array_dispatch", "numpy_polars"],
   polars: ["numpy_polars", "batch_fit"],
   tilelang: ["rms_norm", "tile_matmul", "flash_attention"],
   targets: ["mixed_pipeline"],
-  transformer_kernels: ["tile_matmul", "deepseek", "flash_attention"],
+  transformer_kernels: ["tile_matmul", "deepseek", "flash_attention", "torch_autograd"],
   byte_lm: ["flash_attention"],
-  torch_layers: ["torch_layers"],
+  torch_layers: ["torch_layers", "torch_autograd"],
   mixed_pipeline: ["mixed_pipeline"],
 };
 

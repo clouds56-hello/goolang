@@ -75,6 +75,19 @@ test("public Python functions support inspection without a Wasm runtime", () => 
   expect(data.pyc).toBeTruthy();
 });
 
+test("class bindings expose static methods and imported decorators in IR", async () => {
+  const file = new URL("../../examples/torch_layers/src/autograd.goo", import.meta.url);
+  const { ir } = checked(await Bun.file(file).text());
+  const cls = ir.python_classes!.Square;
+  const backward = cls.methods.backward.function;
+  expect(ir.functions[backward].name).toBe("Square::backward");
+  expect(instructions(ir, backward)).toContain("Python static method on Square · base torch.autograd.Function");
+  expect(instructions(ir, backward)).toContain("@torch.autograd.function.once_differentiable");
+  expect(instructions(ir, cls.methods.forward.function)).not.toContain("once_differentiable");
+  const instance = checked("use python::builtins::object; #[python(class)] pub type C: object { fn f(self) {} }");
+  expect(instructions(instance.ir, instance.ir.python_classes!.C.methods.f.function)).toContain("Python instance method on C");
+});
+
 test("tile plan chooses the source variant and keeps the full Python module", async () => {
   const file = new URL("../../examples/tile_ops/src/norm.goo", import.meta.url);
   const source = "// Mean square · ε\n" + await Bun.file(file).text();

@@ -539,7 +539,13 @@ async function testLibrary(page: Page) {
   await page.getByRole("button", { name: "Python", exact: true }).click();
   await page.fill("#query", "PyTorch");
   const visible = page.locator("#gallery article:visible");
-  assert.equal(await visible.count(), 2);
+  assert.equal(await visible.count(), 3);
+  await page.getByRole("link", { name: "Write a custom backward pass" }).click();
+  assert.match(await finish(page), /RESUME/);
+  assert.equal(await page.textContent("#function option:checked"), "Square::backward");
+  await page.click("#guide");
+  assert(page.url().endsWith("docs/python/#write-a-custom-backward-pass"));
+  await page.goto(root + "examples/?group=Python&q=PyTorch");
   await page.getByRole("link", { name: "Train a PyTorch layer" }).click();
   assert.match(await finish(page), /RESUME/);
   assert.equal(await page.textContent("#function option:checked"), "Projection::forward");
@@ -577,7 +583,7 @@ async function testLayout(page: Page) {
     for (const route of ["", "playground/", "playground/?example=ssa", "playground/?example=tensors", "playground/?example=add&tab=hir",
       "playground/?example=rms_norm&target=b200", "playground/?example=tile_matmul&tab=ir",
       "playground/?example=flash_attention&tab=hir", "playground/?example=mixed_pipeline",
-      "playground/?example=torch_layers", "examples/", "examples/?group=Packages", "docs/tilelang/",
+      "playground/?example=torch_layers", "playground/?example=torch_autograd", "rfcs/0320/", "examples/", "examples/?group=Packages", "docs/tilelang/",
       "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0319/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);

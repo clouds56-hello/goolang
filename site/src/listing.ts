@@ -145,13 +145,26 @@ function block(items: unknown[], indent: string, ir: Artifacts["ir"]): string {
   }).join("\n");
 }
 
+// The host applies decorators and binds methods when it builds the class.
+// Those operations do not appear in the function's own instruction stream.
+function pythonBinding(ir: Artifacts["ir"], index: number) {
+  for (const cls of Object.values(ir.python_classes ?? {})) {
+    const method = Object.values(cls.methods).find(member => member.function === index);
+    if (!method) continue;
+    const binding = method.is_static ? "static" : "instance";
+    const decorators = (method.decorators ?? []).map(path => `  // @${path}\n`).join("");
+    return `  // Python ${binding} method on ${cls.name} · base ${cls.base}\n${decorators}`;
+  }
+  return "";
+}
+
 export function instructions(ir: Artifacts["ir"], index: number) {
   const fn = ir.functions[index];
   const contract = ir.type_requirements?.find(item => item.function === index);
   const signature = contract?.signature ?? `fn ${fn.name}(${fn.params.map(value).join(", ")}) -> ${value(fn.result)}`;
   const results = fn.result_slots?.map(reg => "v" + reg).join(", ");
   return `${signature}
-  // ${fn.locals} locals${results ? " · Result slots " + results : ""}
+${pythonBinding(ir, index)}  // ${fn.locals} locals${results ? " · Result slots " + results : ""}
 ${block(fn.body, "  ", ir)}`;
 }
 
