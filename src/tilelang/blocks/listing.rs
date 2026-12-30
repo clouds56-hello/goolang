@@ -41,7 +41,15 @@ impl Schedule {
     let axes = self
       .grid
       .iter()
-      .map(|axis| format!("{} in {}", axis.index, axis.count()))
+      .map(|axis| {
+        let name = &axis.partition.index;
+        let count = axis.partition.count();
+        if axis.reverse {
+          format!("{name} in reverse({count})")
+        } else {
+          format!("{name} in {count}")
+        }
+      })
       .collect::<Vec<_>>()
       .join(", ");
     let threads = preview::threads(framework, self.threads);

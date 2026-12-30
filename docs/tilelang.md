@@ -181,9 +181,9 @@ pub fn matmul<
 
 Here `a.shape` and `b.shape` name physical axes. The shared name `k`
 requires equal inner sizes. A plain `tile::kernel(m)` with one
-two-axis `.shape` still uses the row view. A grid with multiple axes
-or a `tile::ceildiv` partition uses physical shapes, as do multiple
-shape bindings, other ranks, or explicit `tile::shape(a)`.
+two-axis `.shape` still uses the row view. Multiple grid axes, a `tile::ceildiv` partition
+or a `tile::reverse` extent select physical shapes. Multiple shape
+bindings, other ranks and explicit `tile::shape(a)` do too.
 
 1. Bind each input's one to four axes and allocate one or two outputs.
   Use `tile::shape::<f32>(x)` for an FP32 side input such as the
@@ -306,6 +306,18 @@ goo tile examples/transformer_kernels --kernel flash_fwd --dim m=47 --dim n=97 -
 The first 32 queries need three key tiles and the last 15 need four.
 Each iteration performs two matrix products. With `--flag causal` omitted,
 both query blocks visit all four tiles.
+
+#### Map the longest blocks first
+
+In causal attention, later queries see more keys. Map the last query
+tile to physical index zero with `tile::reverse(tile::ceildiv(m, BM))`.
+For three query tiles, `bq` takes values 2, 1 and 0 at physical
+indices 0, 1 and 2. Ordinary copies still start at `bq * BM`. A
+partial final tile stays partial and every output keeps one writer.
+
+`tile::reverse` accepts one grid dimension or partition. Blocks can
+still execute concurrently in any order. The mapping leaves the
+order of operations inside each block unchanged.
 
 #### Bound a pipeline
 

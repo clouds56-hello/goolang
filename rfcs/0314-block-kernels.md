@@ -77,7 +77,8 @@ DeepSeek, TileLang and FlashAttention implementations.
 
 - Retain the `#[kernel(tile)]` declaration, target selection and host
   types from [RFC 0313](0313-tilelang-kernels.md). A launch with
-  multiple axes or a `tile::ceildiv` partition uses physical axes.
+  multiple axes, a `tile::ceildiv` partition or a `tile::reverse`
+  extent uses physical axes.
   Multiple shape bindings, a tuple rank other than two, or explicit
   `tile::shape(tensor)` also select the physical view. A single
   `let (m, n) = x.shape;` on a plain one-axis grid preserves the
@@ -118,7 +119,8 @@ in `tile::gemm` is both read and written.
   a dimension or `tile::ceildiv(dimension, size)` with a constant
   size. A single index binds directly. For more axes destructure the
   grid as the first statement. CUDA's optional `threads` follows
-  RFC 0313.
+  RFC 0313. [RFC 0317](0317-pipeline-bounds.md) permits reversing a
+  grid extent without changing its partition.
 - Allocate one- or two-dimensional scratch at the beginning of the
   launch using `tile::alloc_shared` or `tile::alloc_fragment` with
   a list of constants or full named dimensions. Storage defaults to

@@ -18,6 +18,10 @@ fn pipeline_indices_and_intervals_have_distinct_roles() {
   let root = dir.path();
   write(root, "ops.goo", guide());
   let plan = preview(root, &["--dim", "rows=4"]);
+  let grid = &plan["implementation"]["grid"];
+  assert_eq!(grid[0]["reverse"], true);
+  assert_eq!(grid[0]["axis"], "rows");
+  assert!(grid[1].get("reverse").is_none());
   let ops = &plan["implementation"]["body"];
   assert_eq!(ops[1]["value"]["index"], true);
   let window = &ops[2];
@@ -29,6 +33,50 @@ fn pipeline_indices_and_intervals_have_distinct_roles() {
   assert_eq!(window["body"][0]["args"][0]["offsets"][1], window["axis"]);
   assert_eq!(ops[3]["args"][1]["offsets"][1]["index"], "row");
   success(root, &["build", "ops.goo", "-o", "guide.pyc"]);
+}
+
+#[test]
+fn reversal_maps_blocks_without_changing_the_partition() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  let source = r#"
+#[kernel(tile)]
+pub fn copy_rows(x: Tensor) -> Tensor {
+  let (m, n) = x.shape;
+  let y = tile::empty_like(x);
+  with i = tile::kernel(tile::reverse(tile::ceildiv(m, 16))) {
+    let part = tile::alloc_shared([16, n]);
+    tile::copy(x[i * 16, 0], part);
+    tile::copy(part, y[i * 16, 0]);
+  }
+  y
+}
+"#;
+  write(root, "ops.goo", source);
+  let plan = preview(root, &["--dim", "m=33"]);
+  let listing = success(root, &["tile", "ops.goo", "--emit", "schedule"]);
+  assert!(
+    listing.contains("grid i in reverse(ceildiv(m, 16))"),
+    "{listing}"
+  );
+  let kernel = &plan["implementation"];
+  let partition = serde_json::json!({"index":"i", "axis":"m", "step":16});
+  assert_eq!(kernel["grid"][0]["reverse"], true);
+  assert_eq!(kernel["grid"][0]["step"], 16);
+  for (op, arg) in [(0, 0), (1, 1)] {
+    assert_eq!(kernel["body"][op]["args"][arg]["offsets"][0], partition);
+  }
+  rejected(&source.replace("y[i * 16", "y[i * 8"), "partition of");
+  for args in ["", "rows, rows", "rows, step: 2", "tile::reverse(rows)"] {
+    rejected(
+      &guide().replace("tile::reverse(rows)", &format!("tile::reverse({args})")),
+      "tile::reverse(count)",
+    );
+  }
+  rejected(
+    &guide().replace("pipelined(rows,", "pipelined(tile::reverse(rows),"),
+    "on a grid axis",
+  );
 }
 
 #[test]

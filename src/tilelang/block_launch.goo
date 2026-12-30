@@ -120,8 +120,10 @@ fn block_ir(
         }
       }
       for i in 0..i32(py::len(counts)) {
-        let name = variant["grid"][i]["index"];
-        values[name] = b.bind_immutable(tile_name(name), coords[i]);
+        let axis = variant["grid"][i];
+        let name = axis["index"];
+        let pos = if bool(axis.get("reverse", false)) { counts[i] - 1 - coords[i] } else { coords[i] };
+        values[name] = b.bind_immutable(tile_name(name), pos);
       }
       if !workspace {
         for buf in scratch {

@@ -26,7 +26,7 @@ use python::torch::Tensor;
 pub fn neighbor_sum(x: Tensor, empty: bool) -> Tensor {
   let (batch, rows, width) = x.shape;
   let out = tile::empty_like(x);
-  with grid = tile::kernel(rows, batch, threads: 32) {
+  with grid = tile::kernel(tile::reverse(rows), batch, threads: 32) {
     let (row, b) = grid;
     let part = tile::alloc_shared([width]);
     let total = tile::alloc_fragment::<f32>([width]);
@@ -58,8 +58,21 @@ tiles of `BN` elements. Use `end: tile::ceildiv(limit, BN)` to include
 the tile containing the last element below `limit`. An expression
 such as `end: limit / BN` fails because division produces a float.
 
+The launch maps physical block zero to the last logical row. The
+neighborhood calculation and copies use that row throughout. With
+`tile::reverse(tile::ceildiv(m, BM))` the first physical block handles
+the last query tile, even when that tile has fewer than `BM` rows.
+The compiler rejects `tile::pipelined(tile::reverse(rows))`. Reordering
+the accumulation inside a block could change its result.
+
 ## Rules
 
+- A physical grid extent may have one `tile::reverse(count)` wrapper.
+  Its only argument is a dimension or a `tile::ceildiv` partition.
+  Bind the logical index as `count - 1 - physical_index`. This bijection
+  preserves the partition, launch size, bounds and one-writer check.
+  Every use sees the same logical index on CUDA, CPU and CANN. This
+  specifies no ordering or synchronization between blocks.
 - `tile::pipelined(count, start: lo, end: hi, stages: depth)` accepts
   each named argument at most once and in any order. The physical
   partition still comes from `count`, a tensor dimension or its
@@ -118,9 +131,16 @@ optimizer steps with PyTorch attention.
 
 ## Open questions
 
-Should block scheduling account for unequal trip counts across the grid?
+Should the compiler suggest which grids would benefit from reversal?
 
 ## Decision and evidence
+
+The December 31 revision adds explicit grid reversal for unequal
+trip counts. Later queries visit more keys. Assigning those queries
+to smaller block indices reduced the tail of the forward and dQ
+sweeps on an RTX 3080 Ti. The key sweep already starts with the
+longest interval. An explicit mapping keeps the compiler independent
+of the mask and avoids arbitrary arithmetic at transfer origins.
 
 The design keeps the attention rule in the kernel. Every physical
 pipeline can use the same interval checks. The [forward](../examples/transformer_kernels/src/flash.goo)

@@ -103,7 +103,7 @@ impl<'a> Launch<'a> {
   }
 
   pub fn tiled(&self) -> bool {
-    if self.grid.len() > 1 || matches!(intrinsic(&self.grid[0]), Some(("ceildiv", _))) {
+    if self.grid.len() > 1 || matches!(intrinsic(&self.grid[0]), Some(("ceildiv" | "reverse", _))) {
       return true;
     }
     // Only a single two-axis .shape binding denotes a flattened row

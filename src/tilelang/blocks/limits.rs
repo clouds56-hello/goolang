@@ -42,6 +42,7 @@ impl Schedule {
         return Err(issue.clone());
       }
       for axis in self.grid.iter().skip(1) {
+        let axis = &axis.partition;
         let blocks = dims[axis.axis.as_str()].div_ceil(axis.step);
         if blocks > 65535 {
           return Err(format!(

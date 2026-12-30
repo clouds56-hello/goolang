@@ -375,7 +375,12 @@ impl Checker {
       }
       offsets.push(Some(origin.clone()));
     }
-    if write && self.grid.iter().any(|axis| !seen.contains(&axis.index)) {
+    if write
+      && self
+        .grid
+        .iter()
+        .any(|axis| !seen.contains(&axis.partition.index))
+    {
       return Err(
         expr
           .span

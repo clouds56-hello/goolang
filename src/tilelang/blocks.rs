@@ -45,8 +45,16 @@ struct Alignment {
 }
 
 #[derive(Clone, Debug, Serialize)]
+struct GridAxis {
+  #[serde(flatten)]
+  partition: AxisCount,
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  reverse: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub(super) struct Schedule {
-  grid: Vec<AxisCount>,
+  grid: Vec<GridAxis>,
   threads: u16,
   alignment: BTreeMap<String, Alignment>,
   outputs: Vec<String>,
@@ -188,7 +196,7 @@ struct Checker {
   alignment: BTreeMap<String, Alignment>,
   names: BTreeMap<String, Binding>,
   memory: Memory,
-  grid: Vec<AxisCount>,
+  grid: Vec<GridAxis>,
 }
 
 fn ident(expr: &Expr) -> Result<&Ident> {
@@ -505,6 +513,13 @@ impl Checker {
   }
 
   fn block_index(&mut self, name: &Ident, expr: &Expr) -> Result<AxisCount> {
+    if matches!(intrinsic(expr), Some(("reverse", _))) {
+      return Err(
+        expr
+          .span
+          .error("use `tile::reverse(count)` only once on a grid axis"),
+      );
+    }
     let (axis, step) = if let Some(("ceildiv", call)) = intrinsic(expr) {
       let [axis, size] = call.positional else {
         return Err(expr.span.error("expected `tile::ceildiv(axis, size)`"));
@@ -565,8 +580,27 @@ impl Checker {
       return Err(launch.row.span.error("bind one index per grid axis"));
     }
     for (name, extent) in names.into_iter().zip(launch.grid) {
-      let index = self.block_index(name, extent)?;
-      self.grid.push(index);
+      // A reversed launch permutes whole blocks. All users of the bound
+      // index still see the original partition, including copy origins.
+      let (count, reverse) = if let Some(("reverse", call)) = intrinsic(extent) {
+        let error = || {
+          extent
+            .span
+            .error("expected `tile::reverse(count)` on a grid axis")
+        };
+        let [count] = call.positional else {
+          return Err(error());
+        };
+        if !plain(&call) {
+          return Err(error());
+        }
+        self.memory.facts.typed(extent.span, "i32");
+        (count, true)
+      } else {
+        (extent, false)
+      };
+      let partition = self.block_index(name, count)?;
+      self.grid.push(GridAxis { partition, reverse });
     }
     Ok(stmts)
   }
