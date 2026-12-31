@@ -526,6 +526,29 @@ and `b.shape` is `(4, 7)`, `matmul(a, b)` reports that `b.shape[0]`
 must be 7. TileLang handles the final mapping to hardware layouts and
 instructions. A valid schedule can still exceed a device's resources.
 
+### Optional CUDA launch helper
+
+For repeated calls from a `.pyc` module, install the PyO3 runtime in the
+same environment as PyTorch and restart the process.
+
+```sh
+python -m pip install ./python_runtime
+```
+
+The module binds the helper once at import. Goo still compiles and tunes
+the first call for each layout. On a warm call the helper checks the new
+tensors against that same cache, records their storage on the current
+CUDA stream and passes the current scalar values to the kernel. A changed
+shape, stride, storage dtype, alignment or compile-time flag can select
+a different entry. No tensor identities or stream handles are cached.
+
+Normal Goo dispatch handles other devices, tensor subclasses, forward-mode
+AD, noncurrent CUDA devices and installations without the helper. The native
+host uses that path too. The helper targets host overhead in eager calls.
+CUDA graph replay already avoids those calls.
+
+### Inspect generated code
+
 To see the generated TileLang IR, use the Python environment above.
 
 ```sh

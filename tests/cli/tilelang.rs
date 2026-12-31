@@ -585,7 +585,24 @@ fn example_builds_without_running_the_backend() {
   assert_eq!(choices["b200"]["threads"], 256);
   assert!(choices["cann"].is_object());
   success(root, &["build", SAMPLE, "--out-dir", "out"]);
-  assert!(root.join("out/tile_ops.pyc").exists());
+  let run = Command::new(python::interpreter())
+    .current_dir(root)
+    .args([
+      "-I",
+      "-S",
+      concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/tile_runtime.py"
+      ),
+      "out/tile_ops.pyc",
+    ])
+    .output()
+    .unwrap();
+  assert!(
+    run.status.success(),
+    "{}",
+    String::from_utf8_lossy(&run.stderr)
+  );
   success(root, &["build", SAMPLE, "-t", "pyi", "--out-dir", "out"]);
   let pyi = fs::read_to_string(root.join("out/tile_ops.pyi")).unwrap();
   assert_eq!(pyi.matches("def rms_norm(").count(), 1);

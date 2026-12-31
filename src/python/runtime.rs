@@ -25,7 +25,11 @@ impl Builder {
   pub(super) fn link_runtime(&mut self, program: &Program) -> Result<()> {
     let mut add = false;
     program.visit_ops(|op| add |= matches!(op, Op::Binary(Binary::Add, ..)));
-    if !add {
+    let tiles = program
+      .python_imports
+      .as_ref()
+      .is_some_and(|imports| imports.contains(crate::tilelang::CACHE));
+    if !add && !tiles {
       return Ok(());
     }
     let exports = program
@@ -42,12 +46,20 @@ impl Builder {
     self.asm.protect(Some(failed), 0);
     self.asm.op(ImportName, module);
     self.asm.protect(None, 0);
-    self.attr("add_i32");
-    if exports {
-      self.asm.op(Copy, 1);
-      self.store_name(CHECKED_ADD);
+    if tiles {
+      if add {
+        self.asm.op(Copy, 1);
+      }
+      self.store_name("$tile_runtime");
     }
-    self.store_name(ADD);
+    if add {
+      self.attr("add_i32");
+      if exports {
+        self.asm.op(Copy, 1);
+        self.store_name(CHECKED_ADD);
+      }
+      self.store_name(ADD);
+    }
     self.asm.jump(JumpForward, ready);
 
     // A missing dependency *inside* an installed extension is an error.
@@ -64,7 +76,13 @@ impl Builder {
     self.asm.op(PopTop, 0);
     self.asm.op(PopTop, 0);
 
-    self.define(ADD, self.fallback_add()?);
+    if tiles {
+      self.literal(Literal::None);
+      self.store_name("$tile_runtime");
+    }
+    if add {
+      self.define(ADD, self.fallback_add()?);
+    }
     if exports {
       let mut entry = Builder::new(self.asm.version, CHECKED_ADD, 2, 2, false);
       for arg in 0..2 {

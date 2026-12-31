@@ -184,7 +184,7 @@ fn optional_i32_runtime_preserves_the_python_boundary() {
 }
 
 #[test]
-fn only_live_word_addition_links_the_optional_python_runtime() {
+fn unused_word_addition_does_not_link_the_optional_python_runtime() {
   let pkg = Package::single(
     r#"
       pub fn dynamic(x, y) { x + y }

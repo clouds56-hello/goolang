@@ -250,12 +250,16 @@ fn block_dimensions(plan: PyObject, shapes: PyObject, strides: PyObject) -> (PyO
 }
 
 fn block_apply(
-  cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float], flags: [bool],
+  state: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float], flags: [bool],
 ) -> PyObject {
+  let mut cache = state;
+  if "launch" in state {
+    cache = state["entries"];
+    let hit = state["launch"](torch, forward_ad, cache, plan, inputs, scalars, flags);
+    if hit is not None { return block_outputs(plan, hit, false); }
+  }
   let tensors = plan["layout"]["tensors"];
-  let mut anchor = 0;
-  while bool(tensors[anchor]["f32"]) { anchor = anchor + 1; }
-  let x = inputs[anchor];
+  let x = inputs[i32(plan["anchor"])];
   let location = x.device;
   let device = str(location.type);
   tile_require(device == "cpu" || device == "cuda" || device == "npu", "expected a CPU, CUDA or NPU tensor");
@@ -310,6 +314,10 @@ fn block_apply(
       result
     }
   };
+  block_outputs(plan, raw, bits)
+}
+
+fn block_outputs(plan: PyObject, raw: PyObject, bits: bool) -> PyObject {
   let outputs = plan["layout"]["outputs"];
   if str(plan["result"]) == "pair" {
     if !bits && "permute" not in outputs[0] && "permute" not in outputs[1] { return raw; }

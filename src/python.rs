@@ -535,7 +535,16 @@ impl Builder {
 
   fn import_python(&mut self, path: &str) {
     if path == crate::tilelang::CACHE {
-      self.asm.op(BuildMap, 0);
+      // An absent or older runtime uses the ordinary Goo cache. A newer
+      // runtime can supply a versioned warm-launch adapter for this module.
+      self.callable(|m| {
+        m.callable(|m| m.load_name("$getattr"));
+        m.load_name("$tile_runtime");
+        m.text("tile_cache_v1");
+        m.load_name("$dict");
+        m.asm.op(Call, 3);
+      });
+      self.asm.op(Call, 0);
       self.store_name(&format!("$python.{path}"));
       return;
     }

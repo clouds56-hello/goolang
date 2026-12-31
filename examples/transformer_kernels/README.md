@@ -232,6 +232,31 @@ validating tensors and launching kernels. Replaying the full update
 removes that repeated work. A captured graph requires stable tensor
 shapes and storage.
 
+### Eager calls through PyO3
+
+The [optional launch helper](../../docs/tilelang.md#optional-cuda-launch-helper)
+reuses the same verified specializations as the Goo adapter. We measured
+wall time on the RTX 3080 Ti with BF16 inputs, CPython 3.14, PyTorch 2.15.0
+and TileLang 0.1.16. Each cell is the median in microseconds over 16
+batches of 384 warm calls. We rotated the order, pinned the calling
+thread, and synchronized before and after each batch.
+
+| Operation | Goo at `8a0a181` | Same new bytecode without helper | With helper | PyTorch |
+| --- | ---: | ---: | ---: | ---: |
+| RMSNorm, 2048 × 128 | 27.7 | 28.8 | 23.7 | 7.4 |
+| SwiGLU, 2048 × 128 | 38.5 | 37.5 | 31.0 | 13.5 |
+| Causal attention forward | 95.3 | 94.9 | 83.9 | 21.4 |
+| Causal forward and gradients | 292.6 | 293.6 | 262.5 | 105.2 |
+
+Attention used four sequences of 512 tokens with four heads of width 32
+and views of one packed QKV allocation. PyTorch used `rms_norm`,
+`silu(gate) * up` and SDPA. The helper saved about 11% on the combined
+attention call. In six paired 64-update Byte LM runs at 4 × 512, the
+median step fell from 8.08 to 7.76 ms, with overlapping ranges. At
+1 × 2048 and 1 × 8192 the median difference was below 1%. The shared
+host was busy. These results establish a reduction in launch overhead
+but leave the end-to-end gain uncertain.
+
 ### Numerical agreement
 
 We checked the output, natural log-sum-exp and gradients against an

@@ -94,8 +94,7 @@ pub(crate) fn runtime_plans(program: &crate::ir::Program) -> BTreeMap<String, Ve
   #[derive(Serialize)]
   struct Data<'a> {
     key: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tile: Option<usize>,
+    anchor: usize,
     #[serde(flatten)]
     kernel: &'a Kernel,
   }
@@ -110,11 +109,22 @@ pub(crate) fn runtime_plans(program: &crate::ir::Program) -> BTreeMap<String, Ve
           .tiles
           .get(key)
           .unwrap_or_else(|| &program.tile_specializations[key]);
-        let tile = match &kernel.layout {
-          Layout::Rows(rows) => Some(rows.anchor()),
-          Layout::Blocks(_) => None,
+        // The input that determines device and storage dtype is fixed
+        // by the checked signature, even with leading fp32 auxiliaries.
+        let anchor = match &kernel.layout {
+          Layout::Rows(rows) => rows.anchor(),
+          Layout::Blocks(blocks) => blocks
+            .tensors
+            .iter()
+            .position(|input| !input.f32)
+            .expect("checked primary tile input"),
         };
-        serde_json::to_vec(&Data { key, tile, kernel }).expect("checked tile plan")
+        serde_json::to_vec(&Data {
+          key,
+          anchor,
+          kernel,
+        })
+        .expect("checked tile plan")
       });
     }
   });

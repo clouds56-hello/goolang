@@ -209,6 +209,14 @@ results across implementations.
   identities do not. Use the input device and its current stream. Keep
   input storage alive on that stream. Compilation and launch errors
   propagate. No implicit host transfer or alternate-device retry occurs.
+6. A CPython module can use the [optional PyO3 helper](../python_runtime/src/tile.rs)
+  on cache hits for ordinary CUDA tensors on the current device. The plan
+  names the input that determines the primary dtype. The helper checks the
+  live arguments and looks up the same bounded cache. A miss hands control
+  to Goo before launching. Only Goo compiles, tunes or inserts an entry.
+  A launch error is final. No retry can run a kernel twice. The private
+  `tile_cache_v1` entry point versions the shared key and entry formats.
+  A missing helper leaves both row and block calls on the Goo path.
 
 ## Alternatives and costs
 

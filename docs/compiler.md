@@ -148,7 +148,14 @@ GOO_TEST_PYTHON_RUNTIME="$PWD/target/python_host" cargo test --locked --test pyt
 
 The same `abi3` wheel works on the supported GIL-enabled CPython versions
 on the same platform. See [wrapping addition](python.md#accelerate-wrapping-addition)
-for the lookup rules.
+and [CUDA launch caching](tilelang.md#optional-cuda-launch-helper) for the
+lookup rules. With PyTorch, TileLang and a CUDA device, exercise both a
+warm launch and the cases that must return to the Goo adapter.
+
+```sh
+GOO_DEVICE=cuda GOO_TEST_PYTHON_RUNTIME="$PWD/target/python_host" \
+  cargo test --locked --test cli -- tilelang::blocks::run_transformer_kernels --ignored
+```
 
 ### Check Python wheels
 

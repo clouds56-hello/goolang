@@ -1,5 +1,6 @@
 """Compare the compiled Goo package with independent PyTorch expressions."""
 import math
+import os
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -9,6 +10,9 @@ import torch.nn.functional as functional
 
 module = Path(sys.argv[1]).resolve()
 device = sys.argv[2]
+runtime = os.environ.get("GOO_TEST_PYTHON_RUNTIME")
+if runtime:
+  sys.path.insert(0, runtime)
 sys.path.insert(0, str(module.parent))
 
 import transformer_kernels as ops
@@ -76,6 +80,40 @@ def check_products(dtype, offset):
     (ops.swiglu(a, up), *ops.swiglu_bwd(a, up, g)), (expected, dg, du), strict=True
   ):
     torch.testing.assert_close(actual, reference.to(dtype), atol=0.001, rtol=0.01)
+
+  if dtype == torch.float32 and module.suffix == ".pyc":
+    check_warm_launch(a, up)
+
+
+def check_warm_launch(x, y):
+  state = vars(ops)["$python.$tile_cache"]
+  if runtime:
+    assert "launch" in state
+  if "launch" not in state:
+    return
+  launch = state["launch"]
+  hits = []
+
+  def observe(*args):
+    result = launch(*args)
+    hits.append(result is not None)
+    return result
+
+  with patch.dict(state, launch=observe):
+    # Reuse the row and block plans with new pointers and leading axes.
+    torch.testing.assert_close(ops.add(y, x), x + y)
+    actual = ops.swiglu(x[None], y[None])
+    torch.testing.assert_close(actual[0], functional.silu(x) * y)
+    assert hits == [device == "cuda"] * 2
+    hits.clear()
+    # Matching shape and alignment alone cannot authorize a launch.
+    expect_error("gradient", lambda: ops.add(x, y.detach().requires_grad_()))
+    expect_error("negative", lambda: ops.add(x, y._neg_view()))
+    expect_error("same shape", lambda: ops.swiglu(x, y[None]))
+    with torch.autograd.forward_ad.dual_level():
+      dual = torch.autograd.forward_ad.make_dual(x, y)
+      expect_error("forward gradients", lambda: ops.swiglu(dual, y))
+    assert hits == [False] * 4
 
 
 def check_layouts():

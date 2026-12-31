@@ -497,8 +497,14 @@ fn tile_primal(value: Tensor, dual: bool) -> Tensor {
   } else { value }
 }
 
-fn tile_launch(cache: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float]) -> Tensor {
-  let anchor = i32(plan["tile"]);
+fn tile_launch(state: PyObject, plan: PyObject, inputs: [Tensor], scalars: [float]) -> Tensor {
+  let mut cache = state;
+  if "launch" in state {
+    cache = state["entries"];
+    let hit = state["launch"](torch, forward_ad, cache, plan, inputs, scalars);
+    if hit is not None { return hit$Tensor; }
+  }
+  let anchor = i32(plan["anchor"]);
   let x = inputs[anchor];
   let location = x.device;
   let device = str(location.type);

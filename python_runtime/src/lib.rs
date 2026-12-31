@@ -1,5 +1,7 @@
 //! Optional accelerators called by the CPython bytecode emitter.
 
+mod tile;
+
 use pyo3::{
   exceptions::{PyOverflowError, PyTypeError},
   prelude::*,
@@ -28,5 +30,6 @@ fn add_i32(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<i32> {
 
 #[pymodule]
 fn _goo_runtime(module: &Bound<'_, PyModule>) -> PyResult<()> {
-  module.add_function(wrap_pyfunction!(add_i32, module)?)
+  module.add_function(wrap_pyfunction!(add_i32, module)?)?;
+  module.add_function(wrap_pyfunction!(tile::tile_cache_v1, module)?)
 }
