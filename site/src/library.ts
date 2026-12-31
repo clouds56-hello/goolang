@@ -53,7 +53,7 @@ const sections: { id: string; title: string; guides: Guide[] }[] = [
   { id: "training", title: "Training and profiling", guides: [
     ["byte_predictor", "PyTorch data loaders", "Move a model and its batch collator into Goo.", "workloads/byte_predictor"],
     ["causal_epoch", "Training loops", "Train an existing Python model from a Goo loop.", "workloads/causal_epoch"],
-    ["rotary_lm", "Rotary decoder", "Train a decoder using a Python data loader.", "workloads/rotary_lm"],
+    ["rotary_lm", "Rotary decoder", "Load local Llama weights and train with PyTorch or Goo attention and SwiGLU kernels.", "workloads/rotary_lm"],
     ["rotary_train", "Rotary training", "Start an experiment and resume it from saved state.", "workloads/rotary_train"],
     ["attention_profile", "Attention on padded inputs", "Measure the effect of padding on attention.", "workloads/attention_profile"],
     ["loss_profile", "Vocabulary projection", "Measure the memory cost of projecting hidden states into logits.", "workloads/loss_profile"],
@@ -227,7 +227,7 @@ const related: Record<string, string[]> = {
   "0311": ["model_neighbors"],
   "0312": ["model_neighbors"],
   "0313": ["rms_norm"],
-  "0314": ["tile_matmul", "deepseek", "flash_attention"],
+  "0314": ["tile_matmul", "deepseek", "flash_attention", "flash_backward"],
   "0315": ["mixed_pipeline"],
   "0316": ["tile_matmul"],
   "0317": ["flash_attention", "flash_backward"],
@@ -240,6 +240,7 @@ const related: Record<string, string[]> = {
   targets: ["mixed_pipeline"],
   transformer_kernels: ["tile_matmul", "deepseek", "flash_attention", "flash_backward", "torch_autograd"],
   byte_lm: ["flash_attention", "flash_backward"],
+  rotary_lm: ["llama_step", "flash_attention", "flash_backward", "deepseek"],
   torch_layers: ["torch_layers", "torch_autograd"],
   mixed_pipeline: ["mixed_pipeline"],
 };

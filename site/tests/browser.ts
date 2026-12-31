@@ -568,6 +568,7 @@ async function testLibrary(page: Page) {
   const forward = await finish(page);
   assert.match(forward, /kernel @flash_fwd[\s\S]*bq in reverse\(ceildiv\(m, 32\)\)/);
   assert.match(forward, /store out in order \[batch, m, heads, dim\]/);
+  assert.match(forward, /tile::group\(h, kv_heads\)/);
   await page.goto(root + "docs/transformer_kernels/");
   await page.locator(".related-examples").getByText("FlashAttention backward", { exact: true }).click();
   assert.match(await finish(page), /kernel @flash_dq[\s\S]*tile::reduce_sum[\s\S]*return dq, delta/);
@@ -575,6 +576,11 @@ async function testLibrary(page: Page) {
   assert.match(await finish(page), /const BM = 64, BN = 64, THREADS = 128, STAGES = 2/);
   await page.selectOption("#kernel", "flash_dkv");
   assert.match(await finish(page), /kernel @flash_dkv[\s\S]*return dk, dv/);
+  await page.goto(root + "docs/rotary_lm/");
+  await page.locator(".related-examples").getByText("Llama training step", { exact: true }).click();
+  assert.match(await finish(page), /backward/);
+  await page.click("#guide");
+  assert(page.url().endsWith("docs/rotary_lm/#train-with-goo-kernels"));
   await page.goto(root + "docs/tilelang/");
   await page.locator('a.try[href*="tab=plan"]').first().click();
   assert.match(await finish(page), /Press Compile/);
@@ -593,7 +599,7 @@ async function testLayout(page: Page) {
       "playground/?example=rms_norm&target=b200", "playground/?example=tile_matmul&tab=ir",
       "playground/?example=flash_attention&tab=hir", "playground/?example=flash_backward", "playground/?example=mixed_pipeline",
       "playground/?example=torch_layers", "playground/?example=torch_autograd", "rfcs/0320/", "examples/", "examples/?group=Packages", "docs/tilelang/",
-      "docs/transformer_kernels/", "docs/torch_layers/", "docs/standalone/", "rfcs/0319/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
+      "docs/transformer_kernels/", "docs/rotary_lm/", "docs/torch_layers/", "docs/standalone/", "rfcs/0319/", "rfcs/0318/", "rfcs/", "rfcs/0293/", "docs/", "docs/python/", "start/"]) {
       await page.goto(root + route);
       await page.evaluate(() => document.fonts.ready);
       if (route.startsWith("playground")) await finish(page);

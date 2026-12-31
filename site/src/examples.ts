@@ -157,16 +157,17 @@ x = torch.randn(32, 64)
 w = torch.randn(32, 64)
 torch.testing.assert_close(gemm_nt(x, w), x @ w.T)`,
   }, { path: "transformer_kernels/src/deepseek.goo", kernel: "gemm_nt" }],
-  ["flash_attention", "FlashAttention", "Kernels", "Start with the longest causal blocks and stream key tiles through the softmax. See how the output packs all heads for each token.", "tilelang/#stream-a-sequence", {
+  ["flash_attention", "FlashAttention", "Kernels", "Share two key and value heads across four query heads. Follow the grouped reads and see how the output packs all heads for each token.", "tilelang/#share-key-and-value-heads", {
     packages: "PyTorch and TileLang",
     code: `import torch
 from flash_attention import flash_fwd
 
-q, k, v = torch.randn(3, 1, 2, 65, 64)
+q = torch.randn(1, 4, 65, 64)
+k, v = torch.randn(2, 1, 2, 65, 64)
 y, _ = flash_fwd(q, k, v, 0.125, True)
 assert y.transpose(1, 2).is_contiguous()
 ref = torch.nn.functional.scaled_dot_product_attention(
-  q, k, v, is_causal=True,
+  q, k, v, is_causal=True, enable_gqa=True,
 )
 torch.testing.assert_close(y, ref, atol=1e-4, rtol=1e-4)`,
   }, { path: "transformer_kernels/src/flash.goo", kernel: "flash_fwd" }],
@@ -175,17 +176,26 @@ torch.testing.assert_close(y, ref, atol=1e-4, rtol=1e-4)`,
     code: `import torch
 from flash_backward import flash_bwd
 
-q, k, v = torch.randn(3, 1, 2, 65, 64, requires_grad=True).unbind()
-scores = (q @ k.transpose(-2, -1)) * 0.125
+q = torch.randn(1, 4, 65, 64, requires_grad=True)
+k, v = torch.randn(2, 1, 2, 65, 64, requires_grad=True).unbind()
+# Broadcast each KV head across two queries for the reference.
+groups = q.unflatten(1, (2, 2))
+scores = (groups @ k.unsqueeze(2).transpose(-2, -1)) * 0.125
 future = torch.ones(65, 65, dtype=torch.bool).triu(1)
 scores = scores.masked_fill(future, -torch.inf)
-out = scores.softmax(-1) @ v
+out = (scores.softmax(-1) @ v.unsqueeze(2)).flatten(1, 2)
 grad = torch.randn_like(out)
 ref = torch.autograd.grad(out, (q, k, v), grad)
 with torch.no_grad():
-  got = flash_bwd(q, k, v, out, scores.logsumexp(-1), grad, 0.125, True)
+  lse = scores.logsumexp(-1).flatten(1, 2)
+  got = flash_bwd(q, k, v, out, lse, grad, 0.125, True)
 torch.testing.assert_close(got, ref, atol=1e-4, rtol=1e-4)`,
   }, { path: "transformer_kernels/src/flash_backward.goo", kernel: "flash_dq" }],
+  ["llama_step", "Llama training step", "Kernels", "Train a rotary decoder with Goo FlashAttention and SwiGLU. Inspect the calls into PyTorch that compute the loss, run backward and update the weights.", "rotary_lm/#train-with-goo-kernels", {
+    packages: "PyTorch, TileLang and the rotary_lm and transformer_kernels modules from the guide",
+    code: `import runpy
+runpy.run_path("llama_step.pyc", run_name="__main__")`,
+  }, { path: "llama_step.goo", focus: "train_step" }],
   ["tensors", "PyTorch models", "Python", "Describe a model with a forward method and return the original tensor.", "python/#call-a-model-through-an-interface",
     { packages: "PyTorch", code: "import tensors, torch\nx = torch.tensor([1.0])\nassert tensors.run(torch.nn.Identity(), x) is x" }],
   ["records", "Binary records", "Collections", "Split UTF-8 labels from a binary payload and handle an absent separator.", "language/#ranges-slices-and-buffers"],
