@@ -81,10 +81,23 @@ pub(crate) struct AxisCount {
   pub step: u32,
 }
 
+/// A grouped read partitions one grid dimension into equal sets. It
+/// cannot appear on a destination, where every writer must be unique.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Origin {
+  Block(AxisCount),
+  Group {
+    index: String,
+    axis: String,
+    groups: String,
+  },
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Region {
   pub name: String,
-  pub offsets: Vec<Option<AxisCount>>,
+  pub offsets: Vec<Option<Origin>>,
 }
 
 impl Region {
@@ -105,8 +118,9 @@ impl Display for Region {
         .iter()
         .map(|offset| match offset {
           None => "..".to_owned(),
-          Some(axis) if axis.step == 1 => axis.index.clone(),
-          Some(axis) => format!("{} * {}", axis.index, axis.step),
+          Some(Origin::Block(axis)) if axis.step == 1 => axis.index.clone(),
+          Some(Origin::Block(axis)) => format!("{} * {}", axis.index, axis.step),
+          Some(Origin::Group { index, groups, .. }) => format!("tile::group({index}, {groups})"),
         })
         .collect::<Vec<_>>();
       write!(f, "[{}]", offsets.join(", "))?;

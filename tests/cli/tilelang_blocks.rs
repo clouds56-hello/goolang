@@ -145,6 +145,62 @@ fn output_order_preserves_logical_axes_and_requires_a_dense_permutation() {
 }
 
 #[test]
+fn grouped_reads_require_an_exact_partition_and_a_single_writer() {
+  let tmp = tempdir().unwrap();
+  let args = ["--dim", "heads=6", "--dim", "kv_heads=2"];
+  let plan = inspect(tmp.path(), "flash_fwd", &args);
+  assert_eq!(
+    plan["layout"]["groups"],
+    serde_json::json!([["heads", "kv_heads"]])
+  );
+  let listing = success(
+    tmp.path(),
+    &[
+      "tile",
+      BLOCKS,
+      "--kernel",
+      "flash_fwd",
+      "--emit",
+      "schedule",
+    ],
+  );
+  assert!(listing.contains("tile::group(h, kv_heads)"), "{listing}");
+  for bad in ["kv_heads=3", "kv_heads=8"] {
+    fails(
+      tmp.path(),
+      &[
+        "tile",
+        BLOCKS,
+        "--kernel",
+        "flash_fwd",
+        "--dim",
+        "heads=4",
+        "--dim",
+        bad,
+      ],
+      "must be divisible by kv_heads",
+    );
+  }
+
+  let group = "tile::group(h, kv_heads)";
+  for (bad, error) in [
+    ("tile::group(h)", "grid_index, dimension"),
+    ("tile::group(h, heads)", "input dimension"),
+    ("tile::group(bq, kv_heads)", "unit-step grid index"),
+    ("tile::group(bk, kv_heads)", "unit-step grid index"),
+    ("h", "partition of `kv_heads`"),
+  ] {
+    rejected(&FLASH.replace(group, bad), error);
+  }
+  for (before, after) in [
+    ("x[i, j, k, 0]", "x[i, j, k, tile::group(k, d)]"),
+    ("out[i, j, k, 0]", "out[i, tile::group(j, h), k, 0]"),
+  ] {
+    rejected(&ORDERED.replace(before, after), "leading input axis");
+  }
+}
+
+#[test]
 fn attention_specializations_are_bounded_and_typed() {
   let tmp = tempdir().unwrap();
   let root = tmp.path();

@@ -197,6 +197,15 @@ impl Selection<'_> {
         .filter(|v| *v != 0)
         .ok_or_else(|| format!("expected a positive size for `{name}`"))?;
     }
+    for (axis, groups) in &layout.groups {
+      let size = dims[axis.as_str()];
+      let count = dims[groups.as_str()];
+      if !size.is_multiple_of(count) {
+        return Err(format!(
+          "tile dimension {axis} ({size}) must be divisible by {groups} ({count})"
+        ));
+      }
+    }
     for tensor in layout.tensors.iter().chain(&layout.outputs) {
       let size = tensor
         .axes

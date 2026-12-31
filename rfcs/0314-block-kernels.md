@@ -154,6 +154,20 @@ in `tile::gemm` is both read and written.
   zero for a whole named extent. Partial loads read zero past the
   edge. Partial stores discard those lanes. Mask padded scores before
   reductions if zero is the wrong identity.
+- A leading input axis can use `tile::group(h, kv_heads)`. The first
+  argument is a unit-step grid index over a dimension such as `heads`.
+  The second names the physical axis at this origin. Require `heads`
+  to be a multiple of `kv_heads`. With four queries and two KV heads
+  the reads visit heads `0, 0, 1, 1`. Lower this to
+  `floor_div(h, floor_div(heads, kv_heads))` using the checked
+  dimensions before any padding. Record the relationship in the
+  layout so every implementation has the same input contract. Check
+  it during target inspection and on the first call for that layout.
+  This operation can share K/V storage without repeating it.
+  Reject a grouped destination, a pipeline or tiled index, a
+  trailing axis or an unrelated dimension. For example,
+  `tile::copy(buf, out[b, tile::group(h, kv_heads), 0])` could
+  have multiple writers and is invalid.
 - Global inputs are read-only and global outputs are write-only.
   Each output has one copy outside loops. Its origin uses every
   grid index exactly once. This prevents overlapping writes and
@@ -291,3 +305,11 @@ independent of storage removes a copy and still lets the checker
 prove each element has one writer. A [three-axis permutation](../tests/fixtures/check_tile_bounds.py)
 checks the direction of the mapping. The [Byte LM measurements](../examples/transformer_kernels/README.md#byte-lm-measurements)
 show the effect on peak memory.
+
+Grouped origins extend the same read contract. The [attention
+example](../examples/transformer_kernels/src/flash.goo) reads the
+original K and V tensors directly. The [gradient check](../tests/fixtures/check_transformer_kernels.py)
+verifies saved storage and compares four query heads sharing one or
+two KV heads with PyTorch. The extra reduction in
+backward trades temporary per-query contributions for independent
+writers. The host adapter and native extension share this lowering.

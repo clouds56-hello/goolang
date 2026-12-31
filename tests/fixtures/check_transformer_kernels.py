@@ -51,7 +51,9 @@ def check_boundary():
   expect_error("gradient", lambda: ops.add(x.clone().requires_grad_(), x))
   expect_error("dimension n", lambda: ops.mhc_sinkhorn(x[None], 1e-6))
   q = sample((1, 2, 7, 16), torch.float16)
-  expect_error("dimension heads", lambda: ops.flash_fwd(q, q[:, :1], q, 0.25, False))
+  expect_error("dimension kv_heads", lambda: ops.flash_fwd(q, q[:, :1], q, 0.25, False))
+  odd = sample((1, 3, 7, 16), torch.float16)
+  expect_error("divisible by kv_heads", lambda: ops.flash_fwd(odd, q, q, 0.25, False))
   wrong = q.new_zeros(1, 2, 7)
   expect_error("dtype", lambda: ops.flash_dq(q, q, q, q, q, wrong, 0.25, False))
   assert "tilelang" not in sys.modules
@@ -218,6 +220,28 @@ def check_attention(dtype, m, n, dim, causal, offset=0):
       torch.testing.assert_close(actual.float(), ref, atol=atol, rtol=0.02)
 
 
+def check_grouped_attention(kv_heads, length, dtype, causal):
+  # Strided projections keep physical KV heads, including in the saved state.
+  def project(heads):
+    data = sample((2, length, heads, 32), dtype)
+    return data.transpose(1, 2).requires_grad_()
+
+  inputs = project(4), project(kv_heads), project(kv_heads)
+  expected = functional.scaled_dot_product_attention(
+    *(x.float() for x in inputs), is_causal=causal, enable_gqa=True
+  )
+  result = ops.flash_attention(*inputs, causal)
+  saved = result.grad_fn.saved_tensors
+  assert [x.data_ptr() for x in saved[:3]] == [x.data_ptr() for x in inputs]
+  assert saved[1].shape[1] == saved[2].shape[1] == kv_heads
+  dy = sample((2, length, 4, 32), dtype).transpose(1, 2)
+  grads = torch.autograd.grad(result, inputs, dy)
+  reference_grads = torch.autograd.grad(expected, inputs, dy.float())
+  for actual, want in zip((result, *grads), (expected, *reference_grads), strict=True):
+    atol = 0.02 if dtype == torch.bfloat16 else 0.005
+    torch.testing.assert_close(actual.float(), want.float(), atol=atol, rtol=0.02)
+
+
 def check_streaming():
   # A new maximum in the second key tile must rescale the first tile.
   import tilelang
@@ -364,6 +388,8 @@ check_attention(torch.float16, 47, 63, 32, True)
 check_attention(torch.bfloat16, 33, 65, 64, True)
 check_attention(torch.float16, 71, 17, 37, True, offset=1)
 check_autograd()
+check_grouped_attention(2, 39, torch.float16, True)
+check_grouped_attention(1, 64, torch.bfloat16, False)
 check_training(65)
 if device == "cuda":
   check_wide_attention()

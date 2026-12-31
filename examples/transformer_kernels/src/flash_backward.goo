@@ -15,15 +15,23 @@ pub fn flash_bwd(
   q: Tensor, k: Tensor, v: Tensor, out: Tensor, lse: Tensor,
   grad: Tensor, scale: float, causal: bool,
 ) -> (Tensor, Tensor, Tensor) {
-  if wide_tiles(q, k) {
+  let (dq, dk, dv) = if wide_tiles(q, k) {
     let (dq, delta) = flash_dq::<64, 64, 128, 2>(q, k, v, grad, out, lse, scale, causal);
     // dK and dV keep two accumulators live. Stream fewer queries at a time.
     let (dk, dv) = flash_dkv::<32, 64, 128, 1>(q, k, v, grad, lse, delta, scale, causal);
-    return (dq, dk, dv);
-  }
-  let (dq, delta) = flash_dq(q, k, v, grad, out, lse, scale, causal);
-  let (dk, dv) = flash_dkv(q, k, v, grad, lse, delta, scale, causal);
-  (dq, dk, dv)
+    (dq, dk, dv)
+  } else {
+    let (dq, delta) = flash_dq(q, k, v, grad, out, lse, scale, causal);
+    let (dk, dv) = flash_dkv(q, k, v, grad, lse, delta, scale, causal);
+    (dq, dk, dv)
+  };
+  // Each query head wrote its own contribution. Sum only the heads
+  // that shared the same K/V storage in the forward pass.
+  let heads = k.size(1)$int;
+  if q.size(1)$int == heads { return (dq, dk, dv); }
+  let keys = dk.unflatten(1, [heads, -1n]).sum(2)$Tensor;
+  let values = dv.unflatten(1, [heads, -1n]).sum(2)$Tensor;
+  (dq, keys, values)
 }
 
 // Keep one query tile resident and accumulate dQ across key tiles.
@@ -35,8 +43,8 @@ pub fn flash_dq<
   out: Tensor, lse: Tensor, scale: float, causal: bool,
 ) -> (Tensor, Tensor) {
   let (batch, heads, m, dim) = q.shape;
-  let (batch, heads, n, dim) = k.shape;
-  let (batch, heads, n, dim) = v.shape;
+  let (batch, kv_heads, n, dim) = k.shape;
+  let (batch, kv_heads, n, dim) = v.shape;
   let (batch, heads, m, dim) = grad.shape;
   let (batch, heads, m, dim) = out.shape;
   let (batch, heads, m) = tile::shape::<f32>(lse);
@@ -70,8 +78,8 @@ pub fn flash_dq<
     let log2e = 1.4426950408889634;
     let scale2 = scale * log2e;
     for bk in tile::pipelined(tile::ceildiv(n, BN), end: tile::ceildiv(keys, BN), stages: STAGES) {
-      tile::copy(k[b, h, bk * BN, 0], key);
-      tile::copy(v[b, h, bk * BN, 0], value);
+      tile::copy(k[b, tile::group(h, kv_heads), bk * BN, 0], key);
+      tile::copy(v[b, tile::group(h, kv_heads), bk * BN, 0], value);
       tile::clear(scores);
       tile::clear(dp);
       tile::gemm(query, key, scores, transpose_b: true);
@@ -101,13 +109,13 @@ pub fn flash_dkv<
   lse: Tensor, delta: Tensor, scale: float, causal: bool,
 ) -> (Tensor, Tensor) {
   let (batch, heads, m, dim) = q.shape;
-  let (batch, heads, n, dim) = k.shape;
-  let (batch, heads, n, dim) = v.shape;
+  let (batch, kv_heads, n, dim) = k.shape;
+  let (batch, kv_heads, n, dim) = v.shape;
   let (batch, heads, m, dim) = grad.shape;
   let (batch, heads, m) = tile::shape::<f32>(lse);
   let (batch, heads, m) = tile::shape::<f32>(delta);
-  let dk = tile::empty_like(k);
-  let dv = tile::empty_like(v);
+  let dk = tile::empty([batch, heads, n, dim]);
+  let dv = tile::empty([batch, heads, n, dim]);
   with grid = tile::kernel(heads, batch, tile::ceildiv(n, BN), threads: THREADS) {
     // The earliest keys have the longest suffix of visible queries.
     let (h, b, bk) = grid;
@@ -123,8 +131,8 @@ pub fn flash_dkv<
     let ds = tile::alloc_fragment([BN, BM]);
     let acc_k = tile::alloc_fragment::<f32>([BN, dim]);
     let acc_v = tile::alloc_fragment::<f32>([BN, dim]);
-    tile::copy(k[b, h, bk * BN, 0], key);
-    tile::copy(v[b, h, bk * BN, 0], value);
+    tile::copy(k[b, tile::group(h, kv_heads), bk * BN, 0], key);
+    tile::copy(v[b, tile::group(h, kv_heads), bk * BN, 0], value);
     tile::clear(acc_k);
     tile::clear(acc_v);
     // Start with the block containing the first visible query.

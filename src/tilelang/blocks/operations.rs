@@ -350,6 +350,52 @@ impl Checker {
         offsets.push(None);
         continue;
       }
+      if let Some(("group", call)) = intrinsic(key) {
+        if write || i >= leading {
+          return Err(
+            key
+              .span
+              .error("use `tile::group` only on a leading input axis"),
+          );
+        }
+        let error = || {
+          key
+            .span
+            .error("expected `tile::group(grid_index, dimension)`")
+        };
+        let [pos, dim] = call.positional else {
+          return Err(error());
+        };
+        if !plain(&call) {
+          return Err(error());
+        }
+        self.memory.facts.typed(pos.span, "i32");
+        self.memory.facts.typed(dim.span, "i32");
+        let index = ident(pos)?;
+        let axis = self
+          .grid
+          .iter()
+          .map(|g| &g.partition)
+          .find(|a| a.index == index.value && a.step == 1)
+          .ok_or_else(|| {
+            pos
+              .span
+              .error("expected a unit-step grid index for `tile::group`")
+          })?;
+        let groups = self.dimension(dim)?;
+        if groups != *expected {
+          return Err(dim.span.error(format!(
+            "expected the input dimension `{expected}` for this group"
+          )));
+        }
+        self.groups.insert((axis.axis.clone(), groups.clone()));
+        offsets.push(Some(Origin::Group {
+          index: index.value.clone(),
+          axis: axis.axis.clone(),
+          groups,
+        }));
+        continue;
+      }
       let (index, stride) = match &key.value {
         ExprKind::Binary(Binary::Mul, index, size) => {
           self.memory.facts.typed(index.span, "i32");
@@ -373,7 +419,7 @@ impl Checker {
       if write && !seen.insert(origin.index.clone()) {
         return Err(key.span.error("an output cannot reuse a grid index"));
       }
-      offsets.push(Some(origin.clone()));
+      offsets.push(Some(Origin::Block(origin.clone())));
     }
     if write
       && self

@@ -111,8 +111,11 @@ let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, grad, scale, causal);
 ```
 
 - Supply `q` and `grad` of shape `[batch, heads, m, dim]`
-  and `k` and `v` of shape `[batch, heads, n, dim]`. All dimensions
-  are positive. All four inputs share device and storage dtype.
+  and `k` and `v` of shape `[batch, kv_heads, n, dim]`. All dimensions
+  are positive and `heads` must be divisible by `kv_heads`. The
+  [grouped read](../../docs/tilelang.md#share-key-and-value-heads)
+  supports equal head counts, grouped queries and one shared KV head.
+  All four inputs share device and storage dtype.
   Their last dimension is contiguous. Earlier dimensions can have
   different positive strides. The usual scale is `1 / sqrt(dim)`.
 - Query `i` can see key `j` when `causal` is false or
@@ -141,7 +144,11 @@ let (dq, dk, dv) = flash_bwd(q, k, v, out, lse, grad, scale, causal);
   dQ over keys. It returns `(dq, delta)`. `flash_dkv` reads the same
   dot products and accumulates dK and dV over queries. Recomputing
   probabilities gives each gradient tile a single writer without
-  storing a full attention matrix.
+  storing a full attention matrix. For grouped queries the raw
+  `flash_dkv` result has one contribution per query head. `flash_bwd`
+  and `FlashAttention.apply` sum these partials over each group and
+  return gradients matching the original compact K and V tensors. This
+  needs temporary gradient storage proportional to the query head count.
 
 `forward` calls `ctx.save_for_backward(q, k, v, out, lse)`. The context
 also holds the scale and causal flag. `backward` returns the three

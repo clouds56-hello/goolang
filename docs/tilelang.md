@@ -326,6 +326,32 @@ The first 32 queries need three key tiles and the last 15 need four.
 Each iteration performs two matrix products. With `--flag causal` omitted,
 both query blocks visit all four tiles.
 
+#### Share key and value heads
+
+In grouped-query attention, several adjacent query heads read the same
+key and value head. Bind `q.shape` to `(batch, heads, m, dim)` and
+`k.shape` to `(batch, kv_heads, n, dim)`. Use the query index `h` on a
+grid of size `heads` and select a shared input with `tile::group`.
+
+```rust
+tile::copy(k[b, tile::group(h, kv_heads), bk * BN, 0], key);
+```
+
+For four query heads and two KV heads, queries 0 and 1 read head 0,
+and queries 2 and 3 read head 1. The input keeps its two physical heads.
+Goo checks the group size before compilation. Try changing `heads` to
+3 in this command to see the divisibility error.
+
+```sh
+goo tile examples/transformer_kernels --kernel flash_fwd --dim heads=4 --dim kv_heads=2 --emit schedule
+```
+
+Use a unit-step grid index and the name of the leading input axis.
+Grouping a write would let multiple blocks update the same output.
+The [backward example](../examples/transformer_kernels/src/flash_backward.goo)
+writes one contribution per query head and sums the contributions
+belonging to each KV head.
+
 #### Map the longest blocks first
 
 In causal attention, later queries see more keys. Map the last query
@@ -347,7 +373,7 @@ the forward pass stops after the tile containing the last visible key.
 ```rust
 let keys = if causal { n - m + (bq + 1) * BM } else { n };
 for bk in tile::pipelined(tile::ceildiv(n, BN), end: tile::ceildiv(keys, BN)) {
-  tile::copy(k[b, h, bk * BN, 0], key);
+  tile::copy(k[b, tile::group(h, kv_heads), bk * BN, 0], key);
   // Compute the contributions from this tile.
 }
 ```

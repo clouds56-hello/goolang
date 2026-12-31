@@ -246,6 +246,17 @@ fn block_dimensions(plan: PyObject, shapes: PyObject, strides: PyObject) -> (PyO
       tile_require(span <= 2147483647, "tile storage span exceeds the 32-bit index range");
     }
   }
+  if "groups" in plan["layout"] {
+    for pair in plan["layout"]["groups"] {
+      let axis = str(pair[0]);
+      let groups = str(pair[1]);
+      let size = int(dims[axis]);
+      let count = int(dims[groups]);
+      if size % count != 0 {
+        tile_require(false, f"tile dimension {axis} ({size}) must be divisible by {groups} ({count})");
+      }
+    }
+  };
   (dims, rows_aligned)
 }
 

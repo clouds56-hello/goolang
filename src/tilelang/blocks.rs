@@ -13,6 +13,8 @@ mod operations;
 pub(super) struct Layout {
   pub tensors: Vec<Tensor>,
   pub outputs: Vec<Tensor>,
+  #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+  pub groups: BTreeSet<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -198,6 +200,7 @@ struct Checker {
   cuda_issue: Option<String>,
   minimum_scratch: limits::ScratchSize,
   alignment: BTreeMap<String, Alignment>,
+  groups: BTreeSet<(String, String)>,
   names: BTreeMap<String, Binding>,
   memory: Memory,
   grid: Vec<GridAxis>,
@@ -352,7 +355,11 @@ impl Schedule {
       }
     }
     Ok((
-      Layout { tensors, outputs },
+      Layout {
+        tensors,
+        outputs,
+        groups: c.groups,
+      },
       Self {
         grid: c.grid,
         threads: c.threads,

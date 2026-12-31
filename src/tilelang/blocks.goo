@@ -207,7 +207,11 @@ impl BlockBuilder {
     let start = py::list();
     for axis in region["offsets"] {
       if axis is None { start.append(self.t.int32(0)); }
-      else { start.append(self.values[axis["index"]] * axis["step"]); }
+      else if "groups" in axis {
+        let index = self.values[axis["index"]];
+        let size = floor_div(int(self.dims[axis["axis"]]), int(self.dims[axis["groups"]]));
+        start.append(if size == 1 { index } else { self.t.floordiv(index, size) });
+      } else { start.append(self.values[axis["index"]] * axis["step"]); }
     }
     start
   }

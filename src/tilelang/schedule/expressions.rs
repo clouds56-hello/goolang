@@ -89,7 +89,10 @@ impl Builder {
         return Err(error());
       }
       self.index(row, Index::Row, "current row index")?;
-      (self.matrix_buffer(base)?, vec![self.row_axis.clone(), None])
+      (
+        self.matrix_buffer(base)?,
+        vec![self.row_axis.clone().map(Origin::Block), None],
+      )
     } else {
       match self.lookup(expr)? {
         Local::Buffer(slot) if slot < self.inputs.len() => {
