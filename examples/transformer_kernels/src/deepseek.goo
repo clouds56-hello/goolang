@@ -44,8 +44,9 @@ pub fn swiglu_bwd(gate: Tensor, up: Tensor, grad: Tensor) -> (Tensor, Tensor) {
   let width = 256;
   let dg = tile::empty_like(gate);
   let du = tile::empty_like(up);
-  with grid = tile::kernel(tile::ceildiv(n, width), m) {
-    let (bx, row) = grid;
+  // The flattened batch and sequence can exceed CUDA's grid-y limit.
+  with grid = tile::kernel(m, tile::ceildiv(n, width)) {
+    let (row, bx) = grid;
     let g = tile::alloc_fragment::<f32>([width]);
     let u = tile::alloc_fragment::<f32>([width]);
     let dy = tile::alloc_fragment::<f32>([width]);

@@ -524,6 +524,38 @@ fn inspect_tiled_ir() {
 
 #[test]
 #[ignore = "requires TileLang, PyTorch and a C++ compiler, GOO_DEVICE=cuda for GPU"]
+fn train_rotary_decoder_with_goo_kernels() {
+  let dir = tempdir().unwrap();
+  let root = dir.path();
+  for source in [
+    concat!(env!("CARGO_MANIFEST_DIR"), "/workloads/rotary_lm"),
+    BLOCKS,
+    concat!(env!("CARGO_MANIFEST_DIR"), "/examples/llama_step.goo"),
+  ] {
+    success(root, &["build", source, "--out-dir", "llama"]);
+  }
+  let mut cmd = Command::new(python::interpreter());
+  cmd.current_dir(root).arg("llama/llama_step.pyc");
+  if std::env::var("GOO_DEVICE").as_deref() != Ok("cuda") {
+    cmd.env("CUDA_VISIBLE_DEVICES", "");
+  }
+  let result = cmd.output().unwrap();
+  let stdout = String::from_utf8_lossy(&result.stdout);
+  assert!(
+    result.status.success()
+      && stdout.lines().any(|line| {
+        line
+          .strip_prefix("loss = ")
+          .and_then(|number| number.parse::<f64>().ok())
+          .is_some_and(|loss| loss.is_finite() && loss > 0.0)
+      }),
+    "{stdout}\n{}",
+    String::from_utf8_lossy(&result.stderr)
+  );
+}
+
+#[test]
+#[ignore = "requires TileLang, PyTorch and a C++ compiler, GOO_DEVICE=cuda for GPU"]
 fn run_transformer_kernels() {
   let tmp = tempdir().unwrap();
   let root = tmp.path();

@@ -4,9 +4,67 @@ import gc
 import weakref
 
 import torch
+from torch.nn import functional
+
+
+def check_kernel_selection(api, device):
+  model = api.make_decoder(89, width=32, heads=4, kv_heads=2, layers=2, ff_width=81,
+    checkpoint_blocks=True, max_length=41).to(device)
+  ids = torch.arange(34, device=device).reshape(2, 17)
+  mask = (ids % 13 != 0).long()
+  params = tuple(model.parameters())
+  state = list(model.state_dict())
+  config = model.config.copy()
+  expected = model(ids)
+  grads = torch.autograd.grad(expected.square().mean(), params)
+  calls = []
+
+  def attention(q, k, v, causal):
+    assert causal and q.size(1) == 4 and k.size(1) == v.size(1) == 2
+    calls.append("attention")
+    return functional.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
+
+  class Gate(torch.nn.Module):
+    def forward(self, x, up):
+      calls.append("gate")
+      return functional.silu(x) * up
+
+  gate = Gate()
+  api.set_kernels(model, attention=attention, swiglu=gate)
+  assert list(model.state_dict()) == state and model.config == config
+  assert gate not in model.modules()
+  assert all(a is b for a, b in zip(params, model.parameters(), strict=True))
+  # A rejected replacement preserves both live callbacks.
+  for options, name in [({"attention": 42}, "attention"), ({"swiglu": False}, "swiglu")]:
+    try:
+      api.set_kernels(model, **options)
+    except ValueError as error:
+      assert name in str(error)
+    else:
+      raise AssertionError(options)
+  actual = model(ids)
+  assert calls == ["attention", "gate"] * 2
+  api.set_kernels(model)
+  torch.testing.assert_close(actual, expected)
+  replay = torch.autograd.grad(actual.square().mean(), params)
+  torch.testing.assert_close(replay, grads)
+  assert calls == ["attention", "gate"] * 4
+
+  calls.clear()
+  with torch.no_grad():
+    baseline = model(ids, mask)
+    tokens = api.generate(model, ids, max_new_tokens=3)
+    assert not calls
+    api.set_kernels(model, attention, gate)
+    torch.testing.assert_close(model(ids, mask), baseline)
+    assert calls == ["gate", "gate"]
+    calls.clear()
+    assert torch.equal(tokens, api.generate(model, ids, max_new_tokens=3))
+    assert calls == ["attention", "gate"] * 2 + ["gate"] * 4
 
 
 def check_replay(api, device):
+  check_kernel_selection(api, device)
   options = dict(vocab_size=89, width=32, heads=4, layers=4, ff_width=81, max_length=41)
   ids = torch.arange(80, device=device).reshape(2, 40)
   mask = (ids % 13 != 0).long()

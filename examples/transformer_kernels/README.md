@@ -90,6 +90,15 @@ Other public kernels worth comparing are DeepSeek-V3's
 [BSHD attention](https://github.com/tile-ai/tilelang/blob/main/examples/flash_attention/example_mha_fwd_bshd.py).
 Those operations and layouts are outside this package.
 
+## Train a rotary decoder
+
+Use [SwiGLU and grouped attention](../../workloads/rotary_lm/README.md#train-with-goo-kernels)
+in one [Goo training step](../llama_step.goo). `SwiGLU.apply(gate, up)`
+saves both projections, flattens the batch and sequence axes for the
+backward grid and restores both gradient shapes. It accepts an expanded
+incoming gradient, including the one supplied by `loss.sum()`. Like
+`FlashAttention.apply` it supports first derivatives.
+
 ## Attention in a training step
 
 The [Goo class](src/autograd.goo) subclasses `torch.autograd.Function`.

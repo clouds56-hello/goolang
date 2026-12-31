@@ -12,6 +12,7 @@ from transformers import LlamaConfig, LlamaForCausalLM
 parser = argparse.ArgumentParser()
 parser.add_argument("root")
 parser.add_argument("--cuda", action="store_true")
+parser.add_argument("--kernels", action="store_true", help="check the companion Goo TileLang package")
 args = parser.parse_args()
 if args.root != "installed":
   sys.path.insert(0, str(Path(args.root).resolve()))
@@ -59,7 +60,7 @@ def objective(logits, ids, keep):
   return functional.cross_entropy(logits[:, :-1][valid], ids[:, 1:][valid])
 
 
-def gradients(source, target):
+def gradients(source, target, *, atol=1e-5):
   # Align the reference gradients directly from their module objects.
   # Interleave split query and key channels independently of the importer.
   mapping = [(source.model.embed_tokens, target.tokens), (source.model.norm, target.norm)]
@@ -73,14 +74,14 @@ def gradients(source, target):
       rows = grad.reshape(heads, -1, grad.size(1))
       first, second = rows.chunk(2, dim=1)
       expected = torch.stack((first, second), dim=2).reshape_as(grad)
-      worst = max(worst, close(getattr(block, name).weight.grad, expected))
+      worst = max(worst, close(getattr(block, name).weight.grad, expected, atol))
     mapping.extend([(layer.input_layernorm, block.attention_norm),
       (layer.self_attn.v_proj, block.v_proj), (layer.self_attn.o_proj, block.out_proj),
       (layer.post_attention_layernorm, block.ffn_norm), (layer.mlp.gate_proj, block.gate_proj),
       (layer.mlp.up_proj, block.up_proj), (layer.mlp.down_proj, block.down_proj)])
   assert len(mapping) + 2 * len(target.blocks) == len(list(target.parameters()))
   for left, right in mapping:
-    worst = max(worst, close(left.weight.grad, right.weight.grad))
+    worst = max(worst, close(left.weight.grad, right.weight.grad, atol))
   return worst
 
 
@@ -252,10 +253,63 @@ def adapters():
     f"gradients={max_grad:.3g} weights={worst:.3g}")
 
 
-guide()
-adapters()
-for options in [(4, False, False), (2, True, True), (1, False, True)]:
-  compare(*options)
-for precision in [torch.bfloat16, torch.float16]:
-  reduced(precision)
+def kernel_training():
+  import transformer_kernels as kernels
+
+  # Match the head width used by the narrow CUDA attention schedules.
+  torch.manual_seed(135)
+  config = LlamaConfig(vocab_size=257, hidden_size=128, num_hidden_layers=2,
+    num_attention_heads=4, num_key_value_heads=2, intermediate_size=256,
+    max_position_embeddings=128, rms_norm_eps=1e-5)
+  config._attn_implementation = "eager"
+  source = LlamaForCausalLM(config).to(device)
+  model = api.from_llama(config.to_dict(), source.state_dict(), checkpoint_blocks=True)
+  ids = torch.randint(0, config.vocab_size, (2, 64)).to(device)
+  keep = torch.ones_like(ids, dtype=torch.bool)
+  optimizers = [torch.optim.AdamW(net.parameters(), lr=0.001, eps=1e-4, foreach=False)
+    for net in (source, model)]
+  api.set_kernels(model, attention=kernels.FlashAttention.apply, swiglu=kernels.SwiGLU.apply)
+  check_storage(source, model)
+
+  # FP32 CUDA tile products use TF32 inputs.
+  expected = scores(source, ids, None)
+  actual = model(ids)
+  logits = close(actual, expected, 0.002 if args.cuda else 1e-5)
+  a = objective(expected, ids, keep)
+  b = objective(actual, ids, keep)
+  loss = close(a, b, 0.0002 if args.cuda else 1e-5)
+  a.backward()
+  b.backward()
+  error = gradients(source, model, atol=2e-4 if args.cuda else 1e-5)
+  for optimizer in optimizers:
+    optimizer.step()
+  current = source.state_dict()
+  exported = api.llama_state_dict(model)
+  assert current.keys() == exported.keys()
+  update = max(close(exported[k], v, 0.0003 if args.cuda else 1e-5) for k, v in current.items())
+
+  # Warm the prefix once. Decode with compact keys and values and check
+  # every greedy token against a full reference pass after the update.
+  with torch.no_grad():
+    source.eval()
+    model.eval()
+    tokens = ids
+    for _ in range(3):
+      token = scores(source, tokens, None)[:, -1].argmax(-1, keepdim=True)
+      tokens = torch.cat((tokens, token), dim=1)
+    decoded = api.generate(model, ids, max_new_tokens=3, use_cache=True)
+    assert torch.equal(decoded, tokens), (decoded[:, -3:], tokens[:, -3:])
+  print(f"TileLang GQA max errors logits={logits:.3g} loss={loss:.3g} "
+    f"gradients={error:.3g} AdamW weights={update:.3g}, cached tokens match")
+
+
+if args.kernels:
+  kernel_training()
+else:
+  guide()
+  adapters()
+  for options in [(4, False, False), (2, True, True), (1, False, True)]:
+    compare(*options)
+  for precision in [torch.bfloat16, torch.float16]:
+    reduced(precision)
 print("Llama transfer passed", device, api.__file__)

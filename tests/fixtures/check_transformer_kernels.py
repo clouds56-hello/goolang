@@ -220,6 +220,20 @@ def check_attention(dtype, m, n, dim, causal, offset=0):
       torch.testing.assert_close(actual.float(), ref, atol=atol, rtol=0.02)
 
 
+def check_swiglu():
+  for shape in [(2, 3, 39), (17,), (0, 9)]:
+    gate, up = [sample(shape, torch.float16).requires_grad_() for _ in range(2)]
+    result = ops.SwiGLU.apply(gate, up)
+    expected = functional.silu(gate.float()) * up.float()
+    torch.testing.assert_close(result, expected.half(), atol=0.001, rtol=0.002)
+    # Summing supplies an expanded incoming gradient.
+    actual = torch.autograd.grad(result.sum(), (gate, up), create_graph=True)
+    ref = torch.autograd.grad(expected.sum(), (gate, up))
+    for value, want in zip(actual, ref, strict=True):
+      assert value.shape == gate.shape and not value.requires_grad
+      torch.testing.assert_close(value, want, atol=0.001, rtol=0.002)
+
+
 def check_grouped_attention(kv_heads, length, dtype, causal):
   # Strided projections keep physical KV heads, including in the saved state.
   def project(heads):
@@ -388,6 +402,7 @@ check_attention(torch.float16, 47, 63, 32, True)
 check_attention(torch.bfloat16, 33, 65, 64, True)
 check_attention(torch.float16, 71, 17, 37, True, offset=1)
 check_autograd()
+check_swiglu()
 check_grouped_attention(2, 39, torch.float16, True)
 check_grouped_attention(1, 64, torch.bfloat16, False)
 check_training(65)

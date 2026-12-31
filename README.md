@@ -335,6 +335,7 @@ This is a working prototype. The compiler checks every module of a package toget
 - [Inspect dataset manifests](packages/datasets/README.md) on any target and [train on ordered shards](workloads/byte_lm/README.md#train-on-shards) with bounded reads.
 - [Check PyTorch tensors](packages/tensors/README.md) for dtype, shape, device and contiguity, then use types such as `Tensor<Int64>` in Goo.
 - [Profile a training step](workloads/byte_lm/README.md#profile-a-complete-update) and compare both loss layouts at your vocabulary size.
+- [Train a Llama-style decoder](workloads/rotary_lm/README.md#train-with-goo-kernels) with grouped FlashAttention and SwiGLU in Goo. Compare the [training step](examples/llama_step.goo) with local Transformers weights.
 - [Use Goo attention in Byte LM](workloads/byte_lm/README.md#train-with-a-goo-attention-kernel) and [compare training with PyTorch](examples/transformer_kernels/README.md#byte-lm-measurements).
 - [Write a TileLang kernel](docs/tilelang.md) in Goo and [override it](docs/tilelang.md#override-a-target) for a framework such as CANN or a device such as B200.
 - [Numerical kernels](docs/kernels.md) compile Goo functions to CPU loops and NVIDIA PTX. [Reuse Python arrays or NumPy buffers](docs/kernels.md#reuse-a-cpu-output-buffer) on CPU, or use PyTorch tensors for first-order gradients and last-axis sums.

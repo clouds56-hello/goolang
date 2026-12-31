@@ -2,7 +2,7 @@ use python::{PyObject, torch, types};
 use python::torch::nn;
 use python::torch::utils::checkpoint::checkpoint;
 use python::builtins as py;
-use block::{Heads, make_block, apply_block, normalization, projection};
+use block::{BlockOps, Heads, make_block, normalization, projection};
 use positions::{Positions, validate, frequencies};
 use layout::Layout;
 use lora::add_lora;
@@ -44,8 +44,8 @@ pub fn move_decoder(model: PyObject, device: str) -> PyObject {
 
 // Capture only the block and its shared position data. Autograd can
 // replay this callback long after the forward loop has returned.
-fn recompute(block: PyObject, input: PyObject, heads: Heads, positions: Positions) -> PyObject {
-  let run = PyObject::callback((x: PyObject) => apply_block(block, x, heads, positions));
+fn recompute(block: PyObject, input: PyObject, ops: BlockOps, positions: Positions) -> PyObject {
+  let run = PyObject::callback((x: PyObject) => ops.apply(block, x, positions));
   checkpoint(run, input, use_reentrant: false)
 }
 
@@ -58,12 +58,13 @@ impl Decoder {
     let positions = Positions::prefix(layout.ids, layout.mask, rates);
     let replay = self.checkpoint_blocks && bool(self.blocks.training) &&
       bool(torch::is_grad_enabled()) && !bool(torch::is_inference_mode_enabled());
+    let ops = BlockOps::new(self.blocks, self.heads);
     let mut hidden = self.tokens(layout.ids);
     for block in self.blocks {
       hidden = if replay {
-        recompute(block, hidden, self.heads, positions)
+        recompute(block, hidden, ops, positions)
       } else {
-        apply_block(block, hidden, self.heads, positions)
+        ops.apply(block, hidden, positions)
       };
     }
     Result::Ok((layout, self.norm(layout.restore(hidden))))
@@ -122,6 +123,7 @@ pub fn make_decoder(
     nn::Embedding(vocab_size, width, padding_idx: padding)
   };
   let blocks = nn::ModuleList();
+  blocks.goo_kernels = py::tuple((None, None));
   let mut remaining = layers;
   while remaining > 0 {
     blocks.append(make_block(width, ff_width, layout, rms_norm_eps));

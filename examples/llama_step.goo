@@ -1,0 +1,31 @@
+// Build rotary_lm and transformer_kernels into the same directory as this module.
+use python::rotary_lm;
+use python::transformer_kernels::{FlashAttention, SwiGLU};
+use python::torch;
+use python::torch::cuda;
+use python::torch::Tensor;
+use python::torch::nn::{Module, functional};
+use python::torch::optim::{AdamW, Optimizer};
+
+pub fn train_step(model: Module, optimizer: Optimizer, tokens: Tensor) -> Tensor {
+  optimizer.zero_grad(set_to_none: true);
+  let logits = model(tokens[.., ..-1]);
+  let targets = tokens[.., 1..];
+  let loss = functional::cross_entropy(logits.flatten(0, 1), targets.flatten());
+  loss.backward();
+  optimizer.step();
+  loss.detach()$Tensor
+}
+
+fn main() {
+  torch::manual_seed(135);
+  let device = if bool(cuda::is_available()) { "cuda" } else { "cpu" };
+  let model = rotary_lm::make_decoder(
+    257, width: 128, heads: 4, kv_heads: 2, layers: 2, ff_width: 256, max_length: 128,
+  ).to(device)$Module;
+  rotary_lm::set_kernels(model, attention: FlashAttention.apply, swiglu: SwiGLU.apply);
+  let optimizer = AdamW(model.parameters(), lr: 0.001)$Optimizer;
+  let tokens = torch::randint(257, [2, 65], device: device)$Tensor;
+  let loss = train_step(model, optimizer, tokens);
+  println(f"loss = {float(loss.item())}");
+}

@@ -1,9 +1,33 @@
+use deepseek::{swiglu, swiglu_bwd};
 use flash::flash_fwd;
 use flash_backward::{flash_bwd, wide_tiles};
 use python::math;
 use python::torch::Tensor;
 use python::torch::autograd::Function;
 use python::torch::autograd::function::once_differentiable;
+
+#[python(class)]
+pub type SwiGLU: Function {
+  fn forward(ctx, gate: Tensor, up: Tensor) -> Tensor {
+    let out = swiglu(gate, up);
+    ctx.save_for_backward(gate, up);
+    out
+  }
+
+  #[once_differentiable]
+  fn backward(ctx, grad: Tensor) -> (Tensor, Tensor) {
+    let (gate, up) = ctx.saved_tensors$(Tensor, Tensor);
+    if gate.numel()$int == 0n { return (grad, grad); }
+    // The forward row view accepts any rank. The backward grid works
+    // on matrices and a loss can supply zero-stride gradients.
+    let width = gate.size(-1)$int;
+    let (dg, du) = swiglu_bwd(
+      gate.view(-1, width)$Tensor, up.view(-1, width)$Tensor,
+      grad.contiguous().view(-1, width)$Tensor,
+    );
+    (dg.view_as(gate)$Tensor, du.view_as(up)$Tensor)
+  }
+}
 
 #[python(class)]
 pub type FlashAttention: Function {

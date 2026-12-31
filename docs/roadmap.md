@@ -1308,5 +1308,14 @@ the compiled function and reuse it during activation checkpointing.
 See the [guide](python.md#write-a-custom-backward-pass) and
 [RFC 0320](../rfcs/0320-python-static-methods.md).
 
+### 133. Train a Llama-style decoder with Goo kernels
+
+The [training step](../examples/llama_step.goo) connects grouped
+FlashAttention and SwiGLU to a [rotary decoder](../workloads/rotary_lm/README.md#train-with-goo-kernels).
+[Grouped reads](tilelang.md#share-key-and-value-heads) keep keys and
+values compact. The [optional runtime](tilelang.md#optional-cuda-launch-helper)
+reduces eager launch overhead. Tests compare gradients, AdamW weights
+and cached tokens with a local Transformers model on CPU and CUDA.
+
 The [RFC index](../rfcs/README.md) records the design decisions
 and the checks supporting each implementation.

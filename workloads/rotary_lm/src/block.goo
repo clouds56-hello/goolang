@@ -1,4 +1,5 @@
 use python::PyObject;
+use python::builtins as py;
 use python::torch::nn;
 use python::torch::nn::functional;
 use positions::Positions;
@@ -28,11 +29,47 @@ impl Heads {
   }
 
   fn grouped(self) -> bool { self.kv != self.queries }
+}
+
+// A single pair keeps callable modules out of the registered children.
+// Replace it only after both callbacks have passed validation.
+#[python(defaults)]
+pub fn set_kernels(
+  model: PyObject, attention: PyObject? = None, swiglu: PyObject? = None,
+) -> Result<(), str> {
+  if attention is not None && !bool(py::callable(attention)) {
+    return Result::Err("attention must be callable or None");
+  }
+  if swiglu is not None && !bool(py::callable(swiglu)) {
+    return Result::Err("swiglu must be callable or None");
+  }
+  model.blocks.goo_kernels = py::tuple((attention, swiglu));
+  Result::Ok(())
+}
+
+// Snapshot the selected operations for a complete forward or decode.
+// A checkpoint can replay this selection after a later set_kernels call.
+struct BlockOps {
+  heads: Heads,
+  attention: PyObject,
+  swiglu: PyObject,
+}
+
+impl BlockOps {
+  fn new(blocks: PyObject, heads: Heads) -> Self {
+    let (attention, swiglu) = blocks.goo_kernels;
+    Self { heads, attention, swiglu }
+  }
 
   fn attend(
     self, q: PyObject, k: PyObject, v: PyObject, mask: Option<PyObject>, causal: bool,
   ) -> PyObject {
-    if self.grouped() {
+    // Keep masked calls and single-token KV reads on PyTorch. The
+    // latter would otherwise compile a new kernel for every key length.
+    if causal && mask.is_none() && self.attention is not None {
+      return self.attention(q, k, v, true);
+    }
+    if self.heads.grouped() {
       return match mask {
         Option::Some(keys) => functional::scaled_dot_product_attention(
           q, k, v, attn_mask: keys, enable_gqa: true,
@@ -68,24 +105,26 @@ fn split_heads(x: PyObject, heads: int) -> PyObject {
   x.unflatten(-1, [heads, -1n]).transpose(1, 2)
 }
 
-fn project(
-  block: PyObject, x: PyObject, heads: Heads, positions: Positions,
-) -> (PyObject, PyObject, PyObject) {
-  let input = block.attention_norm(x);
-  let q = positions.rotate(split_heads(block.q_proj(input), heads.queries));
-  let k = positions.rotate(split_heads(block.k_proj(input), heads.kv));
-  let v = split_heads(block.v_proj(input), heads.kv);
-  (q, k, v)
-}
+impl BlockOps {
+  fn project(self, block: PyObject, x: PyObject, positions: Positions) -> (PyObject, PyObject, PyObject) {
+    let input = block.attention_norm(x);
+    let q = positions.rotate(split_heads(block.q_proj(input), self.heads.queries));
+    let k = positions.rotate(split_heads(block.k_proj(input), self.heads.kv));
+    let v = split_heads(block.v_proj(input), self.heads.kv);
+    (q, k, v)
+  }
 
-fn finish(block: PyObject, x: PyObject, attended: PyObject) -> PyObject {
-  let hidden = x + block.out_proj(attended.transpose(1, 2).flatten(2));
-  let normalized = block.ffn_norm(hidden);
-  let gated = functional::silu(block.gate_proj(normalized)) * block.up_proj(normalized);
-  hidden + block.down_proj(gated)
-}
+  fn finish(self, block: PyObject, x: PyObject, attended: PyObject) -> PyObject {
+    let hidden = x + block.out_proj(attended.transpose(1, 2).flatten(2));
+    let normalized = block.ffn_norm(hidden);
+    let gate = block.gate_proj(normalized);
+    let up = block.up_proj(normalized);
+    let gated = if self.swiglu is None { functional::silu(gate) * up } else { self.swiglu(gate, up) };
+    hidden + block.down_proj(gated)
+  }
 
-fn apply_block(block: PyObject, x: PyObject, heads: Heads, positions: Positions) -> PyObject {
-  let (q, k, v) = project(block, x, heads, positions);
-  finish(block, x, heads.attend(q, k, v, positions.allowed, true))
+  fn apply(self, block: PyObject, x: PyObject, positions: Positions) -> PyObject {
+    let (q, k, v) = self.project(block, x, positions);
+    self.finish(block, x, self.attend(q, k, v, positions.allowed, true))
+  }
 }

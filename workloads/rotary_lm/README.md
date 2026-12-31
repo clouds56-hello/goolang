@@ -454,14 +454,105 @@ assert model.blocks[0].k_proj.weight.shape == (64, 256)
   Train with the chosen count and keep that count when loading
   weights. Smaller models can behave differently. Keep `heads`,
   `width` and rotary position rules unchanged.
-- The [attention block](src/block.goo) passes grouped keys and
-  values directly to PyTorch with `enable_gqa=True`. Use a
+- By default the [attention block](src/block.goo) passes grouped
+  keys and values directly to PyTorch with `enable_gqa=True`. Use a
   PyTorch build and device that support this option. Kernel
   choice, temporary expansions and total peak memory depend on
   the backend. The default path uses ordinary attention.
 - This setting works with compact attention and chunked loss.
   See [cache measurements](#measure-grouped-caches) and
   [RFC 0234](../../rfcs/0234-grouped-query-attention.md).
+
+## Train with Goo kernels
+
+The [training step](../../examples/llama_step.goo) builds a two-layer
+decoder with four query heads, two KV heads and a SwiGLU feed-forward
+layer. It runs next-token cross-entropy, backward and AdamW from Goo.
+Install [PyTorch and TileLang](../../docs/tilelang.md#try-it) in the
+same environment. From the repository root, build all three modules for
+the same interpreter.
+
+```sh
+export GOO_PYTHON="$(command -v python3)"
+goo build workloads/rotary_lm --out-dir target/llama
+goo build examples/transformer_kernels --out-dir target/llama
+goo build examples/llama_step.goo --out-dir target/llama
+python3 target/llama/llama_step.pyc
+```
+
+You can also change a live model, including one loaded with
+`from_llama` or `from_llama_dir`. Put the compiled modules on
+`sys.path` and keep the optimizer you already created.
+
+```python
+import rotary_lm
+from transformer_kernels import FlashAttention, SwiGLU
+
+rotary_lm.set_kernels(model, attention=FlashAttention.apply, swiglu=SwiGLU.apply)
+rotary_lm.set_kernels(model, swiglu=SwiGLU.apply)  # Restore PyTorch attention.
+rotary_lm.set_kernels(model)  # Restore both PyTorch operations.
+```
+
+Each call replaces the pair. Omitted arguments and `None` select the
+defaults. Both entries must be callable or `None`. The selection stays
+out of the configuration, registered children and `state_dict()`. Set
+it again on a newly constructed model. Checkpoint replay uses the pair
+selected during the original forward pass.
+
+- `attention(q, k, v, True)` handles full causal sequences without an
+  explicit mask, including cache prefill. It receives compact K and V
+  and returns the query shape. [Grouped reads](../../docs/tilelang.md#share-key-and-value-heads)
+  let adjacent queries share one KV head. A remaining padding mask or
+  an incremental cache read uses PyTorch SDPA. This avoids compiling
+  a new attention kernel for each growing cache length.
+- `swiglu(gate, up)` receives the separate projection results, including
+  in cached decoding. It returns `silu(gate) * up` with the same shape.
+  Both [Goo operations](../../examples/transformer_kernels/src/autograd.goo)
+  support first-order gradients in FP32, FP16 and BF16. Their first
+  call for a new layout can compile a kernel. Use the PyTorch defaults
+  for FP64 or higher derivatives.
+
+### Compare with Transformers
+
+With Transformers installed, the [offline check](../../tests/llama_transfer.py)
+creates local Llama weights, imports them into Goo and runs one
+checkpointed AdamW update on two sequences of 64 tokens. It compares
+all parameter gradients, the exported weights and three greedy tokens
+per sequence against full recomputation. It downloads no model.
+
+```sh
+HF_HUB_OFFLINE=1 python3 -I tests/llama_transfer.py target/llama --kernels
+CUBLAS_WORKSPACE_CONFIG=:4096:8 HF_HUB_OFFLINE=1 python3 -I tests/llama_transfer.py target/llama --kernels --cuda
+```
+
+Both the bytecode and native extension produced the same maximum
+absolute errors with PyTorch 2.15.0, Transformers 5.27.1 and TileLang
+0.1.16. The FP32 CUDA matrix products use TF32 inputs.
+
+| Device | Logits | Loss | Gradients | Updated weights | Cached tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CPU | 4.17 × 10⁻⁷ | 0 | 3.73 × 10⁻⁸ | 1.19 × 10⁻⁷ | 6 of 6 |
+| RTX 3080 Ti | 6.29 × 10⁻⁴ | 1.96 × 10⁻⁵ | 4.62 × 10⁻⁵ | 8.69 × 10⁻⁵ | 6 of 6 |
+
+### Training time and memory
+
+On the RTX 3080 Ti, the largest benefit was memory. We compared the same
+four-layer decoder with width 256, eight query heads, two KV heads, a
+768-wide feed-forward layer and a vocabulary of 512. Each run used
+FP32 parameters, BF16 autocast, batch size one and AdamW at 0.0003.
+The [optional runtime](../../docs/tilelang.md#optional-cuda-launch-helper)
+was installed. After four warmup steps we timed 32 complete eager
+updates, synchronizing at the boundaries. Values are medians of six
+runs with rotating order and peak PyTorch allocations in MiB.
+
+| Tokens | PyTorch operations | Goo SwiGLU | Goo SwiGLU and attention |
+| --- | ---: | ---: | ---: |
+| 2,048 | 9.87 ms · 160.6 MiB | 11.14 ms · 147.6 MiB | 11.07 ms · 143.6 MiB |
+| 8,192 | 18.12 ms · 500.9 MiB | 17.79 ms · 452.9 MiB | 17.81 ms · 436.9 MiB |
+
+The two kernels saved 64 MiB at 8,192 tokens. Step times overlapped
+across runs on this shared host. PyTorch remains the default. Measure
+with your sequence lengths, head counts and device before switching.
 
 ## Train with compact attention
 

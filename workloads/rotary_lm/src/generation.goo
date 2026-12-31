@@ -2,7 +2,7 @@ use python::{PyObject, torch, types};
 use tensors::modes::ModuleModes;
 use tensors::sampling::Sampling;
 use positions::{Positions, frequencies, validate};
-use block::{Heads, apply_block};
+use block::{BlockOps, Heads};
 use cache::Cache;
 use decoder::check_sharing;
 
@@ -33,12 +33,12 @@ impl Prompt {
     Self { output, present, rows, width }
   }
 
-  fn full(self, model: PyObject, heads: Heads, rates: PyObject, start: int, end: int) -> PyObject {
+  fn full(self, model: PyObject, ops: BlockOps, rates: PyObject, start: int, end: int) -> PyObject {
     let ids = self.output[.., start..end];
     let mask = self.present.map(m => m[.., start..end]);
     let positions = Positions::prefix(ids, mask, rates);
     let mut x = model.tokens(ids);
-    for block in model.blocks { x = apply_block(block, x, heads, positions); }
+    for block in model.blocks { x = ops.apply(block, x, positions); }
     x
   }
 
@@ -46,9 +46,10 @@ impl Prompt {
     let count = options.max_new_tokens;
     let sampler = options.start(self.output);
     let rates = frequencies(model.tokens, heads.width, float(model.config.get("rope_theta", 10000.0)));
+    let ops = BlockOps::new(model.blocks, heads);
     let capacity = min(limit, self.width + count - 1);
     let cache = if use_cache && capacity > self.width {
-      Option::Some(Cache::new(model.blocks, heads, self.rows, capacity, rates))
+      Option::Some(Cache::new(model.blocks, ops, self.rows, capacity, rates))
     } else { Option::None };
     for i in range(i32(count)) {
       let end = self.width + i;
@@ -59,7 +60,7 @@ impl Prompt {
         },
         // Deeper keys can depend on an evicted token. Recompute the
         // visible window instead of rotating stale projections.
-        _ => self.full(model, heads, rates, max(0n, end - limit), end),
+        _ => self.full(model, ops, rates, max(0n, end - limit), end),
       };
       let scores = model.head(model.norm(hidden[.., -1, ..]));
       let (token, done) = sampler.next(scores);

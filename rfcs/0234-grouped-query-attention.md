@@ -53,12 +53,21 @@ before allocating parameters.
   and value serve a contiguous group of `heads / K` queries. Keep
   the same causal and padding rules for ordinary training, compact
   batches, chunked loss, prompt prefill and decoding.
-- For unequal counts use PyTorch scaled dot product attention with
+- By default, for unequal counts use PyTorch scaled dot product attention with
   `enable_gqa=True` and the original reduced keys and values. Let
   PyTorch choose its available kernel. A fallback may internally
   expand keys or use more scratch storage. Unsupported runtimes
   report their normal Python error. Equal counts retain the old
   call without a new keyword and the old initialization order.
+- [`set_kernels`](../workloads/rotary_lm/README.md#train-with-goo-kernels)
+  replaces the live model's attention and SwiGLU callbacks together.
+  A missing callback selects PyTorch. Pass the original compact tensors
+  to custom attention for unmasked causal sequences and cache prefill.
+  Keep explicit masks and incremental cache reads on PyTorch. SwiGLU
+  runs after the two projections for training and decoding. Capture
+  the pair for checkpoint recomputation and leave it out of model
+  weights and saved settings. Reject non-callables before changing
+  either selection. Both hosts use these rules.
 - Each cached layer keeps two tensors of shape
   `[rows, K, capacity, D]`, with the same capacity and lifetime
   as before. Never cache repeated heads. Keep full recomputation
@@ -97,8 +106,8 @@ available CUDA.
 
 ## Open questions
 
-When should a future backend explicitly choose a grouped kernel
-given the prompt mask and head dimensions?
+Which masked layouts can use a grouped kernel while preserving padding
+semantics and avoiding compilation for each incremental key length?
 
 ## Decision and evidence
 
